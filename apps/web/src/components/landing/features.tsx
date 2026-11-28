@@ -1,35 +1,20 @@
-import { AtSign, BadgePercent, Bell, QrCode, ReceiptText, Users } from "lucide-react";
+import { AtIcon, QrCodeIcon, UsersIcon } from "@phosphor-icons/react";
 
 const FEATURES = [
   {
-    icon: QrCode,
+    icon: QrCodeIcon,
     title: "Cobra con CoDi",
     body: "Crea un cobro con QR y te pagan con CoDi al momento.",
   },
   {
-    icon: Users,
+    icon: UsersIcon,
     title: "Divide la cuenta",
     body: "Reparte un pedido en partes iguales o exactas y ve quién ya pagó.",
   },
   {
-    icon: AtSign,
+    icon: AtIcon,
     title: "Tu gente a un toque",
     body: "Guarda a tus contactos por su @handle y encuéntralos sin buscar.",
-  },
-  {
-    icon: Bell,
-    title: "Avisos para tu negocio",
-    body: "En la app, activa avisos cuando te pagan un pedido o te escribe un cliente.",
-  },
-  {
-    icon: ReceiptText,
-    title: "Cierre del día para tu negocio",
-    body: "Ve lo cobrado, las propinas y lo pendiente del día, y descarga tu corte en CSV.",
-  },
-  {
-    icon: BadgePercent,
-    title: "Sin comisiones",
-    body: "Mandar y cobrar con CoDi no te cuesta nada.",
   },
 ];
 
@@ -43,7 +28,7 @@ export function Features() {
         <h2 id="funciones-title" className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
           Todo lo que pasa con tu dinero, claro.
         </h2>
-        <ul className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-12 grid gap-4 md:grid-cols-3">
           {FEATURES.map(({ icon: Icon, title, body }) => (
             <li key={title} className="rounded-3xl border bg-card p-6">
               <span className="flex size-12 items-center justify-center rounded-full bg-highlight/15">

@@ -1,68 +1,45 @@
-import { buttonVariants } from "@cozi/ui/components/button";
-import { Link } from "@tanstack/react-router";
-import { ShieldCheck } from "lucide-react";
+import { WaitlistForm } from "@/components/waitlist-form";
 
-import { Amount, Avatar } from "@/components/cozi";
-
-const ACTIVITY = [
-  { handle: "@ana.lu", time: "Hoy, 2:05 p.m.", cents: 125_000, received: true },
-  { handle: "@marco.r", time: "Hoy, 11:40 a.m.", cents: 8550, received: false },
-  { handle: "@taqueria.lupe", time: "Ayer, 9:12 p.m.", cents: 32_000, received: false },
-];
-
-export function Hero() {
+export function Hero({ signupAvailable }: { signupAvailable: boolean | undefined }) {
   return (
-    <section id="inicio" aria-labelledby="inicio-title" className="py-16 sm:py-24">
-      <div className="mx-auto grid w-full max-w-5xl items-center gap-12 px-4 sm:px-8 lg:grid-cols-2">
-        <div className="flex flex-col items-start gap-6">
-          <p className="text-xs font-semibold tracking-[0.15em] text-muted-foreground uppercase">
-            Pagos entre personas · México
-          </p>
+    <section
+      id="inicio"
+      aria-labelledby="inicio-title"
+      className="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-8"
+    >
+      <div className="grid items-center gap-8 rounded-[2rem] bg-brand p-6 text-brand-foreground sm:p-12 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:p-16">
+        <div className="min-w-0 space-y-6">
           <h1
             id="inicio-title"
-            className="text-4xl font-extrabold tracking-tight text-balance sm:text-6xl"
+            className="text-[clamp(2.5rem,5vw,4.4rem)] leading-[1.02] font-extrabold tracking-[-0.05em] text-balance"
           >
             Paga y cobra con tu @handle.
           </h1>
-          <p className="text-base text-muted-foreground sm:text-lg">
-            Manda dinero a tu gente en segundos. Sin comisiones, con CoDi.
+          <p className="max-w-[46ch] text-lg leading-relaxed text-brand-foreground/90">
+            Manda y recibe dinero por CoDi directo a tu banco, sin comisiones y sin compartir tu
+            CLABE.
           </p>
-          <div className="flex flex-wrap gap-3">
-            <Link to="/dashboard" className={buttonVariants({ size: "lg" })}>
-              Crea tu cuenta
-            </Link>
-            <a href="#como-funciona" className={buttonVariants({ variant: "ghost", size: "lg" })}>
-              Cómo funciona
-            </a>
+          <div id="lista" className="scroll-mt-6" tabIndex={-1}>
+            {signupAvailable === false ? (
+              <p>La lista de espera abrirá pronto.</p>
+            ) : (
+              <WaitlistForm disabled={signupAvailable === undefined} />
+            )}
           </div>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <ShieldCheck aria-hidden="true" className="size-5" />
-            Sin comisiones · CoDi · Directo a tu CLABE
-          </p>
+          <a
+            href="#como-funciona"
+            className="inline-block rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4"
+          >
+            Cómo funciona
+          </a>
         </div>
-
-        <div
-          aria-hidden="true"
-          className="mx-auto w-full max-w-xs rounded-[2rem] border bg-card p-4 shadow-sm"
-        >
-          <div className="flex flex-col items-center gap-2 py-8 text-center">
-            <p className="text-xs font-medium text-muted-foreground">Recibiste de @ana.lu</p>
-            <Amount cents={125_000} className="text-5xl text-success" />
-            <p className="text-sm text-muted-foreground">MXN · CoDi · Sin comisión</p>
-          </div>
-          <ul className="divide-y rounded-3xl border px-4">
-            {ACTIVITY.map((row) => (
-              <li key={row.handle} className="flex items-center gap-3 py-3">
-                <Avatar name={row.handle.slice(1)} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{row.handle}</p>
-                  <p className="text-xs text-muted-foreground">{row.time}</p>
-                </div>
-                <Amount cents={row.cents} className={row.received ? "text-success" : ""} />
-              </li>
-            ))}
-          </ul>
-        </div>
+        <img
+          src="/cozi-app-home.webp"
+          alt="Inicio de Cozi en el tema Negro, con el @handle, los movimientos y la navegación inferior."
+          width={780}
+          height={1688}
+          className="mx-auto block h-auto w-full max-w-[300px] rounded-3xl ring-1 ring-brand-foreground/10"
+        />
       </div>
     </section>
   );

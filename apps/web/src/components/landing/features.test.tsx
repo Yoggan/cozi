@@ -21,19 +21,12 @@ await describe("Features", async () => {
     assert.equal(count(/<h1[\s>]/g), 0);
   });
 
-  await it("lists exactly six feature cards with the expected h3 titles", () => {
+  await it("lists exactly three feature cards with the expected h3 titles", () => {
     const titles = [...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((m) => m[1]);
 
-    assert.deepEqual(titles, [
-      "Cobra con CoDi",
-      "Divide la cuenta",
-      "Tu gente a un toque",
-      "Avisos para tu negocio",
-      "Cierre del día para tu negocio",
-      "Sin comisiones",
-    ]);
+    assert.deepEqual(titles, ["Cobra con CoDi", "Divide la cuenta", "Tu gente a un toque"]);
     assert.equal(count(/<ul[\s>]/g), 1);
-    assert.equal(count(/<li[\s>]/g), 6);
+    assert.equal(count(/<li[\s>]/g), 3);
   });
 
   await it("uses only tokens, tú copy and no error colours", () => {

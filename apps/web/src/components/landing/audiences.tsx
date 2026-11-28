@@ -1,7 +1,7 @@
 import { HANDLE_PATTERN, normalizeHandle } from "@cozi/backend/convex/lib/identifiers";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { ConvexError } from "convex/values";
-import { Store, UserRound } from "lucide-react";
+import { StorefrontIcon, UserIcon } from "@phosphor-icons/react";
 
 import { Field, Form, field } from "@/components/cozi";
 import { buttonVariants } from "@cozi/ui/components/button";
@@ -11,7 +11,7 @@ export function businessHandle(input: string): string {
   const handle = normalizeHandle(input);
 
   if (!HANDLE_PATTERN.test(handle)) {
-    throw new ConvexError("Escribe un @handle válido.");
+    throw new ConvexError("Usa de 3 a 20 letras, números o guiones bajos en el @handle.");
   }
 
   return handle;
@@ -20,7 +20,7 @@ export function businessHandle(input: string): string {
 const CARD = "flex flex-col rounded-3xl bg-card p-6 text-card-foreground sm:p-8";
 const ICON = "flex size-12 items-center justify-center rounded-full bg-highlight/15";
 
-export function Audiences() {
+export function Audiences({ waitlistOpen }: { waitlistOpen: boolean }) {
   const navigate = useNavigate();
 
   return (
@@ -33,31 +33,33 @@ export function Audiences() {
           <div className="mt-8 grid gap-4 sm:mt-12 sm:gap-6 lg:grid-cols-2">
             <article className={CARD}>
               <span aria-hidden="true" className={ICON}>
-                <UserRound className="size-6" />
+                <UserIcon className="size-6" />
               </span>
               <h3 className="mt-6 text-xl font-semibold tracking-tight">Cozi personal</h3>
               <p className="mt-2 text-base text-muted-foreground">
                 Manda, cobra y divide la cuenta con tu gente. Sin comisiones con CoDi.
               </p>
-              <Link
-                to="/dashboard"
-                className={`${buttonVariants({ variant: "secondary", size: "lg" })} mt-8 self-start`}
-              >
-                Crea tu cuenta
-              </Link>
+              {waitlistOpen && (
+                <a
+                  href="#lista"
+                  className={`${buttonVariants({ variant: "secondary", size: "lg" })} mt-8 self-start`}
+                >
+                  Unirme a la lista
+                </a>
+              )}
             </article>
             <article className={CARD}>
               <span aria-hidden="true" className={ICON}>
-                <Store className="size-6" />
+                <StorefrontIcon className="size-6" />
               </span>
               <h3 className="mt-6 text-xl font-semibold tracking-tight">Cozi negocios</h3>
               <p className="mt-2 text-base text-muted-foreground">
-                Tu catálogo, tus pedidos y el cierre del día en un solo lugar. Busca un negocio por
-                @handle.
+                Recibe avisos de pedidos y pagos, y consulta el cierre del día. Para ver un
+                catálogo, escribe el @handle del negocio.
               </p>
               <Form
                 className="stack mt-8"
-                submit="Buscar negocio"
+                submit="Ver catálogo"
                 variant="secondary"
                 onSubmit={async (data) => {
                   const handle = businessHandle(field(data, "handle"));

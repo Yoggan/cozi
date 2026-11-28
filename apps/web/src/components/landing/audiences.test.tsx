@@ -9,7 +9,7 @@ import { RAW_HEX, renderSection } from "./test-utils.tsx";
 const count = (html: string, re: RegExp) => html.match(re)?.length ?? 0;
 
 await describe("Audiences", async () => {
-  const html = await renderSection(<Audiences />);
+  const html = await renderSection(<Audiences waitlistOpen />);
 
   await it("is the #negocios section labelled by its h2", () => {
     assert.match(html, /<section id="negocios" aria-labelledby="negocios-title"/);
@@ -24,9 +24,15 @@ await describe("Audiences", async () => {
     assert.match(html, /<h3[^>]*>Cozi negocios<\/h3>/);
   });
 
-  await it("links the personal CTA to /dashboard as a secondary button", () => {
-    assert.match(html, /<a[^>]*href="\/dashboard"[^>]*>Crea tu cuenta<\/a>/);
+  await it("links the personal CTA back to the waitlist", () => {
+    assert.match(html, /<a[^>]*href="#lista"[^>]*>Unirme a la lista<\/a>/);
     assert.equal(count(html, /href=/g), 1);
+  });
+
+  await it("keeps the catalog available when the waitlist is closed", async () => {
+    const closed = await renderSection(<Audiences waitlistOpen={false} />);
+    assert.doesNotMatch(closed, /href="#lista"/);
+    assert.match(closed, /Ver catálogo/);
   });
 
   await it("renders the business lookup form with a labelled handle input", () => {
@@ -38,7 +44,7 @@ await describe("Audiences", async () => {
     assert.match(input, /maxLength="21"/i);
     assert.match(input, /required=""/);
     assert.match(input, /autoCapitalize="none"/i);
-    assert.match(html, /<button[^>]*type="submit"[^>]*>Buscar negocio<\/button>/);
+    assert.match(html, /<button[^>]*type="submit"[^>]*>Ver catálogo<\/button>/);
   });
 
   await it("uses tokens only, hides decorative icons and speaks with tú", () => {
@@ -67,7 +73,8 @@ await describe("businessHandle", async () => {
       assert.throws(
         () => businessHandle(input),
         (error: unknown) =>
-          error instanceof ConvexError && error.data === "Escribe un @handle válido.",
+          error instanceof ConvexError &&
+          error.data === "Usa de 3 a 20 letras, números o guiones bajos en el @handle.",
       );
     });
   }

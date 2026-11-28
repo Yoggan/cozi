@@ -15,13 +15,18 @@ import type * as contacts from "../contacts.js";
 import type * as crons from "../crons.js";
 import type * as healthCheck from "../healthCheck.js";
 import type * as http from "../http.js";
+import type * as lib_bankAccounts from "../lib/bankAccounts.js";
+import type * as lib_businessDay from "../lib/businessDay.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_expiry from "../lib/expiry.js";
 import type * as lib_handles from "../lib/handles.js";
+import type * as lib_historyPagination from "../lib/historyPagination.js";
 import type * as lib_identifiers from "../lib/identifiers.js";
 import type * as lib_inventory from "../lib/inventory.js";
 import type * as lib_messageModeration from "../lib/messageModeration.js";
+import type * as lib_orderParties from "../lib/orderParties.js";
 import type * as lib_passwordRecovery from "../lib/passwordRecovery.js";
+import type * as lib_stateMachines from "../lib/stateMachines.js";
 import type * as lib_storage from "../lib/storage.js";
 import type * as messageSupport from "../messageSupport.js";
 import type * as messages from "../messages.js";
@@ -41,6 +46,7 @@ import type * as privateData from "../privateData.js";
 import type * as products from "../products.js";
 import type * as splits from "../splits.js";
 import type * as users from "../users.js";
+import type * as waitlist from "../waitlist.js";
 
 import type {
   ApiFromModules,
@@ -56,13 +62,18 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   healthCheck: typeof healthCheck;
   http: typeof http;
+  "lib/bankAccounts": typeof lib_bankAccounts;
+  "lib/businessDay": typeof lib_businessDay;
   "lib/email": typeof lib_email;
   "lib/expiry": typeof lib_expiry;
   "lib/handles": typeof lib_handles;
+  "lib/historyPagination": typeof lib_historyPagination;
   "lib/identifiers": typeof lib_identifiers;
   "lib/inventory": typeof lib_inventory;
   "lib/messageModeration": typeof lib_messageModeration;
+  "lib/orderParties": typeof lib_orderParties;
   "lib/passwordRecovery": typeof lib_passwordRecovery;
+  "lib/stateMachines": typeof lib_stateMachines;
   "lib/storage": typeof lib_storage;
   messageSupport: typeof messageSupport;
   messages: typeof messages;
@@ -82,6 +93,7 @@ declare const fullApi: ApiFromModules<{
   products: typeof products;
   splits: typeof splits;
   users: typeof users;
+  waitlist: typeof waitlist;
 }>;
 
 /**

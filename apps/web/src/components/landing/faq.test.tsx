@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { before, it } from "node:test";
 
-import { Faq, LandingFooter } from "./faq.tsx";
+import { PublicFooter } from "../public-footer.tsx";
+import { Faq } from "./faq.tsx";
 import { RAW_HEX, renderSection } from "./test-utils.tsx";
 
 let faq = "";
 let footer = "";
 
 before(async () => {
-  faq = await renderSection(<Faq />);
-  footer = await renderSection(<LandingFooter />);
+  faq = await renderSection(<Faq waitlistOpen />);
+  footer = await renderSection(<PublicFooter />);
 });
 
 const text = (fragment: string) =>
@@ -28,7 +29,7 @@ void it("has the FAQ and closing h2s and no h1", () => {
   const h2s = [...faq.matchAll(/<h2([^>]*)>([\s\S]*?)<\/h2>/g)];
   assert.deepEqual(
     h2s.map((m) => text(m[2])),
-    ["Preguntas frecuentes.", "Manda tu primer pago."],
+    ["Preguntas frecuentes.", "Únete a la lista de espera."],
   );
   assert.match(h2s[0][1], /id="preguntas-title"/);
   const closingId = h2s[1][1].match(/id="([^"]+)"/)?.[1];
@@ -60,19 +61,21 @@ void it("lists exactly five native details, each with one question summary and a
   ]);
 });
 
-void it("has a single Crea tu cuenta link to /dashboard", () => {
+void it("links the closing invitation to the waitlist", () => {
   const links = [...faq.matchAll(/<a([^>]*)>([\s\S]*?)<\/a>/g)];
   assert.equal(links.length, 1);
-  assert.match(links[0][1], /href="\/dashboard"/);
-  assert.equal(text(links[0][2]), "Crea tu cuenta");
+  assert.match(links[0][1], /href="#lista"/);
+  assert.equal(text(links[0][2]), "Unirme a la lista");
 });
 
-void it("renders the footer with the wordmark, Hecho en México and the current year", () => {
+void it("renders the public legal and sign-in links", () => {
   assert.match(footer, /^<footer[\s>]/);
   const copy = text(footer);
   assert.match(copy, /cozi/);
-  assert.match(copy, /Hecho en México/);
-  assert.match(copy, new RegExp(String(new Date().getFullYear())));
+
+  for (const href of ["/privacidad", "/terminos", "/dashboard"]) {
+    assert.ok(footer.includes(`href="${href}"`));
+  }
 });
 
 void it("uses tokens only and tú copy without error codes", () => {
