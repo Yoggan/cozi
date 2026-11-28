@@ -423,6 +423,61 @@ describe("Out-of-order and superseded charges", () => {
     expect(codiPaid.body).toEqual({ ok: true, outcome: "settlement_exception" });
     expect((await getPayment(t, codi.paymentId)).settlementException).toBe("duplicate_payment");
   });
+
+  test("a legacy link paid after CoDi stays with support because Cozi holds that money", async () => {
+    const t = createTestBackend();
+    const { sender, receiver, publicId, orderId } = await setupSend(t);
+
+    const legacyId = await t.run(async (ctx) => {
+      const now = Date.now();
+
+      const paymentId = await ctx.db.insert("payments", {
+        orderId,
+        attemptId: "legacy_link",
+        method: "payment_link",
+        status: "pending",
+        amountCents: 25_000,
+        currency: "MXN",
+        peyReference: "link_legacy",
+        peyPaymentLinkId: "link_legacy",
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await ctx.db.patch(orderId, { status: "awaiting_payment", paymentId });
+
+      return paymentId;
+    });
+
+    const codi = await chargeQr(sender.client, orderId);
+    await qrPaid(t, codi.paymentId, 250);
+
+    const linkPaid = await sendSignedPeyWebhook(t, {
+      type: "payment_link.status_updated",
+      data: { paymentLinkId: "link_legacy", status: "paid" },
+    });
+
+    expect(linkPaid.body).toEqual({ ok: true, outcome: "settlement_exception" });
+    expect((await getPayment(t, legacyId)).settlementException).toBe("duplicate_payment");
+
+    for (const client of [sender.client, receiver.client]) {
+      const view = await client.query(api.orders.getByPublicId, { publicId });
+
+      expect(view?.duplicatePayments).toEqual([]);
+    }
+
+    await expect(
+      receiver.client.mutation(api.orders.markDuplicatePaymentReturned, { paymentId: legacyId }),
+    ).rejects.toThrow("Soporte de Cozi devolverá este pago");
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(exceptions.page).toEqual([
+      expect.objectContaining({ paymentId: legacyId, method: "payment_link" }),
+    ]);
+  });
 });
 
 describe("Deadlines", () => {

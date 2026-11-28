@@ -202,6 +202,11 @@ export async function returnDuplicatePayment(ctx: MutationCtx, payment: Doc<"pay
     throw new ConvexError("Este pago no está marcado como duplicado");
   }
 
+  // Un enlace de pago cobró a la cuenta de Cozi: lo devuelve soporte, no el vendedor.
+  if (payment.method === "payment_link") {
+    throw new ConvexError("Soporte de Cozi devolverá este pago");
+  }
+
   await settlePayment(ctx, payment, "refunded");
 }
 

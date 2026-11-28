@@ -57,7 +57,7 @@ export function DuplicatePaymentNotice({
       <Text className="text-sm font-semibold text-foreground">
         {isSeller ? "Recibiste este pago dos veces" : "Pagaste dos veces"}
       </Text>
-      <Text className="mt-1 text-xs leading-5 text-muted">
+      <Text className="mt-1 text-xs leading-5 text-muted tabular-nums">
         {isSeller
           ? "Devuélvele " +
             formatMxn(payment.amountCents) +

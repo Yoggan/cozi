@@ -414,6 +414,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_order", ["orderId"])
+    .index("by_order_settlementException", ["orderId", "settlementException"])
     .index("by_attempt_id", ["attemptId"])
     .index("by_pey_reference", ["peyReference"])
     .index("by_pey_payment_id", ["peyPaymentId"])

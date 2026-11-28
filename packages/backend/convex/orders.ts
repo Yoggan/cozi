@@ -25,6 +25,7 @@ const MIN_ORDER_CENTS = 100;
 const MAX_ORDER_CENTS = 10_000_000;
 const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;
+const MAX_DUPLICATE_PAYMENTS = 10;
 
 const businessChannelValidator = v.union(
   v.literal("pos"),
@@ -351,13 +352,21 @@ export const getByPublicId = query({
       return null;
     }
 
-    const orderPayments = await ctx.db
+    const latestPayment = await ctx.db
       .query("payments")
       .withIndex("by_order", (q) => q.eq("orderId", order._id))
       .order("desc")
-      .collect();
+      .first();
 
-    const latestPayment = orderPayments[0] ?? null;
+    // Legacy payment links paid into Cozi's account, not the seller's: support returns those.
+    const duplicatePayments = (
+      await ctx.db
+        .query("payments")
+        .withIndex("by_order_settlementException", (q) =>
+          q.eq("orderId", order._id).eq("settlementException", "duplicate_payment"),
+        )
+        .take(MAX_DUPLICATE_PAYMENTS)
+    ).filter((item) => item.status === "succeeded" && item.method !== "payment_link");
 
     const payment = order.settlementException
       ? await ctx.db.get(order.settlementException.paymentId)
@@ -412,15 +421,11 @@ export const getByPublicId = query({
       paidAt: order.paidAt ?? null,
       fulfilledAt: order.fulfilledAt ?? null,
       cancelledAt: order.cancelledAt ?? null,
-      duplicatePayments: orderPayments
-        .filter(
-          (item) => item.status === "succeeded" && item.settlementException === "duplicate_payment",
-        )
-        .map((item) => ({
-          paymentId: item._id,
-          amountCents: item.amountCents,
-          paidAt: item.paidAt ?? null,
-        })),
+      duplicatePayments: duplicatePayments.map((item) => ({
+        paymentId: item._id,
+        amountCents: item.amountCents,
+        paidAt: item.paidAt ?? null,
+      })),
       payment: payment
         ? {
             paymentId: payment._id,
