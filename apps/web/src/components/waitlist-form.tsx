@@ -97,10 +97,7 @@ export function WaitlistForm({ disabled }: { disabled: boolean }) {
       aria-busy={busy}
       className="mx-auto w-full max-w-2xl space-y-3"
     >
-      <fieldset
-        disabled={disabled || busy}
-        className="grid gap-3 sm:grid-cols-[1fr_1.15fr_auto] sm:items-end"
-      >
+      <fieldset disabled={disabled || busy} className="grid gap-3 sm:grid-cols-2 sm:items-end">
         <div className="min-w-0 text-left">
           <label
             htmlFor={handleId}
@@ -153,7 +150,7 @@ export function WaitlistForm({ disabled }: { disabled: boolean }) {
         <Button
           type="submit"
           size="lg"
-          className="h-12 w-full rounded-xl bg-highlight px-6 text-[1rem] font-bold text-highlight-foreground hover:bg-highlight/90 sm:w-auto"
+          className="h-12 w-full rounded-full bg-white px-6 text-[1rem] font-bold text-black hover:bg-white/90 sm:col-span-2"
         >
           {busy ? (
             "Enviando…"
@@ -174,7 +171,7 @@ export function WaitlistForm({ disabled }: { disabled: boolean }) {
           {error}
         </p>
       ) : (
-        <p className="text-center text-[0.875rem] text-brand-foreground/80">
+        <p className="text-left text-[0.875rem] text-brand-foreground/80">
           Lista de espera para la app en iOS y Android. Te enviaremos un correo para confirmar tu
           solicitud.
         </p>

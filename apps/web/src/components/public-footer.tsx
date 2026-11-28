@@ -1,11 +1,10 @@
-import { WhatsappLogoIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 
 export function PublicFooter() {
   return (
     <footer className="border-t border-border bg-background">
       <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-8 sm:py-14">
-        <div className="grid gap-8 md:grid-cols-[1.2fr_1fr_1.2fr] md:items-start">
+        <div className="grid gap-8 md:grid-cols-2 md:items-start">
           <div className="space-y-2.5">
             <Link
               to="/"
@@ -40,17 +39,6 @@ export function PublicFooter() {
               Inicia sesión
             </Link>
           </nav>
-
-          <div className="space-y-2 text-[0.875rem]">
-            <p className="inline-flex items-center gap-2 font-semibold text-foreground">
-              <WhatsappLogoIcon aria-hidden="true" className="size-5 text-highlight" />
-              <span>Soporte por WhatsApp</span>
-            </p>
-            <p className="leading-relaxed text-muted-foreground">
-              Canal oficial por confirmar. Publicaremos el número verificado de WhatsApp antes del
-              lanzamiento de la app.
-            </p>
-          </div>
         </div>
 
         <div className="mt-10 border-t border-border pt-6 text-[0.875rem] text-muted-foreground">
