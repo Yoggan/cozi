@@ -1,6 +1,11 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
-import { uploadImage, validateProductPhoto } from "@cozi/backend/image-upload";
+import {
+  PRODUCT_PHOTO_MAX_SIDE,
+  RESIZED_PHOTO_TYPE,
+  uploadImage,
+  validateProductPhoto,
+} from "@cozi/backend/image-upload";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -28,6 +33,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import { resizeForUpload } from "@/lib/image-resize";
 import { formatMxn, parseAmountToCents } from "@/lib/money";
 
 type CatalogProduct = FunctionReturnType<typeof api.products.listByBusiness>[number];
@@ -223,12 +229,12 @@ export default function BusinessCatalogScreen() {
           imageStorageId = reusablePending.storageId;
         } else {
           discardPendingUpload();
-          const local = await fetch(photoDraft.uri);
+          const resized = await resizeForUpload(photoDraft, PRODUCT_PHOTO_MAX_SIDE);
+          const local = await fetch(resized.uri);
           const blob = await local.blob();
-          const contentType = photoDraft.mimeType || blob.type;
-          validateProductPhoto(blob.size, contentType);
+          validateProductPhoto(blob.size, RESIZED_PHOTO_TYPE);
 
-          const uploadedId = await uploadImage(blob, contentType, () =>
+          const uploadedId = await uploadImage(blob, RESIZED_PHOTO_TYPE, () =>
             generatePhotoUploadUrl({ businessId: business._id }),
           );
 
@@ -404,7 +410,7 @@ export default function BusinessCatalogScreen() {
             <Text className="text-xs text-muted" style={textSecondary}>
               {photoDraft === null
                 ? "La foto se quitará al guardar."
-                : "JPG, PNG o WebP de hasta 5 MB."}
+                : "JPG, PNG o WebP. La reducimos antes de subirla."}
             </Text>
             <View className="flex-row flex-wrap gap-2">
               <Button size="sm" variant="secondary" isDisabled={formBusy} onPress={handlePickPhoto}>

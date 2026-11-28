@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { AVATAR_MAX_SIDE } from "@cozi/backend/image-upload";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
@@ -10,6 +11,7 @@ import Appearance from "@/components/appearance";
 import { Avatar, Field, Form, Page, field } from "@/components/cozi";
 import SignOutForm from "@/components/sign-out-form";
 import { useProfile } from "@/lib/profile";
+import { resizeImageFile } from "@/lib/resize-image";
 
 export const Route = createFileRoute("/_auth/profile")({ component: ProfilePage });
 
@@ -92,14 +94,12 @@ function ProfilePage() {
               throw new ConvexError("Elige una imagen.");
             }
 
-            if (photo.size > 5 * 1024 * 1024) {
-              throw new ConvexError("La foto no puede pasar de 5 MB.");
-            }
+            const resized = await resizeImageFile(photo, AVATAR_MAX_SIDE);
 
             const response = await fetch(await uploadUrl({}), {
               method: "POST",
-              headers: { "Content-Type": photo.type },
-              body: photo,
+              headers: { "Content-Type": resized.type },
+              body: resized,
             });
 
             if (!response.ok) {

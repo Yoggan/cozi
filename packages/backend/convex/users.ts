@@ -477,7 +477,7 @@ export const updateProfile = mutation({
   },
 });
 
-const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
+const AVATAR_MAX_BYTES = 1024 * 1024;
 
 /** URL efímera para subir la foto de perfil directo a Convex Storage. */
 export const generateAvatarUploadUrl = mutation({
@@ -530,7 +530,7 @@ export const setAvatar = mutation({
         await ctx.storage.delete(args.storageId);
       }
 
-      return { status: "rejected" as const, message: "La foto no puede pasar de 5 MB" };
+      return { status: "rejected" as const, message: "La foto no puede pasar de 1 MB" };
     }
 
     if (referenced) {

@@ -3,6 +3,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import {
   PRODUCT_PHOTO_ACCEPT,
+  PRODUCT_PHOTO_MAX_SIDE,
   uploadImage,
   validateProductPhoto,
 } from "@cozi/backend/image-upload";
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 import { Amount, Empty, Field, Form, Loading, Page, field } from "@/components/cozi";
 import { centsFromInput } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
+import { resizeImageFile } from "@/lib/resize-image";
 
 export const Route = createFileRoute("/_auth/business/catalog")({ component: Catalog });
 
@@ -170,8 +172,6 @@ function ProductEditor({
           photoDraft === null ? null : undefined;
 
         if (photoDraft) {
-          validateProductPhoto(photoDraft.size, photoDraft.type);
-
           const reusablePending =
             pendingUploadRef.current?.file === photoDraft &&
             pendingUploadRef.current.expiresAt - PENDING_UPLOAD_SAFETY_MS > Date.now()
@@ -183,7 +183,10 @@ function ProductEditor({
           } else {
             discardPendingUpload();
 
-            const uploadedId = await uploadImage(photoDraft, photoDraft.type, () =>
+            const resized = await resizeImageFile(photoDraft, PRODUCT_PHOTO_MAX_SIDE);
+            validateProductPhoto(resized.size, resized.type);
+
+            const uploadedId = await uploadImage(resized, resized.type, () =>
               generatePhotoUploadUrl({ businessId }),
             );
 
@@ -263,7 +266,7 @@ function ProductEditor({
           type="file"
           accept={PRODUCT_PHOTO_ACCEPT}
           label={product?.imageUrl ? "Reemplazar foto" : "Foto (opcional)"}
-          hint="JPG, PNG o WebP de hasta 5 MB."
+          hint="JPG, PNG o WebP. La reducimos antes de subirla."
           onChange={(event) => {
             const nextFile = event.target.files?.[0];
 
