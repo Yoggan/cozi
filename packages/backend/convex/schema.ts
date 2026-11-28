@@ -36,7 +36,10 @@ export const paymentStatusValidator = v.union(
   v.literal("refunded"),
 );
 
-export const settlementExceptionKindValidator = v.literal("succeeded_after_release");
+export const settlementExceptionKindValidator = v.union(
+  v.literal("succeeded_after_release"),
+  v.literal("duplicate_payment"),
+);
 
 export const bankAccountTypeValidator = v.union(v.literal("clabe"), v.literal("card"));
 
@@ -424,6 +427,7 @@ export default defineSchema({
       "createdAt",
     ])
     .index("by_reconciliationIssue", ["reconciliationIssue"])
+    .index("by_settlementException", ["settlementException"])
     .index("by_business_created", ["businessId", "createdAt"]),
 
   /**

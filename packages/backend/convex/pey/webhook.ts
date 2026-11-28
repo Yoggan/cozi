@@ -1,15 +1,14 @@
 import type { NormalizedPeyWebhook } from "./types";
 import { normalizePaymentStatus } from "./types";
 
-const SIGNATURE_PREFIX = /^sha256=/i;
 const WHSEC_PREFIX = /^whsec_/;
 const HEX = /^[0-9a-f]+$/i;
 const MAX_TIMESTAMP_DRIFT_SECONDS = 300;
 
 /**
  * Verifica firmas de Pey siguiendo Standard Webhooks (`webhook-id`,
- * `webhook-timestamp`, `webhook-signature` con secreto `whsec_...`) y mantiene
- * respaldo para `x-pey-signature` / `pey-signature` sobre el cuerpo crudo.
+ * `webhook-timestamp`, `webhook-signature` con secreto `whsec_...`). La firma
+ * cubre el id y el timestamp, así que un cuerpo capturado no se puede reenviar.
  */
 export async function verifyPeySignature(rawBody: string, headers: Headers): Promise<boolean> {
   const secret = process.env.PEY_WEBHOOK_SECRET;
@@ -22,70 +21,47 @@ export async function verifyPeySignature(rawBody: string, headers: Headers): Pro
   const webhookTimestamp = headers.get("webhook-timestamp");
   const webhookSignature = headers.get("webhook-signature");
 
-  if (webhookId && webhookTimestamp && webhookSignature) {
-    const ts = Number.parseInt(webhookTimestamp, 10);
-
-    if (!Number.isFinite(ts)) {
-      return false;
-    }
-
-    const nowSeconds = Math.floor(Date.now() / 1000);
-
-    if (Math.abs(nowSeconds - ts) > MAX_TIMESTAMP_DRIFT_SECONDS) {
-      return false;
-    }
-
-    const keyBytes = decodeWebhookSecret(secret);
-
-    const key = await crypto.subtle.importKey(
-      "raw",
-      keyBytes,
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-
-    const signedPayload = `${webhookId}.${webhookTimestamp}.${rawBody}`;
-
-    const expected = new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signedPayload)),
-    );
-
-    const signatures = webhookSignature
-      .trim()
-      .split(/\s+/)
-      .map((entry) => entry.split(","))
-      .filter(([version, value]) => version === "v1" && Boolean(value))
-      .map(([, value]) => value);
-
-    return signatures.some((sig) =>
-      decodeSignatureCandidates(sig).some(
-        (candidate) => candidate.length === expected.length && timingSafeEqual(expected, candidate),
-      ),
-    );
-  }
-
-  const legacyHeader = headers.get("x-pey-signature") ?? headers.get("pey-signature");
-
-  if (!legacyHeader) {
+  if (!webhookId || !webhookTimestamp || !webhookSignature) {
     return false;
   }
 
-  const signature = legacyHeader.trim().replace(SIGNATURE_PREFIX, "");
-  const encoder = new TextEncoder();
+  const ts = Number.parseInt(webhookTimestamp, 10);
+
+  if (!Number.isFinite(ts)) {
+    return false;
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+
+  if (Math.abs(nowSeconds - ts) > MAX_TIMESTAMP_DRIFT_SECONDS) {
+    return false;
+  }
 
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret),
+    decodeWebhookSecret(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
 
-  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody)));
+  const signedPayload = `${webhookId}.${webhookTimestamp}.${rawBody}`;
 
-  return decodeSignatureCandidates(signature).some(
-    (candidate) => candidate.length === expected.length && timingSafeEqual(expected, candidate),
+  const expected = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signedPayload)),
+  );
+
+  const signatures = webhookSignature
+    .trim()
+    .split(/\s+/)
+    .map((entry) => entry.split(","))
+    .filter(([version, value]) => version === "v1" && Boolean(value))
+    .map(([, value]) => value);
+
+  return signatures.some((sig) =>
+    decodeSignatureCandidates(sig).some(
+      (candidate) => candidate.length === expected.length && timingSafeEqual(expected, candidate),
+    ),
   );
 }
 

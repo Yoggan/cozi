@@ -30,6 +30,9 @@ const DEFAULT_BASE_URL = "https://api.pey.mx";
 const CODI_EXPIRATION_SECONDS = 600;
 export const CODI_QR_EXPIRY_GRACE_MS = 60_000;
 
+// Banxico's window for the payer to answer a CoDi push.
+export const CODI_PUSH_WINDOW_MS = 15 * 60 * 1000;
+
 const ROUTES = {
   bankAccount: "/bank-account",
   codiQr: "/codi/qr",
@@ -354,7 +357,10 @@ export const pey: PeyClient = {
         }),
       });
 
-      return mapCodiCharge(raw);
+      const charge = mapCodiCharge(raw);
+
+      // Without an expiry the push would stay the order's active charge forever.
+      return { ...charge, expiresAt: charge.expiresAt ?? Date.now() + CODI_PUSH_WINDOW_MS };
     }
 
     const raw = await peyFetch<PeyCodiChargeRaw>(ROUTES.codiQr, {
