@@ -46,12 +46,17 @@ function OrderDetail({
   const saveContact = useMutation(api.contacts.save);
   const fulfill = useMutation(api.orders.fulfill);
   const cancel = useMutation(api.orders.cancel);
+  const markReturned = useMutation(api.orders.markDuplicatePaymentReturned);
   const deadlineElapsed = useDeadline(order.expiresAt);
   const status = deadlineElapsed && payable(order.status) ? "expired" : order.status;
   const settled = paid(status);
   const incoming = order.direction === "in";
   const business = order.business;
   const settlementException = order.settlementException;
+
+  const counterpartLabel = order.counterpart.handle
+    ? `@${order.counterpart.handle}`
+    : order.counterpart.name;
 
   const title = business
     ? "Detalle del pedido"
@@ -114,6 +119,38 @@ function OrderDetail({
           </p>
         </section>
       )}
+      {order.duplicatePayments.map((duplicate) => (
+        <section key={duplicate.paymentId} className="panel stack" role="status">
+          <h2 className="section-title">
+            {incoming ? "Recibiste este pago dos veces" : "Pagaste dos veces"}
+          </h2>
+          <p className="text-muted-foreground">
+            {incoming ? (
+              <>
+                Devuélvele <Amount cents={duplicate.amountCents} /> a {counterpartLabel} con una
+                transferencia desde tu banco. El dinero llegó directo a tu cuenta, así que Cozi no
+                puede devolverlo por ti.
+              </>
+            ) : (
+              <>
+                {counterpartLabel} recibió <Amount cents={duplicate.amountCents} /> de más y te lo
+                va a devolver. Escríbele si no te llega.
+              </>
+            )}
+          </p>
+          {incoming && (
+            <Form
+              className="stack"
+              submit="Ya lo devolví"
+              variant="secondary"
+              onSubmit={async () => {
+                await markReturned({ paymentId: duplicate.paymentId });
+                toast.success("Listo, lo marcamos como devuelto");
+              }}
+            />
+          )}
+        </section>
+      ))}
       <OrderPayment order={order} status={status} />
       {business && incoming && status === "paid" && (
         <Form

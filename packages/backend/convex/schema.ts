@@ -400,6 +400,7 @@ export default defineSchema({
     reservationClosedAt: v.optional(v.number()),
     settlementException: v.optional(settlementExceptionKindValidator),
     paidAt: v.optional(v.number()),
+    refundedAt: v.optional(v.number()),
     reconciliationAttempts: v.optional(v.number()),
     nextReconciliationAt: v.optional(v.number()),
     reconciliationIssue: v.optional(

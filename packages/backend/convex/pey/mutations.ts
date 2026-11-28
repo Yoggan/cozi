@@ -99,7 +99,13 @@ async function settlePayment(
   await ctx.db.patch(payment._id, {
     ...clearReconciliation,
     status,
-    paidAt: status === "succeeded" ? (options.paidAt ?? now) : undefined,
+    paidAt:
+      status === "succeeded"
+        ? (options.paidAt ?? now)
+        : status === "refunded"
+          ? payment.paidAt
+          : undefined,
+    refundedAt: status === "refunded" ? now : undefined,
     failureReason: status === "failed" ? options.failureReason : undefined,
     settlementException: isLateSuccessAfterRelease
       ? "succeeded_after_release"
@@ -181,6 +187,22 @@ async function settlePayment(
   }
 
   return {};
+}
+
+/**
+ * CoDi deposita directo en la cuenta del vendedor y Pey no tiene reembolsos:
+ * el vendedor devuelve el pago duplicado por su cuenta y lo confirma aquí.
+ */
+export async function returnDuplicatePayment(ctx: MutationCtx, payment: Doc<"payments">) {
+  if (payment.status === "refunded") {
+    return;
+  }
+
+  if (payment.status !== "succeeded" || payment.settlementException !== "duplicate_payment") {
+    throw new ConvexError("Este pago no está marcado como duplicado");
+  }
+
+  await settlePayment(ctx, payment, "refunded");
 }
 
 async function reconcileBillSplit(ctx: MutationCtx, billSplitId: Id<"billSplits">, now: number) {

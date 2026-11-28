@@ -17,7 +17,7 @@ import { normalizeHistoryPaginationOpts } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
-import { closeUnpublishedPayment } from "./pey/mutations";
+import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
 import { findActivePayment } from "./pey/queries";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 
@@ -351,11 +351,13 @@ export const getByPublicId = query({
       return null;
     }
 
-    const latestPayment = await ctx.db
+    const orderPayments = await ctx.db
       .query("payments")
       .withIndex("by_order", (q) => q.eq("orderId", order._id))
       .order("desc")
-      .first();
+      .collect();
+
+    const latestPayment = orderPayments[0] ?? null;
 
     const payment = order.settlementException
       ? await ctx.db.get(order.settlementException.paymentId)
@@ -410,6 +412,15 @@ export const getByPublicId = query({
       paidAt: order.paidAt ?? null,
       fulfilledAt: order.fulfilledAt ?? null,
       cancelledAt: order.cancelledAt ?? null,
+      duplicatePayments: orderPayments
+        .filter(
+          (item) => item.status === "succeeded" && item.settlementException === "duplicate_payment",
+        )
+        .map((item) => ({
+          paymentId: item._id,
+          amountCents: item.amountCents,
+          paidAt: item.paidAt ?? null,
+        })),
       payment: payment
         ? {
             paymentId: payment._id,
@@ -578,6 +589,24 @@ export const fulfill = mutation({
     });
 
     return { ok: true as const, status: "fulfilled" as const };
+  },
+});
+
+/** El vendedor confirma que ya devolvió un pago que llegó dos veces. */
+export const markDuplicatePaymentReturned = mutation({
+  args: { paymentId: v.id("payments") },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+    const payment = await ctx.db.get(args.paymentId);
+    const order = payment ? await ctx.db.get(payment.orderId) : null;
+
+    if (!payment || !order || order.sellerId !== viewer.user._id) {
+      throw new ConvexError("Pago no encontrado");
+    }
+
+    await returnDuplicatePayment(ctx, payment);
+
+    return { ok: true as const };
   },
 });
 
