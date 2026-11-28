@@ -133,8 +133,9 @@ function OrderDetail({
               </>
             ) : (
               <>
-                {counterpartLabel} recibió <Amount cents={duplicate.amountCents} /> de más y te lo
-                va a devolver. Escríbele si no te llega.
+                {duplicate.returnedBy === "cozi" ? "Cozi" : counterpartLabel} recibió{" "}
+                <Amount cents={duplicate.amountCents} /> de más y te lo va a devolver.
+                {duplicate.returnedBy === "seller" && " Escríbele si no te llega."}
               </>
             )}
           </p>

@@ -9,7 +9,11 @@ import type { ViewStyle } from "react-native";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn } from "@/lib/money";
 
-type DuplicatePayment = { paymentId: Id<"payments">; amountCents: number };
+type DuplicatePayment = {
+  paymentId: Id<"payments">;
+  amountCents: number;
+  returnedBy: "seller" | "cozi";
+};
 
 /** CoDi depositó dos veces en la cuenta de quien cobra: esa persona lo devuelve y lo confirma. */
 export function DuplicatePaymentNotice({
@@ -64,10 +68,12 @@ export function DuplicatePaymentNotice({
             " a " +
             counterpart +
             " con una transferencia desde tu banco. El dinero llegó directo a tu cuenta, así que Cozi no puede devolverlo por ti."
-          : counterpart +
-            " recibió " +
-            formatMxn(payment.amountCents) +
-            " de más y te lo va a devolver. Escríbele si no te llega."}
+          : payment.returnedBy === "cozi"
+            ? "Cozi recibió " + formatMxn(payment.amountCents) + " de más y te lo va a devolver."
+            : counterpart +
+              " recibió " +
+              formatMxn(payment.amountCents) +
+              " de más y te lo va a devolver. Escríbele si no te llega."}
       </Text>
       {isSeller ? (
         <Button

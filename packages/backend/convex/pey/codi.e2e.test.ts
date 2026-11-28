@@ -315,7 +315,7 @@ describe("Out-of-order and superseded charges", () => {
 
       expect(view?.status).toBe("paid");
       expect(view?.duplicatePayments).toEqual([
-        { paymentId: second.paymentId, amountCents: 25_000, paidAt },
+        { paymentId: second.paymentId, amountCents: 25_000, paidAt, returnedBy: "seller" },
       ]);
     }
 
@@ -460,11 +460,14 @@ describe("Out-of-order and superseded charges", () => {
     expect(linkPaid.body).toEqual({ ok: true, outcome: "settlement_exception" });
     expect((await getPayment(t, legacyId)).settlementException).toBe("duplicate_payment");
 
-    for (const client of [sender.client, receiver.client]) {
-      const view = await client.query(api.orders.getByPublicId, { publicId });
+    const { paidAt } = await getPayment(t, legacyId);
+    const payerView = await sender.client.query(api.orders.getByPublicId, { publicId });
+    const sellerView = await receiver.client.query(api.orders.getByPublicId, { publicId });
 
-      expect(view?.duplicatePayments).toEqual([]);
-    }
+    expect(payerView?.duplicatePayments).toEqual([
+      { paymentId: legacyId, amountCents: 25_000, paidAt, returnedBy: "cozi" },
+    ]);
+    expect(sellerView?.duplicatePayments).toEqual([]);
 
     await expect(
       receiver.client.mutation(api.orders.markDuplicatePaymentReturned, { paymentId: legacyId }),

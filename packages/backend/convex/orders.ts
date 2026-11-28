@@ -358,7 +358,8 @@ export const getByPublicId = query({
       .order("desc")
       .first();
 
-    // Legacy payment links paid into Cozi's account, not the seller's: support returns those.
+    // Legacy payment links paid into Cozi's account, not the seller's: Cozi returns those,
+    // so only the payer sees them.
     const duplicatePayments = (
       await ctx.db
         .query("payments")
@@ -366,7 +367,9 @@ export const getByPublicId = query({
           q.eq("orderId", order._id).eq("settlementException", "duplicate_payment"),
         )
         .take(MAX_DUPLICATE_PAYMENTS)
-    ).filter((item) => item.status === "succeeded" && item.method !== "payment_link");
+    ).filter(
+      (item) => item.status === "succeeded" && (!isSeller || item.method !== "payment_link"),
+    );
 
     const payment = order.settlementException
       ? await ctx.db.get(order.settlementException.paymentId)
@@ -425,6 +428,7 @@ export const getByPublicId = query({
         paymentId: item._id,
         amountCents: item.amountCents,
         paidAt: item.paidAt ?? null,
+        returnedBy: item.method === "payment_link" ? ("cozi" as const) : ("seller" as const),
       })),
       payment: payment
         ? {
