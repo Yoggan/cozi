@@ -377,7 +377,11 @@ export default function OrderScreen() {
           </View>
         ) : canPay ? (
           <View className="mt-6">
-            <CodiPayment orderId={businessOrder.orderId} payment={businessOrder.payment} />
+            <CodiPayment
+              orderId={businessOrder.orderId}
+              payment={businessOrder.payment}
+              isPayer={!isBusinessSeller}
+            />
           </View>
         ) : null}
 
@@ -686,7 +690,11 @@ export default function OrderScreen() {
               ) : null}
             </>
           ) : !isIncoming || isRequest ? (
-            <CodiPayment orderId={current.orderId} payment={current.payment} />
+            <CodiPayment
+              orderId={current.orderId}
+              payment={current.payment}
+              isPayer={!isIncoming}
+            />
           ) : (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">

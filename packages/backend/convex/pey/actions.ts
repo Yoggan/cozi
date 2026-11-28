@@ -79,10 +79,15 @@ export const createCodiCharge = action({
 
     const data = await loadChargeContext(ctx, args.orderId);
 
+    // Envíos y pedidos se crean sin plazo: el primer cobro lo fija (envío 30 min, pedido 24 h).
+    const hasDeadline = data.order.expiresAt !== undefined || data.order.p2pKind === "request";
+
     const orderExpiresAt =
-      args.expiresInMinutes === undefined
-        ? undefined
-        : expiryFromMinutes(args.expiresInMinutes, Date.now());
+      args.expiresInMinutes !== undefined
+        ? expiryFromMinutes(args.expiresInMinutes, Date.now())
+        : hasDeadline
+          ? undefined
+          : expiryFromMinutes(data.order.p2pKind === "send" ? 30 : undefined, Date.now());
 
     const bankAccountId = data.bankAccount.peyBankAccountId;
 
@@ -95,7 +100,7 @@ export const createCodiCharge = action({
       method: args.method === "qr" ? "codi_qr" : "codi_push",
       attemptId: crypto.randomUUID(),
       amountCents: data.order.totalCents,
-      requireOpenDeadline: orderExpiresAt === undefined,
+      requireOpenDeadline: args.expiresInMinutes === undefined,
       orderExpiresAt,
     });
 

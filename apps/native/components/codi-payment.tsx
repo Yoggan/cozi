@@ -32,18 +32,25 @@ export function CodiPayment({
   orderId,
   payment,
   renew = false,
+  isPayer = false,
 }: {
   orderId: Id<"orders">;
   payment: Payment;
   renew?: boolean;
+  /** Solo quien paga ve su propio celular precargado; quien cobra lo captura. */
+  isPayer?: boolean;
 }) {
   const createCodiCharge = useAction(api.pey.actions.createCodiCharge);
   const refreshPayment = useAction(api.pey.actions.refreshPayment);
   const profile = useProfile();
   const { toast } = useToast();
   const [method, setMethod] = useState<"qr" | "push">("qr");
+
   // Perfil guarda E.164 (+52...); CoDi pide los 10 dígitos nacionales.
-  const [phone, setPhone] = useState(() => profile.phone?.replaceAll(/\D/g, "").slice(-10) ?? "");
+  const [phone, setPhone] = useState(() =>
+    isPayer ? (profile.phone?.replaceAll(/\D/g, "").slice(-10) ?? "") : "",
+  );
+
   const [pending, setPending] = useState(false);
 
   async function run(action: () => Promise<void>, fallback: string) {

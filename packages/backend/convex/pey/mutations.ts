@@ -330,7 +330,14 @@ export const beginPayment = internalMutation({
       return { existing: true, payment: byAttempt };
     }
 
-    const active = await findActivePayment(ctx.db, args.orderId, now);
+    let active = await findActivePayment(ctx.db, args.orderId, now);
+
+    // Ya no hay enlaces de pago (ADR 0003): uno pendiente se cierra para cobrar por CoDi.
+    // Si aun así lo pagan, settlePayment lo concilia como pago tardío.
+    if (active?.method === "payment_link") {
+      await settlePayment(ctx, active, "expired");
+      active = null;
+    }
 
     if (active) {
       if (args.orderExpiresAt !== undefined) {
