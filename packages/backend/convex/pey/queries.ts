@@ -6,9 +6,10 @@ import { internalQuery } from "../_generated/server";
 import type { DatabaseReader, QueryCtx } from "../_generated/server";
 import { isVerifiedReceivingAccount } from "../lib/bankAccounts";
 import { isOrderPaid, isTakingOrders } from "../lib/stateMachines";
+import { CODI_PUSH_WINDOW_MS } from "./client";
 
 export const UNPUBLISHED_PAYMENT_MS = 2 * 60 * 1000;
-export const UNPUBLISHED_PUSH_PAYMENT_MS = 15 * 60 * 1000;
+export const UNPUBLISHED_PUSH_PAYMENT_MS = CODI_PUSH_WINDOW_MS;
 
 export const listReconciliationIssues = internalQuery({
   args: { paginationOpts: paginationOptsValidator },
@@ -28,6 +29,29 @@ export const listReconciliationIssues = internalQuery({
         issue: payment.reconciliationIssue,
         attempts: payment.reconciliationAttempts ?? 0,
         createdAt: payment.createdAt,
+      })),
+    };
+  },
+});
+
+export const listSettlementExceptions = internalQuery({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const result = await ctx.db
+      .query("payments")
+      .withIndex("by_settlementException", (q) => q.gt("settlementException", undefined))
+      .paginate(paginationOpts);
+
+    return {
+      ...result,
+      page: result.page.map((payment) => ({
+        paymentId: payment._id,
+        orderId: payment.orderId,
+        method: payment.method,
+        status: payment.status,
+        exception: payment.settlementException,
+        amountCents: payment.amountCents,
+        paidAt: payment.paidAt,
       })),
     };
   },

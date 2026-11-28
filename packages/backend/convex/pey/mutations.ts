@@ -39,7 +39,9 @@ const clearReconciliation = {
  * - un `refunded` es terminal;
  * - una orden ya pagada no se degrada ni descuenta inventario otra vez;
  * - un `succeeded` tardío tras liberar la reserva se registra como excepción
- *   explícita (`succeeded_after_release`) en pago y orden.
+ *   explícita (`succeeded_after_release`) en pago y orden;
+ * - un segundo pago confirmado para una orden ya pagada se marca en el pago
+ *   (`duplicate_payment`) para que soporte lo devuelva o lo acredite.
  */
 async function settlePayment(
   ctx: MutationCtx,
@@ -76,6 +78,9 @@ async function settlePayment(
     Boolean(payment.reservedItems?.length) &&
     !heldInventory;
 
+  // Another payment already paid this order: the money arrived twice.
+  const isDuplicate = status === "succeeded" && orderPaid;
+
   const consumedByProduct = new Map<Id<"products">, number>();
 
   if (heldInventory) {
@@ -98,9 +103,11 @@ async function settlePayment(
     failureReason: status === "failed" ? options.failureReason : undefined,
     settlementException: isLateSuccessAfterRelease
       ? "succeeded_after_release"
-      : status === "refunded"
-        ? undefined
-        : payment.settlementException,
+      : isDuplicate
+        ? "duplicate_payment"
+        : status === "refunded"
+          ? undefined
+          : payment.settlementException,
     updatedAt: now,
   });
 
@@ -127,12 +134,18 @@ async function settlePayment(
       return { settlementException: "succeeded_after_release" };
     }
 
-    if (orderPaid) {
-      return {};
+    if (isDuplicate) {
+      console.error("Pey confirmó un segundo pago para una orden ya pagada", {
+        paymentId: payment._id,
+        orderId: order._id,
+      });
+
+      return { settlementException: "duplicate_payment" };
     }
 
     await ctx.db.patch(order._id, {
       status: "paid",
+      paymentId: payment._id,
       paidAt: options.paidAt ?? now,
       updatedAt: now,
     });
