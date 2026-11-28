@@ -73,6 +73,11 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
 
     expect(charge.status).toBe("pending");
 
+    // El primer cobro de un envío le fija 30 minutos de vigencia.
+    const deadline = await t.run(async (ctx) => (await ctx.db.get(transfer.orderId))?.expiresAt);
+    expect(deadline).toBeGreaterThan(Date.now() + 29 * 60_000);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 30 * 60_000);
+
     const orderBefore = await sender.client.query(api.orders.getByPublicId, {
       publicId: transfer.publicId,
     });
@@ -98,7 +103,66 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     expect(receiverView?.counterpartHandle).toBe("sofia_m");
   });
 
-  test("a draft request can only be reopened by asking for a new link", async () => {
+  test("a pending legacy payment link is closed so the order can be charged by CoDi", async () => {
+    const t = createTestBackend();
+
+    const sender = await createUser(t, {
+      subject: "auth_legacy_sender",
+      name: "Sofía Morales",
+      email: "sofia@gmail.com",
+      handle: "sofia_m",
+    });
+
+    const receiver = await createUser(t, {
+      subject: "auth_legacy_receiver",
+      name: "Jorge Castro",
+      email: "jorge@gmail.com",
+      handle: "jorge_c",
+    });
+
+    await linkReceivingClabe(receiver.client, {
+      clabe: "012180015826225713",
+      holderName: "Jorge Castro",
+    });
+
+    const transfer = await sender.client.mutation(api.p2p.createTransfer, {
+      recipientHandle: "@jorge_c",
+      amountCents: 25_000,
+      note: "Boleto de cine",
+    });
+
+    const legacyId = await t.run(async (ctx) => {
+      const now = Date.now();
+
+      const paymentId = await ctx.db.insert("payments", {
+        orderId: transfer.orderId,
+        attemptId: "legacy_link",
+        method: "payment_link",
+        status: "pending",
+        amountCents: 25_000,
+        currency: "MXN",
+        peyReference: "link_legacy",
+        peyPaymentLinkId: "link_legacy",
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await ctx.db.patch(transfer.orderId, { status: "awaiting_payment", paymentId });
+
+      return paymentId;
+    });
+
+    const charge = await sender.client.action(api.pey.actions.createCodiCharge, {
+      orderId: transfer.orderId,
+      method: "qr",
+    });
+
+    expect(charge.reused).toBe(false);
+    expect(charge.method).toBe("codi_qr");
+    expect(await t.run(async (ctx) => (await ctx.db.get(legacyId))?.status)).toBe("expired");
+  });
+
+  test("an expired request can only be reopened by renewing it", async () => {
     const t = createTestBackend();
 
     const requester = await createUser(t, {
@@ -119,19 +183,17 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     });
 
     await expect(
-      requester.client.action(api.pey.actions.createPaymentLink, {
-        orderId: request.orderId,
-        preserveOrderExpiry: true,
-      }),
-    ).rejects.toThrow("Este cobro venció");
-    await expect(
       requester.client.action(api.pey.actions.createCodiCharge, {
         orderId: request.orderId,
         method: "qr",
       }),
     ).rejects.toThrow("Este cobro venció");
 
-    await requester.client.action(api.pey.actions.createPaymentLink, { orderId: request.orderId });
+    await requester.client.action(api.pey.actions.createCodiCharge, {
+      orderId: request.orderId,
+      method: "qr",
+      expiresInMinutes: 1440,
+    });
 
     const renewed = await requester.client.query(api.orders.getByPublicId, {
       publicId: request.publicId,
@@ -141,7 +203,7 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     expect(renewed?.expiresAt).toBeGreaterThan(Date.now());
   });
 
-  test("P2P request (Cobrar) settles via Payment Link webhook", async () => {
+  test("P2P request (Cobrar) settles via CoDi push webhook", async () => {
     const t = createTestBackend();
 
     const requester = await createUser(t, {
@@ -174,10 +236,10 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
       publicId: request.publicId,
     });
 
-    await payer.client.action(api.pey.actions.createPaymentLink, {
+    await payer.client.action(api.pey.actions.createCodiCharge, {
       orderId: request.orderId,
-      expiresInMinutes: 1440,
-      preserveOrderExpiry: true,
+      method: "push",
+      payerPhone: "5512345678",
     });
 
     const pending = await payer.client.query(api.orders.getByPublicId, {
@@ -188,10 +250,9 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     expect(pending?.counterpart.handle).toBe("lucia_v");
 
     const webhook = await sendSignedPeyWebhook(t, {
-      type: "payment_link.status_updated",
+      type: "codi.pn.payment_received",
       data: {
-        paymentLinkId: pending?.payment?.peyReference ?? "",
-        status: "paid",
+        codiId: pending?.payment?.peyReference ?? "",
         amount: 150,
         currency: "MXN",
       },
