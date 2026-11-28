@@ -471,6 +471,8 @@ export default defineSchema({
     externalThreadId: v.optional(v.string()), // futuro WhatsApp/Instagram
     customerLastReadAt: v.optional(v.number()),
     ownerLastReadAt: v.optional(v.number()),
+    customerUnread: v.optional(v.number()),
+    ownerUnread: v.optional(v.number()),
     lastMessageAt: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -478,7 +480,9 @@ export default defineSchema({
     .index("by_order", ["orderId"])
     .index("by_business_customer", ["businessId", "customerId"])
     .index("by_customer_last_message", ["customerId", "lastMessageAt"])
-    .index("by_owner_last_message", ["ownerId", "lastMessageAt"]),
+    .index("by_owner_last_message", ["ownerId", "lastMessageAt"])
+    .index("by_customer_unread", ["customerId", "customerUnread"])
+    .index("by_owner_unread", ["ownerId", "ownerUnread"]),
 
   /** Mensajes de texto de un hilo. Sin adjuntos ni notas de voz por ahora. */
   mobileNotificationPreferences: defineTable({

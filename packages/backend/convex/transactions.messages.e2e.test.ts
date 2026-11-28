@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createTestBackend, createUser, setupMealBusiness } from "../test-utils/harness";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 describe("E2E: in-app messaging attached to orders and businesses", () => {
   test("reuses the order thread, blocks outsiders, and tracks unread counts", async () => {
@@ -547,5 +547,114 @@ describe("Messaging guardrails", () => {
     await expect(
       support.mutation(api.messageSupport.markReportReviewed, reviewArgs),
     ).rejects.toThrow("No tienes acceso a los reportes");
+  });
+});
+
+describe("Unread counters", () => {
+  test("keeps the tab badge total in sync across concurrent sends and reads", async () => {
+    const { customer, owner, orderThread, businessThread } = await setupGuardrailThreads();
+
+    await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        customer.client.mutation(api.messages.sendMessage, {
+          threadId: index % 2 === 0 ? orderThread : businessThread,
+          text: `Mensaje ${index}`,
+        }),
+      ),
+    );
+
+    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(8);
+    await expect(customer.client.query(api.messages.unreadTotal, {})).resolves.toBe(0);
+
+    const ownerThreads = await owner.client.query(api.messages.listThreads, {});
+    expect(ownerThreads.map(({ unreadCount }) => unreadCount)).toEqual([4, 4]);
+
+    await Promise.all([
+      owner.client.mutation(api.messages.markRead, { threadId: orderThread }),
+      customer.client.mutation(api.messages.sendMessage, {
+        threadId: businessThread,
+        text: "Uno más",
+      }),
+    ]);
+
+    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(5);
+
+    await owner.client.mutation(api.messages.sendMessage, {
+      threadId: businessThread,
+      text: "Respuesta",
+    });
+
+    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(0);
+    await expect(customer.client.query(api.messages.unreadTotal, {})).resolves.toBe(1);
+  });
+
+  test("backfills counters for threads written before they existed", async () => {
+    const { t, customer, owner, orderThread, businessThread } = await setupGuardrailThreads();
+
+    for (const text of ["Uno", "Dos", "Tres"]) {
+      await customer.client.mutation(api.messages.sendMessage, { threadId: orderThread, text });
+    }
+
+    await owner.client.mutation(api.messages.sendMessage, {
+      threadId: businessThread,
+      text: "Hola",
+    });
+
+    const stripCounters = (threadId: typeof orderThread) =>
+      t.run((ctx) => ctx.db.patch(threadId, { ownerUnread: undefined, customerUnread: undefined }));
+
+    await stripCounters(orderThread);
+    await stripCounters(businessThread);
+
+    // Un envío sobre un hilo sin contadores parte de los no leídos reales.
+    await customer.client.mutation(api.messages.sendMessage, {
+      threadId: orderThread,
+      text: "Cuatro",
+    });
+
+    await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
+      ownerUnread: 4,
+      customerUnread: 0,
+    });
+
+    await stripCounters(orderThread);
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 30; index += 1) {
+        const threadId = await ctx.db.insert("messageThreads", {
+          customerId: customer.userId,
+          ownerId: owner.userId,
+          channel: "app",
+          lastMessageAt: index,
+          createdAt: index,
+          updatedAt: index,
+        });
+
+        await ctx.db.insert("messages", {
+          threadId,
+          senderId: customer.userId,
+          text: "Mensaje viejo",
+          createdAt: index,
+        });
+      }
+    });
+
+    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(0);
+
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messages.backfillUnreadCounters, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(34);
+    await expect(customer.client.query(api.messages.unreadTotal, {})).resolves.toBe(1);
+    await expect(t.run((ctx) => ctx.db.get(businessThread))).resolves.toMatchObject({
+      ownerUnread: 0,
+      customerUnread: 1,
+    });
   });
 });
