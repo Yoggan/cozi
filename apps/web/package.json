@@ -7,6 +7,7 @@
     "serve": "vite preview",
     "dev": "vite dev",
     "check-types": "vite build && tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.{ts,tsx}\"",
     "env:generate": "varlock codegen"
   },
   "dependencies": {
