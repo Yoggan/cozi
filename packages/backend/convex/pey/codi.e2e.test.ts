@@ -294,6 +294,69 @@ describe("Out-of-order and superseded charges", () => {
     ]);
   });
 
+  test("both sides see a duplicate payment until the seller marks it returned", async () => {
+    const t = createTestBackend();
+    const { sender, receiver, publicId, orderId } = await setupSend(t);
+
+    const first = await chargeQr(sender.client, orderId);
+    await lapseQr(t, first.paymentId);
+    const second = await chargeQr(sender.client, orderId);
+
+    await qrPaid(t, first.paymentId, 250);
+    expect(
+      (await receiver.client.query(api.orders.getByPublicId, { publicId }))?.duplicatePayments,
+    ).toEqual([]);
+
+    await qrPaid(t, second.paymentId, 250);
+    const { paidAt } = await getPayment(t, second.paymentId);
+
+    for (const client of [sender.client, receiver.client]) {
+      const view = await client.query(api.orders.getByPublicId, { publicId });
+
+      expect(view?.status).toBe("paid");
+      expect(view?.duplicatePayments).toEqual([
+        { paymentId: second.paymentId, amountCents: 25_000, paidAt, returnedBy: "seller" },
+      ]);
+    }
+
+    // Only the seller holds the money, so only the seller can confirm it went back.
+    await expect(
+      sender.client.mutation(api.orders.markDuplicatePaymentReturned, {
+        paymentId: second.paymentId,
+      }),
+    ).rejects.toThrow("Pago no encontrado");
+
+    await expect(
+      receiver.client.mutation(api.orders.markDuplicatePaymentReturned, {
+        paymentId: first.paymentId,
+      }),
+    ).rejects.toThrow("Este pago no está marcado como duplicado");
+
+    await receiver.client.mutation(api.orders.markDuplicatePaymentReturned, {
+      paymentId: second.paymentId,
+    });
+    await receiver.client.mutation(api.orders.markDuplicatePaymentReturned, {
+      paymentId: second.paymentId,
+    });
+
+    const returned = await getPayment(t, second.paymentId);
+    expect(returned.status).toBe("refunded");
+    expect(returned.settlementException).toBeUndefined();
+    expect(returned.paidAt).toBe(paidAt);
+    expect(returned.refundedAt).toBeTypeOf("number");
+
+    const view = await sender.client.query(api.orders.getByPublicId, { publicId });
+    expect(view?.status).toBe("paid");
+    expect(view?.duplicatePayments).toEqual([]);
+    expect((await getPayment(t, first.paymentId)).status).toBe("succeeded");
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(exceptions.page).toEqual([]);
+  });
+
   test("a duplicate found by reconciliation is flagged the same way", async () => {
     const t = createTestBackend();
     const { sender, orderId } = await setupSend(t);
@@ -359,6 +422,64 @@ describe("Out-of-order and superseded charges", () => {
     const codiPaid = await qrPaid(t, codi.paymentId, 250);
     expect(codiPaid.body).toEqual({ ok: true, outcome: "settlement_exception" });
     expect((await getPayment(t, codi.paymentId)).settlementException).toBe("duplicate_payment");
+  });
+
+  test("a legacy link paid after CoDi stays with support because Cozi holds that money", async () => {
+    const t = createTestBackend();
+    const { sender, receiver, publicId, orderId } = await setupSend(t);
+
+    const legacyId = await t.run(async (ctx) => {
+      const now = Date.now();
+
+      const paymentId = await ctx.db.insert("payments", {
+        orderId,
+        attemptId: "legacy_link",
+        method: "payment_link",
+        status: "pending",
+        amountCents: 25_000,
+        currency: "MXN",
+        peyReference: "link_legacy",
+        peyPaymentLinkId: "link_legacy",
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await ctx.db.patch(orderId, { status: "awaiting_payment", paymentId });
+
+      return paymentId;
+    });
+
+    const codi = await chargeQr(sender.client, orderId);
+    await qrPaid(t, codi.paymentId, 250);
+
+    const linkPaid = await sendSignedPeyWebhook(t, {
+      type: "payment_link.status_updated",
+      data: { paymentLinkId: "link_legacy", status: "paid" },
+    });
+
+    expect(linkPaid.body).toEqual({ ok: true, outcome: "settlement_exception" });
+    expect((await getPayment(t, legacyId)).settlementException).toBe("duplicate_payment");
+
+    const { paidAt } = await getPayment(t, legacyId);
+    const payerView = await sender.client.query(api.orders.getByPublicId, { publicId });
+    const sellerView = await receiver.client.query(api.orders.getByPublicId, { publicId });
+
+    expect(payerView?.duplicatePayments).toEqual([
+      { paymentId: legacyId, amountCents: 25_000, paidAt, returnedBy: "cozi" },
+    ]);
+    expect(sellerView?.duplicatePayments).toEqual([]);
+
+    await expect(
+      receiver.client.mutation(api.orders.markDuplicatePaymentReturned, { paymentId: legacyId }),
+    ).rejects.toThrow("Soporte de Cozi devolverá este pago");
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(exceptions.page).toEqual([
+      expect.objectContaining({ paymentId: legacyId, method: "payment_link" }),
+    ]);
   });
 });
 
