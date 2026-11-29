@@ -180,8 +180,10 @@ async function countUnreadCapped(
 }
 
 /**
- * Cuenta exacta de no leídos. Devuelve null si el hilo pasa de UNREAD_SCAN_BUDGET
- * mensajes, para que nadie guarde un número topado; el backfill lo recalcula.
+ * Cuenta exacta de no leídos. Solo recorre desde el último leído, así que el presupuesto
+ * topa los mensajes sin leer, no el historial. Devuelve null si el hilo pasa de
+ * UNREAD_SCAN_BUDGET sin leer: nadie guarda un número topado y el badge cuenta 0 hasta
+ * que se abra el hilo.
  */
 async function countUnread(
   ctx: QueryCtx | MutationCtx,
@@ -193,16 +195,17 @@ async function countUnread(
 
   const counted = new Set<Id<"messages">>();
   let unread = 0;
-  let scanned = 0;
   let cursor: number | undefined;
 
   for (;;) {
     const rows = await ctx.db
       .query("messages")
       .withIndex("by_thread_created", (q) =>
-        cursor === undefined
-          ? q.eq("threadId", thread._id)
-          : q.eq("threadId", thread._id).gte("createdAt", cursor),
+        cursor !== undefined
+          ? q.eq("threadId", thread._id).gte("createdAt", cursor)
+          : lastReadAt === undefined
+            ? q.eq("threadId", thread._id)
+            : q.eq("threadId", thread._id).gt("createdAt", lastReadAt),
       )
       .take(UNREAD_SCAN_LIMIT);
 
@@ -214,19 +217,18 @@ async function countUnread(
 
     for (const row of pending) {
       counted.add(row._id);
-      scanned += 1;
 
-      if (row.senderId !== viewerId && (lastReadAt === undefined || row.createdAt > lastReadAt)) {
+      if (row.senderId !== viewerId) {
         unread += 1;
       }
     }
 
-    if (rows.length < UNREAD_SCAN_LIMIT) {
-      return unread;
+    if (unread >= UNREAD_SCAN_BUDGET) {
+      return null;
     }
 
-    if (scanned >= UNREAD_SCAN_BUDGET) {
-      return null;
+    if (rows.length < UNREAD_SCAN_LIMIT) {
+      return unread;
     }
 
     const [lastRow] = rows.slice(-1);

@@ -721,4 +721,36 @@ describe("Unread counters", () => {
       customerUnread: 0,
     });
   });
+  test("counts a long thread without spending the budget on read history", async () => {
+    const { t, customer, orderThread } = await setupGuardrailThreads();
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 5200; index += 1) {
+        await ctx.db.insert("messages", {
+          threadId: orderThread,
+          senderId: customer.userId,
+          text: `Historial ${index}`,
+          createdAt: index,
+        });
+      }
+
+      await ctx.db.patch(orderThread, {
+        ownerLastReadAt: 5197,
+        customerUnread: undefined,
+      });
+    });
+
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messages.backfillUnreadCounters, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
+      ownerUnread: 2,
+    });
+  });
 });
