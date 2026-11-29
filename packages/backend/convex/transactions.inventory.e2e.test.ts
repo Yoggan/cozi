@@ -145,11 +145,11 @@ test("cancellation releases an unpublished reservation and prevents late attachm
     paymentId: payment._id,
     status: "pending",
     peyReference: "unpublished_qr",
-    qrImageUrl: "data:image/png;base64,AA==",
+    qrString: '{"IDC":"unpublished_qr"}',
   });
 
   expect(stale.status).toBe("expired");
-  expect(stale.qrImageUrl).toBeUndefined();
+  expect(stale.qrString).toBeUndefined();
 
   await checkout(buyer.client, next.orderId);
   expect(await availability()).toBe(0);
@@ -165,7 +165,9 @@ test("a cancelled published QR releases on canonical reconciliation and flags la
   vi.stubEnv("PEY_API_KEY", "test_key");
 
   const fetchPey = vi.fn(async (_url: string, options?: RequestInit) =>
-    options?.method === "POST" ? Response.json({ id: "live_qr" }) : Response.json({ items: [] }),
+    options?.method === "POST"
+      ? Response.json({ id: "live_qr", qrString: '{"IDC":"live_qr"}' })
+      : Response.json({ items: [] }),
   );
 
   vi.stubGlobal("fetch", fetchPey);
@@ -259,7 +261,7 @@ test("late success after release on an open order blocks new charges and cancell
     "fetch",
     vi.fn(async (_url: string, options?: RequestInit) =>
       options?.method === "POST"
-        ? Response.json({ id: "open_late_qr" })
+        ? Response.json({ id: "open_late_qr", qrString: '{"IDC":"open_late_qr"}' })
         : Response.json({ items: [] }),
     ),
   );

@@ -480,6 +480,7 @@ export const getOrder = query({
             paymentId: payment._id,
             method: payment.method,
             status: payment.status,
+            qrString: payment.qrString ?? null,
             qrImageUrl: payment.qrImageUrl ?? null,
             deepLink: payment.deepLink ?? null,
             expiresAt: payment.expiresAt ?? null,

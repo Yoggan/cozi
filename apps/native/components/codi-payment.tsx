@@ -5,16 +5,18 @@ import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { useAction } from "convex/react";
 import { Image } from "expo-image";
 import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { useProfile } from "@/contexts/profile-context";
+import { codiQrImage } from "@/lib/codi-qr";
 import { getErrorMessage } from "@/lib/errors";
 
 type Payment = {
   paymentId: Id<"payments">;
   method: PaymentMethod;
   status: PaymentStatus;
+  qrString: string | null;
   qrImageUrl: string | null;
   expiresAt: number | null;
 } | null;
@@ -65,13 +67,18 @@ export function CodiPayment({
     }
   }
 
-  if (!renew && isActive(payment)) {
+  const activePayment = !renew && isActive(payment) ? payment : null;
+  const qrString = activePayment?.qrString;
+  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString) : null), [qrString]);
+  const qrImageUrl = generatedQr ?? activePayment?.qrImageUrl;
+
+  if (activePayment) {
     return (
       <View className="items-center gap-3">
-        {payment.qrImageUrl ? (
+        {qrImageUrl ? (
           <>
             <Image
-              source={payment.qrImageUrl}
+              source={qrImageUrl}
               accessibilityLabel="Código QR de CoDi para este pago"
               style={{ width: 240, height: 240, borderRadius: 12, backgroundColor: "white" }}
             />
@@ -79,7 +86,7 @@ export function CodiPayment({
               Escanea el código desde tu app bancaria.
             </Text>
           </>
-        ) : payment.method === "codi_push" ? (
+        ) : activePayment.method === "codi_push" ? (
           <Text className="text-center text-sm text-muted">
             Confirma el cobro en la app bancaria de quien paga.
           </Text>
@@ -92,7 +99,7 @@ export function CodiPayment({
           isDisabled={pending}
           onPress={() =>
             run(async () => {
-              const result = await refreshPayment({ paymentId: payment.paymentId });
+              const result = await refreshPayment({ paymentId: activePayment.paymentId });
 
               if (result.status === "pending" || result.status === "processing") {
                 toast.show({ label: "El pago sigue pendiente" });

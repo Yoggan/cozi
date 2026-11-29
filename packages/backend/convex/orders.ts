@@ -416,6 +416,7 @@ export const getByPublicId = query({
             method: payment.method,
             status: payment.status,
             peyReference: payment.peyReference ?? null,
+            qrString: payment.qrString ?? null,
             qrImageUrl: payment.qrImageUrl ?? null,
             deepLink: payment.deepLink ?? null,
             expiresAt: payment.expiresAt ?? null,
