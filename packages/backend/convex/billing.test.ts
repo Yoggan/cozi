@@ -578,7 +578,6 @@ describe("Cozi negocios: deudas vivas y cobros ambiguos", () => {
     });
 
     expect(first.outcome).toBe("created");
-    expect(first.outcome === "created" ? first.ownerPhone : undefined).toBe("+526621112233");
 
     const again = await t.mutation(internal.billing.invoices.invoiceBusiness, {
       businessId: business.businessId,
@@ -621,7 +620,12 @@ describe("Cozi negocios: cierre mensual", () => {
       periodKey: closedPeriod.key,
     });
 
-    expect(run).toMatchObject({ periodKey: closedPeriod.key, invoiced: 1, scheduled: 1 });
+    expect(run).toMatchObject({
+      periodKey: closedPeriod.key,
+      invoiced: 1,
+      pendingCollection: 1,
+      collectorScheduled: true,
+    });
 
     // El cobro va agendado como su propia acción durable, no en la corrida mensual.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -632,7 +636,8 @@ describe("Cozi negocios: cierre mensual", () => {
     });
 
     expect(again.invoiced).toBe(0);
-    expect(again.scheduled).toBe(0);
+    expect(again.pendingCollection).toBe(0);
+    expect(again.collectorScheduled).toBe(false);
 
     const invoices = await t.run(async (ctx) =>
       ctx.db
@@ -660,6 +665,120 @@ describe("Cozi negocios: cierre mensual", () => {
 
     expect(attempts).toHaveLength(1);
     expect(attempts[0]?.status).toBe("pending");
+  });
+});
+
+describe("Cozi negocios: cobro por lotes", () => {
+  test("cobra en lotes acotados y se reagenda mientras quede trabajo", async () => {
+    const t = createTestBackend();
+    const { owner, business } = await setupBusiness(t);
+    const now = Date.now();
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 12; index += 1) {
+        await ctx.db.insert("businessInvoices", {
+          businessId: business.businessId,
+          ownerId: owner.userId,
+          number: `CN-BATCH-${String(index).padStart(3, "0")}`,
+          periodKey: closedPeriod.key,
+          periodStart: closedPeriod.start,
+          periodEnd: closedPeriod.end,
+          paidOrderCount: 131,
+          freeOrderCount: 30,
+          billableOrderCount: 101,
+          unitAmountCents: 100,
+          capCents: 19_900,
+          amountCents: 10_100,
+          subtotalCents: 8707,
+          ivaCents: 1393,
+          currency: "MXN",
+          status: "pending",
+          issuedAt: now,
+          dueAt: now + 86_400_000,
+          facturaState: "none",
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    });
+
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+    vi.useFakeTimers();
+
+    const first: { collected: number; failed: number; more: boolean } = await t.action(
+      internal.billing.actions.collectDueInvoices,
+      { periodKey: closedPeriod.key },
+    );
+
+    expect(first).toMatchObject({ collected: 10, failed: 0, more: true });
+
+    // Las dos restantes se cobran en la corrida que el lote anterior agendó.
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+
+    const attempts = await t.run(async (ctx) =>
+      ctx.db
+        .query("payments")
+        .withIndex("by_business_created", (q) => q.eq("businessId", business.businessId))
+        .collect(),
+    );
+
+    expect(attempts).toHaveLength(12);
+  });
+
+  test("no manda push a un negocio cuyo dueño no tiene celular", async () => {
+    const t = createTestBackend();
+
+    const owner = await createUser(t, {
+      subject: "auth_billing_no_phone",
+      name: "Tomás Sin Celular",
+      email: "tomas@correo.mx",
+      handle: "tomas_sc",
+    });
+
+    const business = await setupMealBusiness(owner.client, {
+      name: "Sin Celular",
+      handle: "sin_celular",
+      clabe: "012180015826225713",
+      holderName: "Tomás Sin Celular",
+    });
+
+    await seedPaidOrders(t, {
+      businessId: business.businessId,
+      ownerId: owner.userId,
+      paidAts: orderTimes(closedPeriod.key, 131),
+    });
+
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+    vi.useFakeTimers();
+
+    const run = await t.action(internal.billing.actions.runMonthlyInvoicing, {
+      periodKey: closedPeriod.key,
+    });
+
+    expect(run.invoiced).toBe(1);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+
+    const invoices = await t.run(async (ctx) =>
+      ctx.db
+        .query("businessInvoices")
+        .withIndex("by_period", (q) => q.eq("periodKey", closedPeriod.key))
+        .collect(),
+    );
+
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0]?.status).toBe("pending");
+    expect(invoices[0]?.lastChargeAttemptAt).toBeUndefined();
+
+    const attempts = await t.run(async (ctx) =>
+      ctx.db
+        .query("payments")
+        .withIndex("by_business_created", (q) => q.eq("businessId", business.businessId))
+        .collect(),
+    );
+
+    expect(attempts).toHaveLength(0);
   });
 });
 

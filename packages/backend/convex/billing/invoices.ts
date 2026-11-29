@@ -118,8 +118,6 @@ export const invoiceBusiness = internalMutation({
       return { outcome: "period_open" as const };
     }
 
-    const owner = await ctx.db.get(business.ownerId);
-
     const existing = await ctx.db
       .query("businessInvoices")
       .withIndex("by_business_period", (q) =>
@@ -132,7 +130,6 @@ export const invoiceBusiness = internalMutation({
       return {
         outcome: "exists" as const,
         invoiceId: existing._id,
-        ownerPhone: owner?.phone,
         needsCollection:
           existing.lastChargeAttemptAt === undefined &&
           (existing.status === "pending" || existing.status === "overdue"),
@@ -174,12 +171,7 @@ export const invoiceBusiness = internalMutation({
       updatedAt: now,
     });
 
-    return {
-      outcome: "created" as const,
-      invoiceId,
-      amountCents,
-      ownerPhone: owner?.phone,
-    };
+    return { outcome: "created" as const, invoiceId, amountCents };
   },
 });
 
@@ -243,6 +235,50 @@ export const listBusinessesPage = internalQuery({
       ...result,
       page: result.page.map((business) => ({ businessId: business._id })),
     };
+  },
+});
+
+/**
+ * Facturas de un periodo que todavía no tienen ningún intento de cobro y cuyo dueño
+ * tiene celular. El cobro mensual avanza por lotes de aquí, así una corrida
+ * interrumpida se retoma en la siguiente en lugar de perderse.
+ */
+export const listCollectable = internalQuery({
+  args: {
+    periodKey: v.string(),
+    limit: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const invoices = await ctx.db
+      .query("businessInvoices")
+      .withIndex("by_period", (q) => q.eq("periodKey", args.periodKey))
+      .take(BILLING_COUNT_LIMIT);
+
+    const collectable: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone: string }> = [];
+
+    for (const invoice of invoices) {
+      if (collectable.length >= args.limit) {
+        break;
+      }
+
+      if (invoice.lastChargeAttemptAt !== undefined) {
+        continue;
+      }
+
+      if (invoice.status !== "pending" && invoice.status !== "overdue") {
+        continue;
+      }
+
+      const owner = await ctx.db.get(invoice.ownerId);
+
+      if (!owner?.phone) {
+        continue;
+      }
+
+      collectable.push({ invoiceId: invoice._id, ownerPhone: owner.phone });
+    }
+
+    return collectable;
   },
 });
 

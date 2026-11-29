@@ -16,6 +16,7 @@ import { CODI_PUSH_WINDOW_MS, PeyHttpError, pey } from "../pey/client";
  */
 const BILLING_BANK_ACCOUNT_NAME = "COZI_BILLING_PEY_BANK_ACCOUNT_ID";
 const BUSINESSES_PER_PAGE = 50;
+const COLLECTION_BATCH = 10;
 
 interface InvoiceChargeContext {
   invoice: Doc<"businessInvoices">;
@@ -225,42 +226,47 @@ export const createInvoiceCharge = action({
   },
 });
 
-/** Reintento programado de una factura: push al celular del dueño si lo tiene. */
-export const collectInvoice = internalAction({
-  args: {
-    invoiceId: v.id("businessInvoices"),
-  },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<
-    | { outcome: "skipped"; status?: string; reason?: string }
-    | { outcome: "charged" }
-    | { outcome: "failed"; reason: string }
-  > => {
-    const { invoice, ownerPhone }: InvoiceChargeContext = await ctx.runQuery(
-      internal.billing.invoices.getInvoiceForCharge,
-      { invoiceId: args.invoiceId },
-    );
+/**
+ * Cobra por push un lote acotado de facturas de un periodo y se agenda de nuevo
+ * mientras quede trabajo. Cada corrida hace pocas llamadas a Pey, así que la
+ * concurrencia nunca crece con el número de negocios.
+ */
+export const collectDueInvoices = internalAction({
+  args: { periodKey: v.string() },
+  handler: async (ctx, args): Promise<{ collected: number; failed: number; more: boolean }> => {
+    const batch: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone: string }> =
+      await ctx.runQuery(internal.billing.invoices.listCollectable, {
+        periodKey: args.periodKey,
+        limit: COLLECTION_BATCH,
+      });
 
-    if (invoice.status !== "pending" && invoice.status !== "overdue") {
-      return { outcome: "skipped" as const, status: invoice.status };
+    let collected = 0;
+    let failed = 0;
+
+    for (const { invoiceId, ownerPhone } of batch) {
+      const phone = nationalPhone(ownerPhone);
+
+      if (!phone) {
+        continue;
+      }
+
+      try {
+        await chargeInvoice(ctx, { invoiceId, method: "push", payerPhone: phone });
+        collected += 1;
+      } catch {
+        // El motivo ya quedó registrado en la factura; se puede cobrar desde la app.
+        failed += 1;
+      }
     }
 
-    const phone = nationalPhone(ownerPhone);
+    // Si el lote venía lleno, puede quedar más: se retoma en otra corrida.
+    const more = batch.length === COLLECTION_BATCH;
 
-    if (!phone) {
-      return { outcome: "skipped" as const, reason: "no_owner_phone" };
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.billing.actions.collectDueInvoices, args);
     }
 
-    try {
-      await chargeInvoice(ctx, { invoiceId: args.invoiceId, method: "push", payerPhone: phone });
-
-      return { outcome: "charged" as const };
-    } catch (error) {
-      // Ya quedó registrado en la factura; el dueño puede cobrarla desde la app.
-      return { outcome: "failed" as const, reason: describeError(error) };
-    }
+    return { collected, failed, more };
   },
 });
 
@@ -274,9 +280,15 @@ export const runMonthlyInvoicing = internalAction({
   handler: async (
     ctx,
     args,
-  ): Promise<{ periodKey: string; invoiced: number; scheduled: number; skipped: number }> => {
+  ): Promise<{
+    periodKey: string;
+    invoiced: number;
+    pendingCollection: number;
+    collectorScheduled: boolean;
+    skipped: number;
+  }> => {
     const periodKey = args.periodKey ?? previousBillingPeriod(Date.now()).key;
-    const pendingCollection: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone?: string }> = [];
+    let pendingCollection = 0;
     let invoiced = 0;
     let skipped = 0;
     let cursor: string | null = null;
@@ -313,10 +325,10 @@ export const runMonthlyInvoicing = internalAction({
       for (const result of results) {
         if (result.outcome === "created") {
           invoiced += 1;
-          pendingCollection.push({ invoiceId: result.invoiceId, ownerPhone: result.ownerPhone });
+          pendingCollection += 1;
         } else if (result.outcome === "exists" && result.needsCollection) {
           // Una corrida anterior dejó la factura sin intento de cobro: se recupera aquí.
-          pendingCollection.push({ invoiceId: result.invoiceId, ownerPhone: result.ownerPhone });
+          pendingCollection += 1;
         } else {
           skipped += 1;
         }
@@ -326,14 +338,17 @@ export const runMonthlyInvoicing = internalAction({
       cursor = page.isDone ? null : page.continueCursor;
     }
 
-    for (const { invoiceId, ownerPhone } of pendingCollection) {
-      if (!nationalPhone(ownerPhone)) {
-        continue;
-      }
-
-      await ctx.scheduler.runAfter(0, internal.billing.actions.collectInvoice, { invoiceId });
+    // Un solo colector por corrida: él se reagenda mientras queden facturas por cobrar.
+    if (pendingCollection > 0) {
+      await ctx.scheduler.runAfter(0, internal.billing.actions.collectDueInvoices, { periodKey });
     }
 
-    return { periodKey, invoiced, scheduled: pendingCollection.length, skipped };
+    return {
+      periodKey,
+      invoiced,
+      pendingCollection,
+      collectorScheduled: pendingCollection > 0,
+      skipped,
+    };
   },
 });
