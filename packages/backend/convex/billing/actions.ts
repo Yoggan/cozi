@@ -281,6 +281,11 @@ export const collectDueInvoices = internalAction({
       const phone = nationalPhone(ownerPhone);
 
       if (!phone) {
+        // Un celular que CoDi no puede usar se registra para que la factura no
+        // vuelva a entrar al lote y quede visible como pendiente de corregir.
+        await recordFailure(ctx, invoiceId, "owner_phone_not_usable");
+        failed += 1;
+
         continue;
       }
 
@@ -293,9 +298,10 @@ export const collectDueInvoices = internalAction({
       }
     }
 
-    // Si el lote se llenó, la misma página puede tener más: se reintenta con su cursor.
+    // Lote lleno: la misma página puede tener más, y solo se reintenta si hubo
+    // progreso. Lote incompleto: el cursor sigue avanzando, así que nunca se repite.
     const batchFull = page.collectable.length === COLLECTION_BATCH;
-    const more = collected + failed > 0 && (batchFull || !page.isDone);
+    const more = batchFull ? collected + failed > 0 : !page.isDone;
 
     if (more) {
       await ctx.scheduler.runAfter(0, internal.billing.actions.collectDueInvoices, {

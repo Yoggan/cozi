@@ -868,6 +868,112 @@ describe("Cozi negocios: panel del negocio", () => {
   });
 });
 
+describe("Cozi negocios: paginación del colector", () => {
+  test("una primera página sin nada cobrable no detiene las siguientes", async () => {
+    const t = createTestBackend();
+
+    const owner = await createUser(t, {
+      subject: "auth_billing_no_phone_page",
+      name: "Sin Celular Página",
+      email: "sin_celular_pagina@correo.mx",
+      handle: "sin_celular_pagina",
+    });
+
+    const first = await setupMealBusiness(owner.client, {
+      name: "Sin Celular Página",
+      handle: "sin_celular_pagina_neg",
+      clabe: "012180015826225713",
+      holderName: "Sin Celular Página",
+    });
+
+    const withPhone = await setupBusiness(t);
+    const now = Date.now();
+
+    const insertInvoice = async (businessId: typeof first.businessId, index: number) => {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("businessInvoices", {
+          businessId,
+          ownerId: owner.userId,
+          number: `CN-PAGE-${String(index).padStart(3, "0")}`,
+          periodKey: closedPeriod.key,
+          periodStart: closedPeriod.start,
+          periodEnd: closedPeriod.end,
+          paidOrderCount: 131,
+          freeOrderCount: 30,
+          billableOrderCount: 101,
+          unitAmountCents: 100,
+          capCents: 19_900,
+          amountCents: 10_100,
+          subtotalCents: 8707,
+          ivaCents: 1393,
+          currency: "MXN",
+          status: "pending",
+          issuedAt: now + index,
+          dueAt: now + 86_400_000,
+          facturaState: "none",
+          createdAt: now + index,
+          updatedAt: now + index,
+        });
+      });
+    };
+
+    // La primera página del periodo son 50 facturas de un dueño sin celular.
+    for (let index = 0; index < 50; index += 1) {
+      await insertInvoice(first.businessId, index);
+    }
+
+    // La factura cobrable queda después de esa página.
+    await t.run(async (ctx) => {
+      await ctx.db.insert("businessInvoices", {
+        businessId: withPhone.business.businessId,
+        ownerId: withPhone.owner.userId,
+        number: "CN-PAGE-LAST",
+        periodKey: closedPeriod.key,
+        periodStart: closedPeriod.start,
+        periodEnd: closedPeriod.end,
+        paidOrderCount: 131,
+        freeOrderCount: 30,
+        billableOrderCount: 101,
+        unitAmountCents: 100,
+        capCents: 19_900,
+        amountCents: 10_100,
+        subtotalCents: 8707,
+        ivaCents: 1393,
+        currency: "MXN",
+        status: "pending",
+        issuedAt: now + 1000,
+        dueAt: now + 86_400_000,
+        facturaState: "none",
+        createdAt: now + 1000,
+        updatedAt: now + 1000,
+      });
+    });
+
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+    vi.useFakeTimers();
+
+    const run: { collected: number; failed: number; more: boolean } = await t.action(
+      internal.billing.actions.collectDueInvoices,
+      { periodKey: closedPeriod.key },
+    );
+
+    // La primera página no tiene nada cobrable, pero el cursor sigue avanzando.
+    expect(run.more).toBe(true);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+
+    const attempts = await t.run(async (ctx) =>
+      ctx.db
+        .query("payments")
+        .withIndex("by_business_created", (q) => q.eq("businessId", withPhone.business.businessId))
+        .collect(),
+    );
+
+    expect(attempts).toHaveLength(1);
+  });
+});
+
 describe("Cozi negocios: apagado por defecto", () => {
   test("sin el interruptor la corrida mensual no emite facturas ni cobra", async () => {
     const t = createTestBackend();
