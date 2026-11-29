@@ -2,7 +2,6 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import {
   PRODUCT_PHOTO_MAX_SIDE,
-  RESIZED_PHOTO_TYPE,
   uploadImage,
   validateProductPhoto,
 } from "@cozi/backend/image-upload";
@@ -232,9 +231,9 @@ export default function BusinessCatalogScreen() {
           const resized = await resizeForUpload(photoDraft, PRODUCT_PHOTO_MAX_SIDE);
           const local = await fetch(resized.uri);
           const blob = await local.blob();
-          validateProductPhoto(blob.size, RESIZED_PHOTO_TYPE);
+          validateProductPhoto(blob.size, resized.mimeType);
 
-          const uploadedId = await uploadImage(blob, RESIZED_PHOTO_TYPE, () =>
+          const uploadedId = await uploadImage(blob, resized.mimeType, () =>
             generatePhotoUploadUrl({ businessId: business._id }),
           );
 

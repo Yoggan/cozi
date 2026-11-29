@@ -1,12 +1,12 @@
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
-import { AVATAR_MAX_SIDE, RESIZED_PHOTO_TYPE, uploadImage } from "@cozi/backend/image-upload";
+import { AVATAR_MAX_SIDE, uploadImage } from "@cozi/backend/image-upload";
 
 import type { LocalPhoto } from "@/lib/image-resize";
 import { resizeForUpload } from "@/lib/image-resize";
 
 /**
  * Sube una imagen local a Convex Storage y devuelve el id del archivo.
- * La reduce a un JPEG pequeño antes de subirla; el `uploadUrl` lo emite
+ * La reduce antes de subirla; el `uploadUrl` lo emite
  * `api.users.generateAvatarUploadUrl`.
  */
 export async function uploadAvatar(
@@ -17,5 +17,5 @@ export async function uploadAvatar(
   const local = await fetch(resized.uri);
   const blob = await local.blob();
 
-  return await uploadImage(blob, RESIZED_PHOTO_TYPE, generateUploadUrl);
+  return await uploadImage(blob, resized.mimeType, generateUploadUrl);
 }
