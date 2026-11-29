@@ -2,7 +2,8 @@ import { ConvexError } from "convex/values";
 
 import type { Id } from "./convex/_generated/dataModel";
 
-const MAX_PRODUCT_PHOTO_BYTES = 1024 * 1024;
+export const PRODUCT_PHOTO_MAX_BYTES = 1024 * 1024;
+export const AVATAR_MAX_BYTES = 1024 * 1024;
 const PRODUCT_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export const PRODUCT_PHOTO_ACCEPT = PRODUCT_PHOTO_TYPES.join(",");
@@ -31,7 +32,7 @@ export function getProductPhotoValidationError(
     return "Elige una foto en formato JPG, PNG o WebP";
   }
 
-  if (size > MAX_PRODUCT_PHOTO_BYTES) {
+  if (size > PRODUCT_PHOTO_MAX_BYTES) {
     return "La foto no puede pasar de 1 MB";
   }
 

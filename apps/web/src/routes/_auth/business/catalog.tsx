@@ -3,6 +3,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import {
   PRODUCT_PHOTO_ACCEPT,
+  PRODUCT_PHOTO_MAX_BYTES,
   PRODUCT_PHOTO_MAX_SIDE,
   uploadImage,
   validateProductPhoto,
@@ -183,7 +184,12 @@ function ProductEditor({
           } else {
             discardPendingUpload();
 
-            const resized = await resizeImageFile(photoDraft, PRODUCT_PHOTO_MAX_SIDE);
+            const resized = await resizeImageFile(
+              photoDraft,
+              PRODUCT_PHOTO_MAX_SIDE,
+              PRODUCT_PHOTO_MAX_BYTES,
+            );
+
             validateProductPhoto(resized.size, resized.type);
 
             const uploadedId = await uploadImage(resized, resized.type, () =>

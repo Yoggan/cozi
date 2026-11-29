@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
+import { AVATAR_MAX_BYTES } from "../image-upload";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -476,8 +477,6 @@ export const updateProfile = mutation({
     return { ok: true as const };
   },
 });
-
-const AVATAR_MAX_BYTES = 1024 * 1024;
 
 /** URL efímera para subir la foto de perfil directo a Convex Storage. */
 export const generateAvatarUploadUrl = mutation({

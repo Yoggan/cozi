@@ -1,5 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { AVATAR_MAX_SIDE } from "@cozi/backend/image-upload";
+import { AVATAR_MAX_BYTES, AVATAR_MAX_SIDE } from "@cozi/backend/image-upload";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
@@ -94,7 +94,7 @@ function ProfilePage() {
               throw new ConvexError("Elige una imagen.");
             }
 
-            const resized = await resizeImageFile(photo, AVATAR_MAX_SIDE);
+            const resized = await resizeImageFile(photo, AVATAR_MAX_SIDE, AVATAR_MAX_BYTES);
 
             const response = await fetch(await uploadUrl({}), {
               method: "POST",
