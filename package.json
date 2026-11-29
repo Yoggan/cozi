@@ -15,18 +15,13 @@
     "dev:web": "turbo run dev -F @cozi/web --",
     "dev:server": "turbo run dev -F @cozi/backend --",
     "dev:setup": "turbo run dev:setup -F @cozi/backend --",
-    "deploy:setup": "pnpm dlx vercel link",
-    "dev:vercel": "pnpm dlx vercel dev -L",
-    "env:preview": "tsx scripts/sync-vercel-env.ts preview",
-    "env:production": "tsx scripts/sync-vercel-env.ts production",
-    "deploy": "pnpm dlx vercel deploy",
-    "deploy:prod": "pnpm dlx vercel deploy --prod",
-    "deploy:check": "pnpm dlx vercel deploy --dry",
     "env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/native/",
     "postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/native/",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
-    "check": "oxlint && oxfmt --write"
+    "check": "oxlint && oxfmt --write",
+    "deploy": "turbo run build --filter=@cozi/web && pnpm --filter @cozi/web deploy",
+    "deploy:check": "turbo run build --filter=@cozi/web && pnpm --filter @cozi/web exec wrangler deploy --dry-run --outdir /tmp/cozi-web-dry-run"
   },
   "dependencies": {
     "zod": "catalog:"
