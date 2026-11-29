@@ -1,13 +1,14 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Field, Form, field } from "@/components/cozi";
-import { codiQrImage } from "@/lib/codi-qr";
 import { payable } from "@/lib/cozi";
 
 type Order = NonNullable<FunctionReturnType<typeof api.orders.getByPublicId>>;
@@ -38,7 +39,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
   const payment = paymentExpired ? null : order.payment;
   const open = payable(status);
   const qrString = open && !order.settlementException ? payment?.qrString : null;
-  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString) : null), [qrString]);
+  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? payment?.qrImageUrl;
 
   const canRenew = orderExpired && order.direction === "in" && order.canRenew;
@@ -111,6 +112,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
             await createCodi({
               orderId: order.orderId,
               method,
+              supportsQrString: true,
               payerPhone: field(data, "phone") || undefined,
               expiresInMinutes: canRenew ? DEFAULT_EXPIRY_MINUTES : undefined,
             });

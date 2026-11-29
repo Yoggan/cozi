@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_auth/order/$publicId")({ component: Orde
 
 function OrderPage() {
   const { publicId } = Route.useParams();
-  const order = useQuery(api.orders.getByPublicId, { publicId });
+  const order = useQuery(api.orders.getByPublicId, { publicId, supportsQrString: true });
 
   if (order === undefined) {
     return (

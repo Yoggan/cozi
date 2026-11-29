@@ -17,6 +17,7 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "convex-helpers": "0.1.135",
+    "qrcode-generator": "^2.0.4",
     "zod": "catalog:"
   },
   "devDependencies": {

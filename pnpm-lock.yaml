@@ -581,6 +581,9 @@ importers:
       convex-helpers:
         specifier: 0.1.135
         version: 0.1.135(@standard-schema/spec@1.1.0)(convex@1.50.0(react@19.3.1))(prettier@3.10.1)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
+      qrcode-generator:
+        specifier: ^2.0.4
+        version: 2.0.4
       zod:
         specifier: 'catalog:'
         version: 4.6.7

@@ -1,15 +1,16 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import type { PaymentMethod, PaymentStatus } from "@cozi/backend/convex/schema";
+import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { useAction } from "convex/react";
 import { Image } from "expo-image";
 import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
+import qrcode from "qrcode-generator";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { useProfile } from "@/contexts/profile-context";
-import { codiQrImage } from "@/lib/codi-qr";
 import { getErrorMessage } from "@/lib/errors";
 
 type Payment = {
@@ -69,7 +70,7 @@ export function CodiPayment({
 
   const activePayment = !renew && isActive(payment) ? payment : null;
   const qrString = activePayment?.qrString;
-  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString) : null), [qrString]);
+  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? activePayment?.qrImageUrl;
 
   if (activePayment) {
@@ -152,6 +153,7 @@ export function CodiPayment({
             await createCodiCharge({
               orderId,
               method,
+              supportsQrString: true,
               payerPhone: method === "push" ? phone : undefined,
               expiresInMinutes: renew ? DEFAULT_EXPIRY_MINUTES : undefined,
             });

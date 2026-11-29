@@ -65,8 +65,9 @@ export default function OrderScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ publicId: string }>();
   const publicId = firstParam(params.publicId);
-  const order = useQuery(api.p2p.getOrder, publicId ? { publicId } : "skip");
-  const businessOrder = useQuery(api.orders.getByPublicId, publicId ? { publicId } : "skip");
+  const orderArgs = publicId ? { publicId, supportsQrString: true } : "skip";
+  const order = useQuery(api.p2p.getOrder, orderArgs);
+  const businessOrder = useQuery(api.orders.getByPublicId, orderArgs);
   const saveContact = useMutation(api.contacts.save);
   const fulfillOrder = useMutation(api.orders.fulfill);
   const cancelOrder = useMutation(api.orders.cancel);
