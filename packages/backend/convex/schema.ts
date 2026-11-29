@@ -420,6 +420,7 @@ export default defineSchema({
     reservationClosedAt: v.optional(v.number()),
     settlementException: v.optional(settlementExceptionKindValidator),
     paidAt: v.optional(v.number()),
+    refundedAt: v.optional(v.number()),
     reconciliationAttempts: v.optional(v.number()),
     nextReconciliationAt: v.optional(v.number()),
     reconciliationIssue: v.optional(
@@ -434,6 +435,7 @@ export default defineSchema({
   })
     .index("by_order", ["orderId"])
     .index("by_invoice", ["invoiceId"])
+    .index("by_order_settlementException", ["orderId", "settlementException"])
     .index("by_attempt_id", ["attemptId"])
     .index("by_pey_reference", ["peyReference"])
     .index("by_pey_payment_id", ["peyPaymentId"])

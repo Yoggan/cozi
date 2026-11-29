@@ -20,7 +20,7 @@ import {
 } from "../lib/billing";
 import { canTransition, INVOICE_TRANSITIONS, isOrderPaid } from "../lib/stateMachines";
 import { invoiceStatusValidator } from "../schema";
-import { UNPUBLISHED_PAYMENT_MS } from "../pey/queries";
+import { UNPUBLISHED_PAYMENT_MS, UNPUBLISHED_PUSH_PAYMENT_MS } from "../pey/queries";
 
 const DAY_MS = 86_400_000;
 const OVERDUE_BATCH = 200;
@@ -90,7 +90,15 @@ export async function findActiveInvoicePayment(
         return payment.expiresAt > now;
       }
 
-      return payment.peyReference ? true : payment.createdAt > now - UNPUBLISHED_PAYMENT_MS;
+      if (payment.peyReference) {
+        return true;
+      }
+
+      // Un push sin referencia sigue siendo pagable hasta que cierra su ventana de CoDi.
+      const unpublishedWindow =
+        payment.method === "codi_push" ? UNPUBLISHED_PUSH_PAYMENT_MS : UNPUBLISHED_PAYMENT_MS;
+
+      return payment.createdAt > now - unpublishedWindow;
     }) ?? null
   );
 }
