@@ -73,6 +73,8 @@ export default function BusinessScreen() {
     business ? { businessId: business._id } : "skip",
   );
 
+  const billing = useQuery(api.billing.invoices.isBillingEnabled, {});
+
   const { toast } = useToast();
   const { accent, isImmersive, cardColor, cardBorder } = useAppTheme();
   const muted = useThemeColor("muted");
@@ -518,38 +520,40 @@ export default function BusinessScreen() {
 
       {focusSalesSettings ? null : salesSettings}
 
-      <Animated.View entering={FadeInDown.duration(220).delay(120)}>
-        <Pressable
-          onPress={() => router.push("/business-billing")}
-          className={cn(
-            "mt-4 flex-row items-center gap-3 rounded-2xl p-4",
-            !isImmersive && "bg-surface",
-          )}
-          style={glass}
-        >
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 19,
-              backgroundColor: accent.softHex,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
+      {billing?.enabled ? (
+        <Animated.View entering={FadeInDown.duration(220).delay(120)}>
+          <Pressable
+            onPress={() => router.push("/business-billing")}
+            className={cn(
+              "mt-4 flex-row items-center gap-3 rounded-2xl p-4",
+              !isImmersive && "bg-surface",
+            )}
+            style={glass}
           >
-            <Icon name="receipt-outline" size={19} color={accent.hex} />
-          </View>
-          <View className="flex-1">
-            <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
-              Cobro mensual
-            </Text>
-            <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-              Uso del mes y facturas de Cozi negocios
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={18} color={iconMuted} />
-        </Pressable>
-      </Animated.View>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 19,
+                backgroundColor: accent.softHex,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Icon name="receipt-outline" size={19} color={accent.hex} />
+            </View>
+            <View className="flex-1">
+              <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
+                Cobro mensual
+              </Text>
+              <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
+                Uso del mes y facturas de Cozi negocios
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={18} color={iconMuted} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
 
       <Animated.View entering={FadeInDown.duration(220).delay(120)}>
         <Pressable

@@ -21,6 +21,7 @@ import {
 import { canTransition, INVOICE_TRANSITIONS, isOrderPaid } from "../lib/stateMachines";
 import { invoiceStatusValidator } from "../schema";
 import { UNPUBLISHED_PAYMENT_MS, UNPUBLISHED_PUSH_PAYMENT_MS } from "../pey/queries";
+import { isBillingEnabled as billingEnabled } from "./switch";
 
 const DAY_MS = 86_400_000;
 const OVERDUE_BATCH = 200;
@@ -114,6 +115,10 @@ export const invoiceBusiness = internalMutation({
     periodKey: v.string(),
   },
   handler: async (ctx, args) => {
+    if (!billingEnabled()) {
+      return { outcome: "disabled" as const };
+    }
+
     const period = billingPeriodForMonth(args.periodKey);
     const business = await ctx.db.get(args.businessId);
 
@@ -187,6 +192,10 @@ export const invoiceBusiness = internalMutation({
 export const markOverdueInvoices = internalMutation({
   args: {},
   handler: async (ctx) => {
+    if (!billingEnabled()) {
+      return { marked: 0 };
+    }
+
     const now = Date.now();
 
     const due = await ctx.db
@@ -247,24 +256,25 @@ export const listBusinessesPage = internalQuery({
 });
 
 /**
- * Facturas de un periodo que todavía no tienen ningún intento de cobro y cuyo dueño
- * tiene celular. El cobro mensual avanza por lotes de aquí, así una corrida
- * interrumpida se retoma en la siguiente en lugar de perderse.
+ * Página de facturas de un periodo que todavía no tienen ningún intento de cobro y
+ * cuyo dueño tiene celular. El cobro mensual avanza por páginas con cursor, así
+ * cubre todo el periodo y una corrida interrumpida se retoma en la siguiente.
  */
 export const listCollectable = internalQuery({
   args: {
     periodKey: v.string(),
+    paginationOpts: paginationOptsValidator,
     limit: v.number(),
   },
   handler: async (ctx, args) => {
-    const invoices = await ctx.db
+    const result = await ctx.db
       .query("businessInvoices")
       .withIndex("by_period", (q) => q.eq("periodKey", args.periodKey))
-      .take(BILLING_COUNT_LIMIT);
+      .paginate(args.paginationOpts);
 
     const collectable: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone: string }> = [];
 
-    for (const invoice of invoices) {
+    for (const invoice of result.page) {
       if (collectable.length >= args.limit) {
         break;
       }
@@ -286,7 +296,12 @@ export const listCollectable = internalQuery({
       collectable.push({ invoiceId: invoice._id, ownerPhone: owner.phone });
     }
 
-    return collectable;
+    return {
+      collectable,
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
+      pageSize: result.page.length,
+    };
   },
 });
 
@@ -349,6 +364,16 @@ function summarizeInvoice(invoice: Doc<"businessInvoices">) {
   };
 }
 
+/** Si el cobro mensual está encendido en este deployment. */
+export const isBillingEnabled = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireUser(ctx);
+
+    return { enabled: billingEnabled() };
+  },
+});
+
 /**
  * Uso del mes en curso y facturas del negocio. Es solo lectura para el panel:
  * el monto que se cobra siempre se calcula en la emisión de la factura.
@@ -397,6 +422,7 @@ export const getBusinessBilling = query({
     const activePayment = unpaid ? await findActiveInvoicePayment(ctx.db, unpaid._id, now) : null;
 
     return {
+      enabled: billingEnabled(),
       usage: {
         periodKey: period.key,
         timeZone: BILLING_TIME_ZONE,

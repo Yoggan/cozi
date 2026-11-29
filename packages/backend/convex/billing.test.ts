@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { BackendTest } from "../test-utils/harness";
 import {
@@ -20,12 +20,19 @@ import {
 } from "./lib/billing";
 
 const BILLING_ACCOUNT_ENV = "COZI_BILLING_PEY_BANK_ACCOUNT_ID";
+const BILLING_ENABLED_ENV = "COZI_BILLING_ENABLED";
 
 /** Último mes ya cerrado: el único que se puede facturar sin depender del calendario de pruebas. */
 const closedPeriod = previousBillingPeriod(Date.now());
 
+beforeEach(() => {
+  // El cobro está apagado por defecto en el deployment; aquí se prueba encendido.
+  process.env[BILLING_ENABLED_ENV] = "true";
+});
+
 afterEach(() => {
   delete process.env[BILLING_ACCOUNT_ENV];
+  delete process.env[BILLING_ENABLED_ENV];
 });
 
 /** Inserta pedidos ya pagados con la fecha exacta que pide cada prueba. */
@@ -858,5 +865,136 @@ describe("Cozi negocios: panel del negocio", () => {
     });
 
     expect(result.outcome).toBe("period_open");
+  });
+});
+
+describe("Cozi negocios: apagado por defecto", () => {
+  test("sin el interruptor la corrida mensual no emite facturas ni cobra", async () => {
+    const t = createTestBackend();
+    const { owner, business } = await setupBusiness(t);
+
+    await seedPaidOrders(t, {
+      businessId: business.businessId,
+      ownerId: owner.userId,
+      paidAts: orderTimes(closedPeriod.key, 131),
+    });
+
+    delete process.env[BILLING_ENABLED_ENV];
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+
+    const run = await t.action(internal.billing.actions.runMonthlyInvoicing, {
+      periodKey: closedPeriod.key,
+    });
+
+    expect(run).toMatchObject({
+      enabled: false,
+      invoiced: 0,
+      pendingCollection: 0,
+      collectorScheduled: false,
+    });
+
+    const invoices = await t.run(async (ctx) =>
+      ctx.db
+        .query("businessInvoices")
+        .withIndex("by_period", (q) => q.eq("periodKey", closedPeriod.key))
+        .collect(),
+    );
+
+    expect(invoices).toHaveLength(0);
+
+    // Tampoco se puede facturar ni cobrar por otra vía.
+    const direct = await t.mutation(internal.billing.invoices.invoiceBusiness, {
+      businessId: business.businessId,
+      periodKey: closedPeriod.key,
+    });
+
+    expect(direct.outcome).toBe("disabled");
+  });
+
+  test("apagado esconde el panel y bloquea el cobro, pero las facturas siguen legibles", async () => {
+    const t = createTestBackend();
+    const { owner, business, invoiceId } = await issueInvoice(t, 131);
+
+    // Encendido: el panel se muestra con su uso del mes.
+    const visible = await owner.client.query(api.billing.invoices.isBillingEnabled, {});
+
+    expect(visible.enabled).toBe(true);
+
+    delete process.env[BILLING_ENABLED_ENV];
+
+    const hidden = await owner.client.query(api.billing.invoices.isBillingEnabled, {});
+
+    const view = await owner.client.query(api.billing.invoices.getBusinessBilling, {
+      businessId: business.businessId,
+    });
+
+    expect(hidden.enabled).toBe(false);
+    expect(view.enabled).toBe(false);
+    // La factura emitida antes de apagar sigue ahí para consulta y soporte.
+    expect(view.invoices.some((invoice) => invoice.invoiceId === invoiceId)).toBe(true);
+
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+
+    await expect(
+      owner.client.action(api.billing.actions.createInvoiceCharge, {
+        invoiceId,
+        method: "push",
+      }),
+    ).rejects.toThrow("todavía no está activo");
+
+    const attempts = await t.run(async (ctx) =>
+      ctx.db
+        .query("payments")
+        .withIndex("by_invoice", (q) => q.eq("invoiceId", invoiceId))
+        .collect(),
+    );
+
+    expect(attempts).toHaveLength(0);
+  });
+
+  test("apagado congela el vencimiento y no agenda cobros", async () => {
+    const t = createTestBackend();
+    const { owner, business } = await setupBusiness(t);
+
+    await seedPaidOrders(t, {
+      businessId: business.businessId,
+      ownerId: owner.userId,
+      paidAts: orderTimes(closedPeriod.key, 131),
+    });
+
+    const created = await t.mutation(internal.billing.invoices.invoiceBusiness, {
+      businessId: business.businessId,
+      periodKey: closedPeriod.key,
+    });
+
+    if (created.outcome !== "created") {
+      throw new Error("La factura debió crearse");
+    }
+
+    await t.run(async (ctx) => ctx.db.patch(created.invoiceId, { dueAt: Date.now() - 1000 }));
+
+    delete process.env[BILLING_ENABLED_ENV];
+
+    await t.mutation(internal.billing.invoices.markOverdueInvoices, {});
+
+    const frozen = await t.run(async (ctx) => ctx.db.get(created.invoiceId));
+    expect(frozen?.status).toBe("pending");
+
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+
+    const collector = await t.action(internal.billing.actions.collectDueInvoices, {
+      periodKey: closedPeriod.key,
+    });
+
+    expect(collector.more).toBe(false);
+
+    const attempts = await t.run(async (ctx) =>
+      ctx.db
+        .query("payments")
+        .withIndex("by_invoice", (q) => q.eq("invoiceId", created.invoiceId))
+        .collect(),
+    );
+
+    expect(attempts).toHaveLength(0);
   });
 });

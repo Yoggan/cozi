@@ -15,6 +15,16 @@ El plan de negocios de Cozi se cobra **en atraso, una vez al mes**, con un cobro
 
 Monto = `min((pedidos pagados del mes − 30) × $1, $199)`. Un negocio con 30 pedidos o menos no recibe factura.
 
+## Interruptor de cobro
+
+`COZI_BILLING_ENABLED` es el interruptor del deployment y **viene apagado**: Cozi es gratis mientras crece. Con el interruptor apagado la corrida mensual no emite facturas, no marca vencidas, no agenda cobros y no llama a Pey; el panel de cobro no aparece en las apps. Las facturas que ya existan en el ambiente siguen legibles para consulta y soporte.
+
+Para prenderlo:
+
+```bash
+pnpm --filter @cozi/backend exec convex env set COZI_BILLING_ENABLED true
+```
+
 ## Flujo
 
 1. **Conteo.** `billing/invoices.ts` cuenta los pedidos pagados del negocio en el mes con el índice `orders.by_business_paid_at`, en un rango de fechas. No hay tabla de contadores: una sola lectura por negocio y mes no se desfasa y no necesita migración.
@@ -27,13 +37,15 @@ Estados: `pending → paid | overdue → paid`, y `void` para anular una factura
 
 ## Configuración del deployment
 
-| Variable                           | Requerida   | Qué es                                                                         |
-| ---------------------------------- | ----------- | ------------------------------------------------------------------------------ |
-| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | Para cobrar | `id` de la cuenta CLABE de Cozi en Pey (la que devuelve `POST /bank-account`). |
+| Variable                           | Requerida   | Qué es                                                                                    |
+| ---------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
+| `COZI_BILLING_ENABLED`             | Para cobrar | `true` enciende el cobro mensual. Sin él (o con cualquier otro valor) todo queda dormido. |
+| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | Para cobrar | `id` de la cuenta CLABE de Cozi en Pey (la que devuelve `POST /bank-account`).            |
 
 Sin esa variable, o si Pey reporta la cuenta como no activa, el cobro **no se genera para nadie**: la factura queda pendiente, se registra el motivo en `lastChargeError` y el error se escribe en los logs del deployment.
 
 ```bash
+pnpm --filter @cozi/backend exec convex env set COZI_BILLING_ENABLED true
 pnpm --filter @cozi/backend exec convex env set COZI_BILLING_PEY_BANK_ACCOUNT_ID ba_live_...
 ```
 

@@ -5,6 +5,7 @@ import { v } from "convex/values";
 
 const app = defineApp({
   env: {
+    COZI_BILLING_ENABLED: v.optional(v.string()),
     COZI_BILLING_PEY_BANK_ACCOUNT_ID: v.optional(v.string()),
     PASSWORD_RESET_EMAIL_ENABLED: v.optional(v.string()),
     RESEND_API_KEY: v.optional(v.string()),

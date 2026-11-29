@@ -8,6 +8,7 @@ import { action, env, internalAction } from "../_generated/server";
 import type { ActionCtx } from "../_generated/server";
 import { previousBillingPeriod } from "../lib/billing";
 import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
+import { isBillingEnabled } from "./switch";
 import { CODI_PUSH_WINDOW_MS, PeyHttpError, pey } from "../pey/client";
 
 /**
@@ -17,6 +18,7 @@ import { CODI_PUSH_WINDOW_MS, PeyHttpError, pey } from "../pey/client";
 const BILLING_BANK_ACCOUNT_NAME = "COZI_BILLING_PEY_BANK_ACCOUNT_ID";
 const BUSINESSES_PER_PAGE = 50;
 const COLLECTION_BATCH = 10;
+const COLLECTION_PAGE_SIZE = 50;
 
 interface InvoiceChargeContext {
   invoice: Doc<"businessInvoices">;
@@ -102,6 +104,10 @@ async function chargeInvoice(
     payerPhone?: string;
   },
 ): Promise<InvoiceChargeHandle> {
+  if (!isBillingEnabled()) {
+    throw new ConvexError("El cobro mensual todavía no está activo");
+  }
+
   const context: InvoiceChargeContext = await ctx.runQuery(
     internal.billing.invoices.getInvoiceForCharge,
     { invoiceId: args.invoiceId, authUserId: args.authUserId },
@@ -124,7 +130,22 @@ async function chargeInvoice(
     throw new ConvexError("El cobro por notificación requiere el teléfono del dueño");
   }
 
-  const bankAccountId = await requireCoziBillingAccount(ctx, invoice._id);
+  // Una falla al leer la cuenta (Pey caído, 404, sin llave) se registra en la
+  // factura para que el cobro avance y quede visible en lugar de reintentarse en bucle.
+  let bankAccountId: string;
+
+  try {
+    bankAccountId = await requireCoziBillingAccount(ctx, invoice._id);
+  } catch (error) {
+    // El caso de cuenta sin configurar ya registró su motivo dentro del guard.
+    if (error instanceof ConvexError) {
+      throw error;
+    }
+
+    await recordFailure(ctx, invoice._id, describeError(error));
+
+    throw new ConvexError("El cobro mensual no está disponible en este momento");
+  }
 
   const started = await ctx.runMutation(internal.billing.charges.beginInvoicePayment, {
     invoiceId: invoice._id,
@@ -227,23 +248,36 @@ export const createInvoiceCharge = action({
 });
 
 /**
- * Cobra por push un lote acotado de facturas de un periodo y se agenda de nuevo
- * mientras quede trabajo. Cada corrida hace pocas llamadas a Pey, así que la
- * concurrencia nunca crece con el número de negocios.
+ * Cobra por push un lote acotado de facturas de un periodo y avanza con un cursor,
+ * así que cubre el periodo completo sin leerlo entero ni abrir una acción por
+ * factura. Solo se reagenda si hubo progreso: una falla general de Pey termina
+ * la corrida en lugar de girar en vacío.
  */
 export const collectDueInvoices = internalAction({
-  args: { periodKey: v.string() },
+  args: {
+    periodKey: v.string(),
+    cursor: v.optional(v.string()),
+  },
   handler: async (ctx, args): Promise<{ collected: number; failed: number; more: boolean }> => {
-    const batch: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone: string }> =
-      await ctx.runQuery(internal.billing.invoices.listCollectable, {
-        periodKey: args.periodKey,
-        limit: COLLECTION_BATCH,
-      });
+    if (!isBillingEnabled()) {
+      return { collected: 0, failed: 0, more: false };
+    }
+
+    const page: {
+      collectable: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone: string }>;
+      isDone: boolean;
+      continueCursor: string;
+      pageSize: number;
+    } = await ctx.runQuery(internal.billing.invoices.listCollectable, {
+      periodKey: args.periodKey,
+      paginationOpts: { numItems: COLLECTION_PAGE_SIZE, cursor: args.cursor ?? null },
+      limit: COLLECTION_BATCH,
+    });
 
     let collected = 0;
     let failed = 0;
 
-    for (const { invoiceId, ownerPhone } of batch) {
+    for (const { invoiceId, ownerPhone } of page.collectable) {
       const phone = nationalPhone(ownerPhone);
 
       if (!phone) {
@@ -259,11 +293,15 @@ export const collectDueInvoices = internalAction({
       }
     }
 
-    // Si el lote venía lleno, puede quedar más: se retoma en otra corrida.
-    const more = batch.length === COLLECTION_BATCH;
+    // Si el lote se llenó, la misma página puede tener más: se reintenta con su cursor.
+    const batchFull = page.collectable.length === COLLECTION_BATCH;
+    const more = collected + failed > 0 && (batchFull || !page.isDone);
 
     if (more) {
-      await ctx.scheduler.runAfter(0, internal.billing.actions.collectDueInvoices, args);
+      await ctx.scheduler.runAfter(0, internal.billing.actions.collectDueInvoices, {
+        periodKey: args.periodKey,
+        cursor: batchFull ? args.cursor : page.continueCursor,
+      });
     }
 
     return { collected, failed, more };
@@ -281,6 +319,7 @@ export const runMonthlyInvoicing = internalAction({
     ctx,
     args,
   ): Promise<{
+    enabled: boolean;
     periodKey: string;
     invoiced: number;
     pendingCollection: number;
@@ -288,6 +327,19 @@ export const runMonthlyInvoicing = internalAction({
     skipped: number;
   }> => {
     const periodKey = args.periodKey ?? previousBillingPeriod(Date.now()).key;
+
+    // Apagado: la corrida mensual no emite facturas ni toca Pey.
+    if (!isBillingEnabled()) {
+      return {
+        enabled: false,
+        periodKey,
+        invoiced: 0,
+        pendingCollection: 0,
+        collectorScheduled: false,
+        skipped: 0,
+      };
+    }
+
     let pendingCollection = 0;
     let invoiced = 0;
     let skipped = 0;
@@ -344,6 +396,7 @@ export const runMonthlyInvoicing = internalAction({
     }
 
     return {
+      enabled: true,
       periodKey,
       invoiced,
       pendingCollection,

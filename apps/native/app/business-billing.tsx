@@ -84,6 +84,16 @@ export default function BusinessBillingScreen() {
     );
   }
 
+  if (!billing.enabled) {
+    return (
+      <Container className="px-4 pt-4">
+        <Text className="text-sm text-muted" style={textSecondary}>
+          El cobro mensual todavía no está activo. Tus ventas y tus envíos no tienen costo.
+        </Text>
+      </Container>
+    );
+  }
+
   const { usage, invoices, activeCharge, outstanding } = billing;
 
   const unpaid = outstanding[0] ?? null;

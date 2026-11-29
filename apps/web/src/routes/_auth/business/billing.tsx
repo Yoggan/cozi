@@ -75,6 +75,16 @@ function Billing() {
     );
   }
 
+  if (!billing.enabled) {
+    return (
+      <Page title="Cobro mensual" subtitle="Cozi es gratis mientras crecemos.">
+        <Empty>
+          El cobro mensual todavía no está activo. Tus ventas y tus envíos no tienen costo.
+        </Empty>
+      </Page>
+    );
+  }
+
   const { usage, invoices, activeCharge, outstanding } = billing;
 
   const unpaid = outstanding[0] ?? null;

@@ -30,6 +30,7 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly COZI_BILLING_ENABLED: string | undefined;
   readonly COZI_BILLING_PEY_BANK_ACCOUNT_ID: string | undefined;
   readonly PASSWORD_RESET_EMAIL_ENABLED: string | undefined;
   readonly PASSWORD_RESET_EMAIL_FROM: string | undefined;
