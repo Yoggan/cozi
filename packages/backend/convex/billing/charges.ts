@@ -101,3 +101,27 @@ export const recordInvoiceChargeFailure = internalMutation({
     return { recorded: true };
   },
 });
+
+/**
+ * Un push que no sabemos si salió (timeout, 429 o 5xx) no se marca fallido: se
+ * deja vivo hasta que cierre la ventana de CoDi, para no permitir un segundo
+ * cobro mientras el primero todavía podría pagarse. Si nadie lo paga, la
+ * conciliación lo reporta como intento sin referencia.
+ */
+export const holdUnconfirmedCharge = internalMutation({
+  args: {
+    paymentId: v.id("payments"),
+    expiresAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const payment = await ctx.db.get(args.paymentId);
+
+    if (!payment || payment.status !== "pending" || payment.peyReference) {
+      return { held: false };
+    }
+
+    await ctx.db.patch(payment._id, { expiresAt: args.expiresAt, updatedAt: Date.now() });
+
+    return { held: true };
+  },
+});

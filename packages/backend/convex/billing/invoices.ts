@@ -118,6 +118,8 @@ export const invoiceBusiness = internalMutation({
       return { outcome: "period_open" as const };
     }
 
+    const owner = await ctx.db.get(business.ownerId);
+
     const existing = await ctx.db
       .query("businessInvoices")
       .withIndex("by_business_period", (q) =>
@@ -126,7 +128,15 @@ export const invoiceBusiness = internalMutation({
       .unique();
 
     if (existing) {
-      return { outcome: "exists" as const, invoiceId: existing._id };
+      // Sin intento de cobro previo: una corrida interrumpida dejó esta factura sin cobrar.
+      return {
+        outcome: "exists" as const,
+        invoiceId: existing._id,
+        ownerPhone: owner?.phone,
+        needsCollection:
+          existing.lastChargeAttemptAt === undefined &&
+          (existing.status === "pending" || existing.status === "overdue"),
+      };
     }
 
     const { count } = await countPaidOrders(ctx.db, business._id, period.start, period.end);
@@ -138,7 +148,6 @@ export const invoiceBusiness = internalMutation({
 
     const now = Date.now();
     const { subtotalCents, ivaCents } = splitIva(amountCents);
-    const owner = await ctx.db.get(business.ownerId);
 
     const invoiceId = await ctx.db.insert("businessInvoices", {
       businessId: business._id,
@@ -312,7 +321,9 @@ export const getBusinessBilling = query({
 
     const now = Date.now();
     const period = billingPeriodAt(now);
-    const { count, capped } = await countPaidOrders(ctx.db, business._id, period.start, now);
+    // El rango termina en el cierre del mes, no en "ahora": así cada pedido nuevo del
+    // mes cae dentro del rango leído y vuelve a correr la suscripción del panel.
+    const { count, capped } = await countPaidOrders(ctx.db, business._id, period.start, period.end);
 
     const invoices = await ctx.db
       .query("businessInvoices")
@@ -320,9 +331,24 @@ export const getBusinessBilling = query({
       .order("desc")
       .take(12);
 
-    const unpaid = invoices.find(
-      (invoice) => invoice.status === "pending" || invoice.status === "overdue",
-    );
+    // Las deudas vivas se buscan aparte del historial: una factura vieja sin pagar no
+    // debe desaparecer solo porque ya hay más de 12 facturas emitidas.
+    const outstanding = [
+      ...(await ctx.db
+        .query("businessInvoices")
+        .withIndex("by_business_status_due", (q) =>
+          q.eq("businessId", business._id).eq("status", "pending"),
+        )
+        .take(5)),
+      ...(await ctx.db
+        .query("businessInvoices")
+        .withIndex("by_business_status_due", (q) =>
+          q.eq("businessId", business._id).eq("status", "overdue"),
+        )
+        .take(5)),
+    ].sort((a, b) => a.dueAt - b.dueAt);
+
+    const unpaid = outstanding[0];
 
     const activePayment = unpaid ? await findActiveInvoicePayment(ctx.db, unpaid._id, now) : null;
 
@@ -341,6 +367,7 @@ export const getBusinessBilling = query({
         currency: "MXN" as const,
       },
       invoices: invoices.map(summarizeInvoice),
+      outstanding: outstanding.map(summarizeInvoice),
       activeCharge:
         activePayment && unpaid
           ? {

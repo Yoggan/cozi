@@ -20,9 +20,10 @@ const STATUS_LABELS: Record<InvoiceStatus, string> = {
   void: "Anulada",
 };
 
-const STATUS_CHIP: Record<InvoiceStatus, "success" | "warning" | "danger" | "default"> = {
+const STATUS_CHIP: Record<InvoiceStatus, "success" | "warning" | "default"> = {
   pending: "warning",
-  overdue: "danger",
+  // Vencida no es un error: la factura sigue pagable y el negocio sigue vendiendo.
+  overdue: "warning",
   paid: "success",
   void: "default",
 };
@@ -65,7 +66,7 @@ export default function BusinessBillingScreen() {
 
   if (!business) {
     return (
-      <Container className="px-5 pt-4">
+      <Container className="px-4 pt-4">
         <Text className="text-sm text-muted" style={textSecondary}>
           Crea tu negocio para ver tu cobro mensual.
         </Text>
@@ -75,7 +76,7 @@ export default function BusinessBillingScreen() {
 
   if (!billing) {
     return (
-      <Container className="px-5 pt-4">
+      <Container className="px-4 pt-4">
         <View className="items-center py-10">
           <Spinner color="default" />
         </View>
@@ -83,14 +84,16 @@ export default function BusinessBillingScreen() {
     );
   }
 
-  const { usage, invoices, activeCharge } = billing;
+  const { usage, invoices, activeCharge, outstanding } = billing;
 
-  const unpaid = invoices.find(
-    (invoice) => invoice.status === "pending" || invoice.status === "overdue",
-  );
+  const unpaid = outstanding[0] ?? null;
 
   const charge =
     activeCharge && unpaid && activeCharge.invoiceId === unpaid.invoiceId ? activeCharge : null;
+
+  // Un cobro vigente manda: pedir el otro método reutilizaría el mismo intento.
+  const pushActive = charge?.method === "codi_push";
+  const qrActive = charge?.method === "codi_qr";
 
   async function run(
     kind: "qr" | "push" | "refresh",
@@ -112,7 +115,7 @@ export default function BusinessBillingScreen() {
   }
 
   return (
-    <Container className="px-5 pt-4">
+    <Container className="px-4 pt-4">
       <Animated.View
         entering={FadeInDown.duration(220)}
         className={cn("flex-row items-center gap-4 rounded-3xl p-5", !isImmersive && "bg-surface")}
@@ -180,7 +183,7 @@ export default function BusinessBillingScreen() {
             </Text>
           </View>
         </View>
-        <Text className="text-sm text-muted" style={textSecondary}>
+        <Text className="text-sm text-muted tabular-nums" style={textSecondary}>
           Estimado de {monthLabel(usage.periodKey)}: {formatMxn(usage.estimatedAmountCents)}. Te
           facturamos al cerrar el mes, por lo vendido.
         </Text>
@@ -197,7 +200,7 @@ export default function BusinessBillingScreen() {
               <Text className="text-base font-semibold text-foreground" style={textPrimary}>
                 Factura de {monthLabel(unpaid.periodKey)}
               </Text>
-              <Text className="mt-0.5 text-sm text-muted" style={textSecondary}>
+              <Text className="mt-0.5 text-sm text-muted tabular-nums" style={textSecondary}>
                 {formatMxn(unpaid.amountCents)} · vence {dayLabel(unpaid.dueAt)}
               </Text>
             </View>
@@ -219,14 +222,30 @@ export default function BusinessBillingScreen() {
             </View>
           ) : null}
 
+          {pushActive ? (
+            <Text className="text-xs text-muted" style={textSecondary}>
+              Ya enviamos el cobro a tu celular. Confírmalo en tu app bancaria o espera a que
+              termine para generar un QR.
+            </Text>
+          ) : null}
           <Button
-            isDisabled={pending !== null}
+            isDisabled={pending !== null || pushActive}
             onPress={() =>
               run(
                 "qr",
                 async () => {
-                  await createInvoiceCharge({ invoiceId: unpaid.invoiceId, method: "qr" });
-                  toast.show({ variant: "success", label: "Cobro listo para escanear" });
+                  const created = await createInvoiceCharge({
+                    invoiceId: unpaid.invoiceId,
+                    method: "qr",
+                  });
+
+                  toast.show({
+                    variant: "success",
+                    label:
+                      created.method === "codi_qr"
+                        ? "Cobro listo para escanear"
+                        : "Ya hay un cobro enviado a tu celular",
+                  });
                 },
                 "No pudimos generar el cobro",
               )
@@ -237,13 +256,23 @@ export default function BusinessBillingScreen() {
           </Button>
           <Button
             variant="secondary"
-            isDisabled={pending !== null}
+            isDisabled={pending !== null || qrActive}
             onPress={() =>
               run(
                 "push",
                 async () => {
-                  await createInvoiceCharge({ invoiceId: unpaid.invoiceId, method: "push" });
-                  toast.show({ variant: "success", label: "Te enviamos el cobro a tu celular" });
+                  const created = await createInvoiceCharge({
+                    invoiceId: unpaid.invoiceId,
+                    method: "push",
+                  });
+
+                  toast.show({
+                    variant: "success",
+                    label:
+                      created.method === "codi_push"
+                        ? "Te enviamos el cobro a tu celular"
+                        : "Ya hay un QR vigente para esta factura",
+                  });
                 },
                 "No pudimos enviar el cobro",
               )
@@ -304,7 +333,10 @@ export default function BusinessBillingScreen() {
                 <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
                   {monthLabel(invoice.periodKey)}
                 </Text>
-                <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
+                <Text
+                  className="text-sm font-semibold text-foreground tabular-nums"
+                  style={textPrimary}
+                >
                   {formatMxn(invoice.amountCents)}
                 </Text>
               </View>

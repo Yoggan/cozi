@@ -7,7 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Empty, Loading, Page } from "@/components/cozi";
-import { errorMessage, money } from "@/lib/cozi";
+import { errorMessage } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 
 export const Route = createFileRoute("/_auth/business/billing")({ component: Billing });
@@ -35,7 +35,7 @@ function statusClass(status: InvoiceStatus) {
   }
 
   if (status === "overdue") {
-    return "text-destructive";
+    return "text-warning";
   }
 
   if (status === "pending") {
@@ -75,14 +75,16 @@ function Billing() {
     );
   }
 
-  const { usage, invoices, activeCharge } = billing;
+  const { usage, invoices, activeCharge, outstanding } = billing;
 
-  const unpaid = invoices.find(
-    (invoice) => invoice.status === "pending" || invoice.status === "overdue",
-  );
+  const unpaid = outstanding[0] ?? null;
 
   const charge =
     activeCharge && unpaid && activeCharge.invoiceId === unpaid.invoiceId ? activeCharge : null;
+
+  // Un cobro vigente manda: pedir el otro método reutilizaría el mismo intento.
+  const pushActive = charge?.method === "codi_push";
+  const qrActive = charge?.method === "codi_qr";
 
   async function run(action: () => Promise<void>, fallback: string) {
     setBusy(true);
@@ -144,8 +146,8 @@ function Billing() {
           </div>
         </dl>
         <p className="text-muted-foreground">
-          Estimado del mes: <strong>{money(usage.estimatedAmountCents)}</strong> IVA incluido. Te
-          facturamos al cerrar el mes, por lo vendido.
+          Estimado del mes: <Amount cents={usage.estimatedAmountCents} className="font-semibold" />{" "}
+          IVA incluido. Te facturamos al cerrar el mes, por lo vendido.
         </p>
       </section>
 
@@ -155,8 +157,8 @@ function Billing() {
             Factura de {monthLabel(unpaid.periodKey)}
           </h2>
           <p className="text-muted-foreground">
-            {STATUS_LABELS[unpaid.status]} · <strong>{money(unpaid.amountCents)}</strong> IVA
-            incluido. Vence el{" "}
+            {STATUS_LABELS[unpaid.status]} ·{" "}
+            <Amount cents={unpaid.amountCents} className="font-semibold" /> IVA incluido. Vence el{" "}
             {new Intl.DateTimeFormat("es-MX", { dateStyle: "long" }).format(unpaid.dueAt)}.
           </p>
 
@@ -179,13 +181,27 @@ function Billing() {
             </a>
           )}
 
+          {pushActive && (
+            <p className="text-sm text-muted-foreground">
+              Ya enviamos el cobro a tu celular. Confírmalo en tu app bancaria o espera a que
+              termine para generar un QR.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={busy}
+              disabled={busy || pushActive}
               onClick={() =>
                 run(async () => {
-                  await createInvoiceCharge({ invoiceId: unpaid.invoiceId, method: "qr" });
-                  toast.success("Cobro listo para escanear");
+                  const created = await createInvoiceCharge({
+                    invoiceId: unpaid.invoiceId,
+                    method: "qr",
+                  });
+
+                  toast.success(
+                    created.method === "codi_qr"
+                      ? "Cobro listo para escanear"
+                      : "Ya hay un cobro enviado a tu celular",
+                  );
                 }, "No pudimos generar el cobro")
               }
             >
@@ -193,11 +209,19 @@ function Billing() {
             </Button>
             <Button
               variant="secondary"
-              disabled={busy}
+              disabled={busy || qrActive}
               onClick={() =>
                 run(async () => {
-                  await createInvoiceCharge({ invoiceId: unpaid.invoiceId, method: "push" });
-                  toast.success("Te enviamos el cobro a tu celular");
+                  const created = await createInvoiceCharge({
+                    invoiceId: unpaid.invoiceId,
+                    method: "push",
+                  });
+
+                  toast.success(
+                    created.method === "codi_push"
+                      ? "Te enviamos el cobro a tu celular"
+                      : "Ya hay un QR vigente para esta factura",
+                  );
                 }, "No pudimos enviar el cobro")
               }
             >

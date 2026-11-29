@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { BackendTest } from "../test-utils/harness";
 import {
@@ -475,6 +475,134 @@ describe("Cozi negocios: cobro con CoDi", () => {
   });
 });
 
+describe("Cozi negocios: deudas vivas y cobros ambiguos", () => {
+  test("una factura vieja sin pagar no desaparece aunque el historial ya no la muestre", async () => {
+    const t = createTestBackend();
+    const { owner, business } = await setupBusiness(t);
+    const now = Date.now();
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 13; index += 1) {
+        const issuedAt = now - index * 31 * 86_400_000;
+
+        await ctx.db.insert("businessInvoices", {
+          businessId: business.businessId,
+          ownerId: owner.userId,
+          number: `CN-202601-${String(index).padStart(3, "0")}`,
+          periodKey: `2026-${String(12 - index).padStart(2, "0")}`,
+          periodStart: issuedAt - 30 * 86_400_000,
+          periodEnd: issuedAt,
+          paidOrderCount: 131,
+          freeOrderCount: 30,
+          billableOrderCount: 101,
+          unitAmountCents: 100,
+          capCents: 19_900,
+          amountCents: 10_100,
+          subtotalCents: 8707,
+          ivaCents: 1393,
+          currency: "MXN",
+          // La más vieja sigue sin pagar; el resto ya se pagó.
+          status: index === 12 ? "pending" : "paid",
+          issuedAt,
+          dueAt: issuedAt + 10 * 86_400_000,
+          facturaState: "none",
+          createdAt: issuedAt,
+          updatedAt: issuedAt,
+        });
+      }
+    });
+
+    const view = await owner.client.query(api.billing.invoices.getBusinessBilling, {
+      businessId: business.businessId,
+    });
+
+    expect(view.invoices).toHaveLength(12);
+    expect(view.outstanding).toHaveLength(1);
+    expect(view.outstanding[0]?.number).toBe("CN-202601-012");
+    expect(view.outstanding[0]?.status).toBe("pending");
+  });
+
+  test("un push sin respuesta confirmada bloquea un segundo cobro hasta que cierra su ventana", async () => {
+    const t = createTestBackend();
+    const { invoiceId } = await issueInvoice(t, 131);
+    const now = Date.now();
+
+    const started = await t.mutation(internal.billing.charges.beginInvoicePayment, {
+      invoiceId,
+      method: "codi_push",
+      attemptId: "attempt_ambiguous",
+    });
+
+    expect(started.existing).toBe(false);
+
+    await t.mutation(internal.billing.charges.holdUnconfirmedCharge, {
+      paymentId: started.payment._id,
+      expiresAt: now + 15 * 60_000,
+    });
+
+    const second = await t.mutation(internal.billing.charges.beginInvoicePayment, {
+      invoiceId,
+      method: "codi_push",
+      attemptId: "attempt_second",
+    });
+
+    expect(second.existing).toBe(true);
+    expect(second.payment._id).toBe(started.payment._id);
+
+    // Cerrada la ventana de CoDi, el intento ya no bloquea uno nuevo.
+    await t.run(async (ctx) => ctx.db.patch(started.payment._id, { expiresAt: Date.now() - 1000 }));
+
+    const third = await t.mutation(internal.billing.charges.beginInvoicePayment, {
+      invoiceId,
+      method: "codi_qr",
+      attemptId: "attempt_third",
+    });
+
+    expect(third.existing).toBe(false);
+    expect(third.payment._id).not.toBe(started.payment._id);
+  });
+
+  test("repetir la corrida recupera una factura que quedó sin intento de cobro", async () => {
+    const t = createTestBackend();
+    const { owner, business } = await setupBusiness(t);
+
+    await seedPaidOrders(t, {
+      businessId: business.businessId,
+      ownerId: owner.userId,
+      paidAts: orderTimes(closedPeriod.key, 131),
+    });
+
+    const first = await t.mutation(internal.billing.invoices.invoiceBusiness, {
+      businessId: business.businessId,
+      periodKey: closedPeriod.key,
+    });
+
+    expect(first.outcome).toBe("created");
+    expect(first.outcome === "created" ? first.ownerPhone : undefined).toBe("+526621112233");
+
+    const again = await t.mutation(internal.billing.invoices.invoiceBusiness, {
+      businessId: business.businessId,
+      periodKey: closedPeriod.key,
+    });
+
+    expect(again.outcome).toBe("exists");
+    expect(again.outcome === "exists" ? again.needsCollection : false).toBe(true);
+
+    if (again.outcome !== "exists") {
+      throw new Error("La factura debió existir");
+    }
+
+    await t.run(async (ctx) => ctx.db.patch(again.invoiceId, { lastChargeAttemptAt: Date.now() }));
+
+    const afterAttempt = await t.mutation(internal.billing.invoices.invoiceBusiness, {
+      businessId: business.businessId,
+      periodKey: closedPeriod.key,
+    });
+
+    expect(afterAttempt.outcome === "exists" ? afterAttempt.needsCollection : true).toBe(false);
+  });
+});
+
 describe("Cozi negocios: cierre mensual", () => {
   test("el cron factura el mes cerrado, cobra una vez y se puede repetir sin duplicar", async () => {
     const t = createTestBackend();
@@ -487,18 +615,24 @@ describe("Cozi negocios: cierre mensual", () => {
     });
 
     process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+    vi.useFakeTimers();
 
     const run = await t.action(internal.billing.actions.runMonthlyInvoicing, {
       periodKey: closedPeriod.key,
     });
 
-    expect(run).toMatchObject({ periodKey: closedPeriod.key, invoiced: 1, charged: 1 });
+    expect(run).toMatchObject({ periodKey: closedPeriod.key, invoiced: 1, scheduled: 1 });
+
+    // El cobro va agendado como su propia acción durable, no en la corrida mensual.
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
 
     const again = await t.action(internal.billing.actions.runMonthlyInvoicing, {
       periodKey: closedPeriod.key,
     });
 
     expect(again.invoiced).toBe(0);
+    expect(again.scheduled).toBe(0);
 
     const invoices = await t.run(async (ctx) =>
       ctx.db
@@ -510,6 +644,22 @@ describe("Cozi negocios: cierre mensual", () => {
     expect(invoices).toHaveLength(1);
     expect(invoices[0]?.amountCents).toBe(10_100);
     expect(invoices[0]?.subtotalCents + (invoices[0]?.ivaCents ?? 0)).toBe(10_100);
+
+    const createdInvoice = invoices[0];
+
+    if (!createdInvoice) {
+      throw new Error("La factura debió existir");
+    }
+
+    const attempts = await t.run(async (ctx) =>
+      ctx.db
+        .query("payments")
+        .withIndex("by_invoice", (q) => q.eq("invoiceId", createdInvoice._id))
+        .collect(),
+    );
+
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]?.status).toBe("pending");
   });
 });
 

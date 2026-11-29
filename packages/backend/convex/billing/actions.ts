@@ -4,18 +4,18 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, internalAction } from "../_generated/server";
+import { action, env, internalAction } from "../_generated/server";
 import type { ActionCtx } from "../_generated/server";
 import { previousBillingPeriod } from "../lib/billing";
-import { PeyHttpError, pey } from "../pey/client";
+import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
+import { CODI_PUSH_WINDOW_MS, PeyHttpError, pey } from "../pey/client";
 
 /**
  * Cuenta de Cozi en Pey que recibe los cobros de "Cozi negocios". La registra el
  * dueño; aquí solo se lee del deployment. Si falta, no se cobra a nadie.
  */
-const BILLING_BANK_ACCOUNT_ENV = "COZI_BILLING_PEY_BANK_ACCOUNT_ID";
+const BILLING_BANK_ACCOUNT_NAME = "COZI_BILLING_PEY_BANK_ACCOUNT_ID";
 const BUSINESSES_PER_PAGE = 50;
-const CHARGE_CONCURRENCY = 4;
 
 interface InvoiceChargeContext {
   invoice: Doc<"businessInvoices">;
@@ -57,11 +57,11 @@ async function requireCoziBillingAccount(
   ctx: ActionCtx,
   invoiceId: Id<"businessInvoices">,
 ): Promise<string> {
-  const bankAccountId = process.env[BILLING_BANK_ACCOUNT_ENV]?.trim();
+  const bankAccountId = env.COZI_BILLING_PEY_BANK_ACCOUNT_ID?.trim();
 
   if (!bankAccountId) {
     console.error(
-      `Cozi negocios: falta ${BILLING_BANK_ACCOUNT_ENV} en el deployment; la factura no se cobra`,
+      `Cozi negocios: falta ${BILLING_BANK_ACCOUNT_NAME} en el deployment; la factura no se cobra`,
       { invoiceId },
     );
     await recordFailure(ctx, invoiceId, "missing_cozi_bank_account");
@@ -175,16 +175,30 @@ async function chargeInvoice(
       reason: describeError(error),
     });
 
-    await ctx.runMutation(internal.pey.mutations.failPayment, {
-      paymentId: started.payment._id,
-      reason: "No se pudo generar el cobro de la factura",
-    });
+    // Un push con respuesta ambigua pudo haber salido: se deja vivo hasta que cierre
+    // la ventana de CoDi para que no se cobre dos veces la misma factura.
+    if (args.method === "push" && !isDefinitiveProvisioningFailure(error)) {
+      await ctx.runMutation(internal.billing.charges.holdUnconfirmedCharge, {
+        paymentId: started.payment._id,
+        expiresAt: Date.now() + CODI_PUSH_WINDOW_MS,
+      });
+    } else {
+      await ctx.runMutation(internal.pey.mutations.failPayment, {
+        paymentId: started.payment._id,
+        reason: "No se pudo generar el cobro de la factura",
+      });
+    }
+
     await ctx.runMutation(internal.billing.charges.recordInvoiceChargeFailure, {
       invoiceId: invoice._id,
       error: describeError(error),
     });
 
-    throw new ConvexError("No pudimos generar el cobro. Intenta de nuevo.");
+    throw new ConvexError(
+      args.method === "push"
+        ? "No pudimos confirmar el cobro. Revisa en unos minutos antes de reintentar."
+        : "No pudimos generar el cobro. Intenta de nuevo.",
+    );
   }
 }
 
@@ -252,16 +266,18 @@ export const collectInvoice = internalAction({
 
 /**
  * Factura el mes cerrado en atraso, un negocio a la vez y de forma idempotente.
- * Después de emitir, intenta el push de CoDi a cada dueño con celular.
+ * El cobro no se hace en esta corrida: cada factura emitida se agenda como su
+ * propia acción durable, así una corrida interrumpida no pierde cobros pendientes.
  */
 export const runMonthlyInvoicing = internalAction({
   args: { periodKey: v.optional(v.string()) },
   handler: async (
     ctx,
     args,
-  ): Promise<{ periodKey: string; invoiced: number; skipped: number; charged: number }> => {
+  ): Promise<{ periodKey: string; invoiced: number; scheduled: number; skipped: number }> => {
     const periodKey = args.periodKey ?? previousBillingPeriod(Date.now()).key;
-    const created: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone?: string }> = [];
+    const pendingCollection: Array<{ invoiceId: Id<"businessInvoices">; ownerPhone?: string }> = [];
+    let invoiced = 0;
     let skipped = 0;
     let cursor: string | null = null;
     let hasMore = true;
@@ -296,7 +312,11 @@ export const runMonthlyInvoicing = internalAction({
 
       for (const result of results) {
         if (result.outcome === "created") {
-          created.push({ invoiceId: result.invoiceId, ownerPhone: result.ownerPhone });
+          invoiced += 1;
+          pendingCollection.push({ invoiceId: result.invoiceId, ownerPhone: result.ownerPhone });
+        } else if (result.outcome === "exists" && result.needsCollection) {
+          // Una corrida anterior dejó la factura sin intento de cobro: se recupera aquí.
+          pendingCollection.push({ invoiceId: result.invoiceId, ownerPhone: result.ownerPhone });
         } else {
           skipped += 1;
         }
@@ -306,37 +326,14 @@ export const runMonthlyInvoicing = internalAction({
       cursor = page.isDone ? null : page.continueCursor;
     }
 
-    let charged = 0;
+    for (const { invoiceId, ownerPhone } of pendingCollection) {
+      if (!nationalPhone(ownerPhone)) {
+        continue;
+      }
 
-    for (let offset = 0; offset < created.length; offset += CHARGE_CONCURRENCY) {
-      const group = created.slice(offset, offset + CHARGE_CONCURRENCY);
-
-      const results = await Promise.all(
-        group.map(async ({ invoiceId, ownerPhone }) => {
-          const phone = nationalPhone(ownerPhone);
-
-          if (!phone) {
-            return false;
-          }
-
-          try {
-            await chargeInvoice(ctx, { invoiceId, method: "push", payerPhone: phone });
-
-            return true;
-          } catch {
-            return false;
-          }
-        }),
-      );
-
-      charged += results.filter(Boolean).length;
+      await ctx.scheduler.runAfter(0, internal.billing.actions.collectInvoice, { invoiceId });
     }
 
-    return {
-      periodKey,
-      invoiced: created.length,
-      skipped,
-      charged,
-    };
+    return { periodKey, invoiced, scheduled: pendingCollection.length, skipped };
   },
 });

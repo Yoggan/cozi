@@ -492,6 +492,7 @@ export default defineSchema({
   })
     .index("by_business_period", ["businessId", "periodKey"])
     .index("by_business_issued", ["businessId", "issuedAt"])
+    .index("by_business_status_due", ["businessId", "status", "dueAt"])
     .index("by_period", ["periodKey"])
     .index("by_status_due", ["status", "dueAt"])
     .index("by_owner_issued", ["ownerId", "issuedAt"]),
