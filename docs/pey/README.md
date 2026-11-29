@@ -47,12 +47,13 @@ Normally, registering a Mexican CLABE for CoDi takes **up to 5 business days** w
 
 Configured in Convex (`pnpm --filter @cozi/backend exec convex env set <KEY> <VALUE>`) and mirrored in `packages/backend/.env.local` (gitignored):
 
-| Variable             | Required  | Description                                                                                                                                           |
-| :------------------- | :-------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PEY_API_KEY`        | Live mode | Bearer API key from `https://portal.pey.mx/developers` (`sk_live_...`).                                                                               |
-| `PEY_WEBHOOK_SECRET` | Webhooks  | Standard Webhooks signing secret (`whsec_...`).                                                                                                       |
-| `PEY_API_BASE_URL`   | Optional  | Defaults to `https://api.pey.mx`.                                                                                                                     |
-| `PEY_MODE`           | Optional  | Set `mock` to force local mock mode, or `live` to require `PEY_API_KEY`. If unset, defaults to live when `PEY_API_KEY` is present and mock otherwise. |
+| Variable                           | Required   | Description                                                                                                                                           |
+| :--------------------------------- | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PEY_API_KEY`                      | Live mode  | Bearer API key from `https://portal.pey.mx/developers` (`sk_live_...`).                                                                               |
+| `PEY_WEBHOOK_SECRET`               | Webhooks   | Standard Webhooks signing secret (`whsec_...`).                                                                                                       |
+| `PEY_API_BASE_URL`                 | Optional   | Defaults to `https://api.pey.mx`.                                                                                                                     |
+| `PEY_MODE`                         | Optional   | Set `mock` to force local mock mode, or `live` to require `PEY_API_KEY`. If unset, defaults to live when `PEY_API_KEY` is present and mock otherwise. |
+| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | To collect | Pey bank-account id of Cozi's own CLABE, the destination of monthly "Cozi negocios" invoice charges. See [billing.md](../billing.md).                 |
 
 ---
 

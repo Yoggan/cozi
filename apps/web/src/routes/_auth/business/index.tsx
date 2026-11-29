@@ -47,6 +47,9 @@ function Business() {
         <Link to="/business/catalog" className={buttonVariants({ variant: "secondary" })}>
           Catálogo
         </Link>
+        <Link to="/business/billing" className={buttonVariants({ variant: "secondary" })}>
+          Cobro mensual
+        </Link>
         <Link to="/messages" className={buttonVariants({ variant: "secondary" })}>
           Mensajes
         </Link>
