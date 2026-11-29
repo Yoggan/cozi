@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CodiPayment } from "@/components/codi-payment";
 import { Container } from "@/components/container";
+import { DuplicatePaymentNotice } from "@/components/duplicate-payment-notice";
 import { PaymentHeader } from "@/components/payment-controls";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { getErrorMessage } from "@/lib/errors";
@@ -434,6 +435,13 @@ export default function OrderScreen() {
           </View>
         ) : null}
 
+        <DuplicatePaymentNotice
+          payments={businessOrder.duplicatePayments}
+          isSeller={isBusinessSeller}
+          counterpart={isBusinessSeller ? customer : (businessOrder.business?.name ?? "el negocio")}
+          style={immersiveCard}
+        />
+
         {businessPaid && !isBusinessSeller && !businessOrder.billSplitId ? (
           <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
             {activeSplit ? (
@@ -704,6 +712,15 @@ export default function OrderScreen() {
           )}
         </View>
       )}
+
+      {businessOrder ? (
+        <DuplicatePaymentNotice
+          payments={businessOrder.duplicatePayments}
+          isSeller={isIncoming}
+          counterpart={counterpart}
+          style={immersiveCard}
+        />
+      ) : null}
 
       {threadState?.canMessage ? (
         <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
