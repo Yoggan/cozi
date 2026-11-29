@@ -12,6 +12,7 @@ export const PRODUCT_PHOTO_ACCEPT = PRODUCT_PHOTO_TYPES.join(",");
 export const PRODUCT_PHOTO_MAX_SIDE = 800;
 export const AVATAR_MAX_SIDE = 400;
 export const RESIZED_PHOTO_TYPE = "image/jpeg";
+export const RESIZED_ALPHA_TYPE = "image/webp";
 export const RESIZED_PHOTO_QUALITY = 0.8;
 
 /** Medidas que caben en `maxSide` sin deformar la foto ni agrandarla. */

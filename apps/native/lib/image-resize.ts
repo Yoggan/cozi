@@ -1,4 +1,9 @@
-import { fitWithin, RESIZED_PHOTO_QUALITY, RESIZED_PHOTO_TYPE } from "@cozi/backend/image-upload";
+import {
+  fitWithin,
+  RESIZED_ALPHA_TYPE,
+  RESIZED_PHOTO_QUALITY,
+  RESIZED_PHOTO_TYPE,
+} from "@cozi/backend/image-upload";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 
 export type LocalPhoto = {
@@ -14,28 +19,28 @@ export type ResizedPhoto = { uri: string; mimeType: string };
  * Reduce una foto local antes de subirla. Son las fotos las que pesan más en el
  * egress de Convex, así que se reducen en el teléfono.
  *
- * JPEG no tiene transparencia, así que un PNG o WebP se guarda como PNG: si no
- * cabe en `maxBytes` se achica otra vez antes de rendirse, porque aplanarlo lo
- * dejaría con fondo negro.
+ * JPEG no tiene transparencia, así que un PNG o WebP se guarda como WebP, que la
+ * conserva y pesa casi como un JPEG. Si aun así no cabe en `maxBytes` se achica
+ * otra vez antes de rendirse, porque aplanarlo lo dejaría con fondo negro.
  */
 export async function resizeForUpload(
   photo: LocalPhoto,
   maxSide: number,
   maxBytes: number,
 ): Promise<ResizedPhoto> {
-  const keepsAlpha = mayHaveAlpha(photo);
+  const type = mayHaveAlpha(photo) ? RESIZED_ALPHA_TYPE : RESIZED_PHOTO_TYPE;
 
   if (photo.width <= 0 || photo.height <= 0) {
     return { uri: photo.uri, mimeType: photo.mimeType ?? RESIZED_PHOTO_TYPE };
   }
 
-  const saved = await shrink(photo, maxSide, keepsAlpha ? "image/png" : RESIZED_PHOTO_TYPE);
+  const saved = await shrink(photo, maxSide, type);
 
-  if (!keepsAlpha || (await sizeOf(saved.uri)) <= maxBytes) {
+  if ((await sizeOf(saved.uri)) <= maxBytes) {
     return saved;
   }
 
-  return await shrink(photo, Math.max(1, Math.round(maxSide / 2)), "image/png");
+  return await shrink(photo, Math.max(1, Math.round(maxSide / 2)), type);
 }
 
 function mayHaveAlpha(photo: LocalPhoto): boolean {
@@ -53,7 +58,12 @@ async function shrink(photo: LocalPhoto, maxSide: number, mimeType: string): Pro
 
   const saved = await rendered.saveAsync({
     compress: RESIZED_PHOTO_QUALITY,
-    format: mimeType === "image/png" ? SaveFormat.PNG : SaveFormat.JPEG,
+    format:
+      mimeType === "image/jpeg"
+        ? SaveFormat.JPEG
+        : mimeType === "image/webp"
+          ? SaveFormat.WEBP
+          : SaveFormat.PNG,
   });
 
   return { uri: saved.uri, mimeType };
