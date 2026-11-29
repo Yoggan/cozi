@@ -657,4 +657,68 @@ describe("Unread counters", () => {
       customerUnread: 1,
     });
   });
+  test("counts the same conversations the inbox can show, even past 50 threads", async () => {
+    const { t, customer, owner } = await setupGuardrailThreads();
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 55; index += 1) {
+        const threadId = await ctx.db.insert("messageThreads", {
+          customerId: customer.userId,
+          ownerId: owner.userId,
+          channel: "app",
+          lastMessageAt: index,
+          createdAt: index,
+          updatedAt: index,
+        });
+
+        await ctx.db.insert("messages", {
+          threadId,
+          senderId: customer.userId,
+          text: "Hola",
+          createdAt: index,
+        });
+
+        await ctx.db.patch(threadId, { ownerUnread: 1, customerUnread: 0 });
+      }
+    });
+
+    const inbox = await owner.client.query(api.messages.listThreads, { limit: 50 });
+    const visibleUnread = inbox.reduce((sum, thread) => sum + thread.unreadCount, 0);
+
+    expect(inbox).toHaveLength(50);
+    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(visibleUnread);
+  });
+
+  test("backfills exact counts above the old 100 message scan cap", async () => {
+    const { t, customer, orderThread } = await setupGuardrailThreads();
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 150; index += 1) {
+        await ctx.db.insert("messages", {
+          threadId: orderThread,
+          senderId: customer.userId,
+          text: `Mensaje ${index}`,
+          createdAt: index,
+        });
+      }
+    });
+
+    await t.run((ctx) =>
+      ctx.db.patch(orderThread, { ownerUnread: undefined, customerUnread: undefined }),
+    );
+
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messages.backfillUnreadCounters, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
+      ownerUnread: 150,
+      customerUnread: 0,
+    });
+  });
 });

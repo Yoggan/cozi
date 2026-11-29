@@ -19,7 +19,7 @@ const MAX_THREAD_LIMIT = 50;
 const MAX_MESSAGES = 200;
 const MAX_MESSAGE_LENGTH = 1000;
 const UNREAD_SCAN_LIMIT = 100;
-const UNREAD_BACKFILL_BATCH = 25;
+const UNREAD_BACKFILL_BATCH = 10;
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   sendMessage: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
@@ -159,23 +159,43 @@ async function countUnread(
   const lastReadAt =
     thread.ownerId === viewerId ? thread.ownerLastReadAt : thread.customerLastReadAt;
 
-  // shortcut: el badge topa a 100 mensajes sin leer; suficiente para el MVP.
-  const rows =
-    lastReadAt === undefined
-      ? await ctx.db
-          .query("messages")
-          .withIndex("by_thread_created", (q) => q.eq("threadId", thread._id))
-          .order("desc")
-          .take(UNREAD_SCAN_LIMIT)
-      : await ctx.db
-          .query("messages")
-          .withIndex("by_thread_created", (q) =>
-            q.eq("threadId", thread._id).gt("createdAt", lastReadAt),
-          )
-          .order("desc")
-          .take(UNREAD_SCAN_LIMIT);
+  const counted = new Set<Id<"messages">>();
+  let unread = 0;
+  let cursor: number | undefined;
 
-  return rows.filter((row) => row.senderId !== viewerId).length;
+  // Se recorre el hilo completo por páginas: el contador persistido nunca queda topado.
+  for (;;) {
+    const rows = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created", (q) =>
+        cursor === undefined
+          ? q.eq("threadId", thread._id)
+          : q.eq("threadId", thread._id).gte("createdAt", cursor),
+      )
+      .take(UNREAD_SCAN_LIMIT);
+
+    const pending = rows.filter((row) => !counted.has(row._id));
+
+    if (pending.length === 0) {
+      return unread;
+    }
+
+    for (const row of pending) {
+      counted.add(row._id);
+
+      if (row.senderId !== viewerId && (lastReadAt === undefined || row.createdAt > lastReadAt)) {
+        unread += 1;
+      }
+    }
+
+    if (rows.length < UNREAD_SCAN_LIMIT) {
+      return unread;
+    }
+
+    const [lastRow] = rows.slice(-1);
+
+    cursor = lastRow?.createdAt;
+  }
 }
 
 function toMessageView(message: Doc<"messages">, viewerId: Id<"users">) {
@@ -365,20 +385,34 @@ export const unreadTotal = query({
     const [asCustomer, asOwner] = await Promise.all([
       ctx.db
         .query("messageThreads")
-        .withIndex("by_customer_unread", (q) =>
-          q.eq("customerId", viewer._id).gt("customerUnread", 0),
-        )
+        .withIndex("by_customer_last_message", (q) => q.eq("customerId", viewer._id))
+        .order("desc")
         .take(MAX_THREAD_LIMIT),
       ctx.db
         .query("messageThreads")
-        .withIndex("by_owner_unread", (q) => q.eq("ownerId", viewer._id).gt("ownerUnread", 0))
+        .withIndex("by_owner_last_message", (q) => q.eq("ownerId", viewer._id))
+        .order("desc")
         .take(MAX_THREAD_LIMIT),
     ]);
 
-    return (
-      asCustomer.reduce((sum, thread) => sum + (thread.customerUnread ?? 0), 0) +
-      asOwner.reduce((sum, thread) => sum + (thread.ownerUnread ?? 0), 0)
-    );
+    // El badge cuenta exactamente los hilos que muestra la bandeja (listThreads).
+    const unique = new Map<Id<"messageThreads">, Doc<"messageThreads">>();
+
+    for (const thread of [...asCustomer, ...asOwner]) {
+      unique.set(thread._id, thread);
+    }
+
+    return [...unique.values()]
+      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+      .slice(0, MAX_THREAD_LIMIT)
+      .reduce(
+        (sum, thread) =>
+          sum +
+          (thread.ownerId === viewer._id
+            ? (thread.ownerUnread ?? 0)
+            : (thread.customerUnread ?? 0)),
+        0,
+      );
   },
 });
 

@@ -480,9 +480,7 @@ export default defineSchema({
     .index("by_order", ["orderId"])
     .index("by_business_customer", ["businessId", "customerId"])
     .index("by_customer_last_message", ["customerId", "lastMessageAt"])
-    .index("by_owner_last_message", ["ownerId", "lastMessageAt"])
-    .index("by_customer_unread", ["customerId", "customerUnread"])
-    .index("by_owner_unread", ["ownerId", "ownerUnread"]),
+    .index("by_owner_last_message", ["ownerId", "lastMessageAt"]),
 
   /** Mensajes de texto de un hilo. Sin adjuntos ni notas de voz por ahora. */
   mobileNotificationPreferences: defineTable({
