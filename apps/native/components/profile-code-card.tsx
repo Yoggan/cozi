@@ -3,15 +3,11 @@ import { Button, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
 import { useMemo } from "react";
 import { Clipboard, Share, Text, View } from "react-native";
-import Svg, { G, Path } from "react-native-svg";
-import { LocalSvg } from "react-native-svg/css";
+import Svg, { G, Path, SvgXml } from "react-native-svg";
 
 import mediumFont from "@/assets/fonts/PlusJakartaSans_500Medium.ttf";
 import semiboldFont from "@/assets/fonts/PlusJakartaSans_600SemiBold.ttf";
-import copyLightIcon from "@/assets/profile/copy-light.svg";
-import copyIcon from "@/assets/profile/copy.svg";
-import shareLightIcon from "@/assets/profile/share-light.svg";
-import shareIcon from "@/assets/profile/share.svg";
+import { copyIcon, copyLightIcon, shareIcon, shareLightIcon } from "@/lib/svg-xml";
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 import { COZI_LIGHT_COLORS } from "@/lib/themes";
 
@@ -145,7 +141,7 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
           onPress={() => void shareLink()}
         >
           <View accessible={false} className="size-5">
-            <LocalSvg asset={shareAsset} />
+            <SvgXml xml={shareAsset} />
           </View>
           <Button.Label style={labelStyle}>Compartir</Button.Label>
         </Button>
@@ -157,7 +153,7 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
           onPress={copyLink}
         >
           <View accessible={false} className="size-5">
-            <LocalSvg asset={copyAsset} />
+            <SvgXml xml={copyAsset} />
           </View>
           <Button.Label style={labelStyle}>Copiar enlace</Button.Label>
         </Button>

@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CodiPayment } from "@/components/codi-payment";
 import { Container } from "@/components/container";
+import { DuplicatePaymentNotice } from "@/components/duplicate-payment-notice";
 import { PaymentHeader } from "@/components/payment-controls";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { getErrorMessage } from "@/lib/errors";
@@ -77,7 +78,10 @@ export default function OrderScreen() {
     publicId ? { orderPublicId: publicId } : "skip",
   );
 
-  const contacts = useQuery(api.contacts.list);
+  const isCounterpartSaved = useQuery(
+    api.contacts.isSaved,
+    order?.counterpartHandle ? { handle: order.counterpartHandle } : "skip",
+  );
 
   const splitSourceOrderId =
     order &&
@@ -434,6 +438,13 @@ export default function OrderScreen() {
           </View>
         ) : null}
 
+        <DuplicatePaymentNotice
+          payments={businessOrder.duplicatePayments}
+          isSeller={isBusinessSeller}
+          counterpart={isBusinessSeller ? customer : (businessOrder.business?.name ?? "el negocio")}
+          style={immersiveCard}
+        />
+
         {businessPaid && !isBusinessSeller && !businessOrder.billSplitId ? (
           <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
             {activeSplit ? (
@@ -550,10 +561,6 @@ export default function OrderScreen() {
     ? `@${current.counterpartHandle}`
     : current.counterpartName;
 
-  const savedContact = current.counterpartHandle
-    ? contacts?.find((contact) => contact.handle === current.counterpartHandle)
-    : null;
-
   const relationship = isRequest
     ? isIncoming
       ? "Cobro de"
@@ -565,7 +572,7 @@ export default function OrderScreen() {
       : "Enviaste a";
 
   async function handleSaveCounterpart() {
-    if (!current.counterpartHandle || savedContact || pendingAction !== null) {
+    if (!current.counterpartHandle || isCounterpartSaved || pendingAction !== null) {
       return;
     }
 
@@ -705,6 +712,15 @@ export default function OrderScreen() {
         </View>
       )}
 
+      {businessOrder ? (
+        <DuplicatePaymentNotice
+          payments={businessOrder.duplicatePayments}
+          isSeller={isIncoming}
+          counterpart={counterpart}
+          style={immersiveCard}
+        />
+      ) : null}
+
       {threadState?.canMessage ? (
         <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
           <Text className="text-sm font-semibold text-foreground">¿Dudas sobre este pago?</Text>
@@ -772,7 +788,7 @@ export default function OrderScreen() {
         </View>
       ) : null}
 
-      {isPaid && current.counterpartHandle && !savedContact ? (
+      {isPaid && current.counterpartHandle && !isCounterpartSaved ? (
         <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
           <Text className="text-sm font-semibold text-foreground">¿Guardar a {counterpart}?</Text>
           <Text className="mt-1 text-xs leading-5 text-muted">

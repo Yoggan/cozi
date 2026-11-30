@@ -1,7 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import BankAccounts from "@/components/bank-accounts";
@@ -15,6 +15,7 @@ function Business() {
   const { business } = useProfile();
   const create = useMutation(api.businesses.create);
   const update = useMutation(api.businesses.update);
+  const billing = useQuery(api.billing.invoices.isBillingEnabled, {});
 
   if (!business) {
     return (
@@ -47,6 +48,11 @@ function Business() {
         <Link to="/business/catalog" className={buttonVariants({ variant: "secondary" })}>
           Catálogo
         </Link>
+        {billing?.enabled && (
+          <Link to="/business/billing" className={buttonVariants({ variant: "secondary" })}>
+            Cobro mensual
+          </Link>
+        )}
         <Link to="/messages" className={buttonVariants({ variant: "secondary" })}>
           Mensajes
         </Link>

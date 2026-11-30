@@ -17,7 +17,7 @@ import { normalizeHistoryPaginationOpts } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
-import { closeUnpublishedPayment } from "./pey/mutations";
+import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
 import { findActivePayment } from "./pey/queries";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 
@@ -25,6 +25,7 @@ const MIN_ORDER_CENTS = 100;
 const MAX_ORDER_CENTS = 10_000_000;
 const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;
+const MAX_DUPLICATE_PAYMENTS = 10;
 
 const businessChannelValidator = v.union(
   v.literal("pos"),
@@ -357,6 +358,19 @@ export const getByPublicId = query({
       .order("desc")
       .first();
 
+    // Legacy payment links paid into Cozi's account, not the seller's: Cozi returns those,
+    // so only the payer sees them.
+    const duplicatePayments = (
+      await ctx.db
+        .query("payments")
+        .withIndex("by_order_settlementException", (q) =>
+          q.eq("orderId", order._id).eq("settlementException", "duplicate_payment"),
+        )
+        .take(MAX_DUPLICATE_PAYMENTS)
+    ).filter(
+      (item) => item.status === "succeeded" && (!isSeller || item.method !== "payment_link"),
+    );
+
     const payment = order.settlementException
       ? await ctx.db.get(order.settlementException.paymentId)
       : isOrderPaid(order.status)
@@ -410,6 +424,12 @@ export const getByPublicId = query({
       paidAt: order.paidAt ?? null,
       fulfilledAt: order.fulfilledAt ?? null,
       cancelledAt: order.cancelledAt ?? null,
+      duplicatePayments: duplicatePayments.map((item) => ({
+        paymentId: item._id,
+        amountCents: item.amountCents,
+        paidAt: item.paidAt ?? null,
+        returnedBy: item.method === "payment_link" ? ("cozi" as const) : ("seller" as const),
+      })),
       payment: payment
         ? {
             paymentId: payment._id,
@@ -578,6 +598,24 @@ export const fulfill = mutation({
     });
 
     return { ok: true as const, status: "fulfilled" as const };
+  },
+});
+
+/** El vendedor confirma que ya devolvió un pago que llegó dos veces. */
+export const markDuplicatePaymentReturned = mutation({
+  args: { paymentId: v.id("payments") },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+    const payment = await ctx.db.get(args.paymentId);
+    const order = payment?.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    if (!payment || !order || order.sellerId !== viewer.user._id) {
+      throw new ConvexError("Pago no encontrado");
+    }
+
+    await returnDuplicatePayment(ctx, payment);
+
+    return { ok: true as const };
   },
 });
 

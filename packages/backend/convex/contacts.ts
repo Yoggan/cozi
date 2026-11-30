@@ -175,6 +175,30 @@ export const list = query({
   },
 });
 
+/** Si el @handle está en la agenda del usuario, con el mismo criterio que `list`. */
+export const isSaved = query({
+  args: { handle: v.string() },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+
+    const handle = await ctx.db
+      .query("handles")
+      .withIndex("by_handle", (q) => q.eq("handle", args.handle))
+      .unique();
+
+    if (!handle) {
+      return false;
+    }
+
+    const contact = await ctx.db
+      .query("contacts")
+      .withIndex("by_owner_handle", (q) => q.eq("ownerId", viewer._id).eq("handleId", handle._id))
+      .unique();
+
+    return contact !== null && (await resolveHandle(ctx, handle._id)) !== null;
+  },
+});
+
 /**
  * Sugerencias para Home y autocomplete:
  * - `saved`: solo personas guardadas (los negocios son manager-only).
@@ -230,6 +254,7 @@ export const suggestions = query({
 
     const recent: Array<ContactItem> = [];
     const seenHandles = new Set(savedHandles);
+    const seenCounterparts = new Set<Id<"users">>();
 
     for (const order of orders) {
       if (recent.length >= 10) {
@@ -238,9 +263,15 @@ export const suggestions = query({
 
       const counterpartUserId = order.sellerId === viewer._id ? order.buyerId : order.sellerId;
 
-      if (!counterpartUserId || counterpartUserId === viewer._id) {
+      if (
+        !counterpartUserId ||
+        counterpartUserId === viewer._id ||
+        seenCounterparts.has(counterpartUserId)
+      ) {
         continue;
       }
+
+      seenCounterparts.add(counterpartUserId);
 
       const handle = await ctx.db
         .query("handles")

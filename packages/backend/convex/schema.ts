@@ -72,6 +72,21 @@ export const chatSessionStatusValidator = v.union(
   v.literal("closed"),
 );
 
+export const invoiceStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("paid"),
+  v.literal("overdue"),
+  v.literal("void"),
+);
+
+/** La factura fiscal (CFDI) llega en una fase posterior; hoy toda factura está en `none`. */
+export const invoiceFacturaStateValidator = v.union(
+  v.literal("none"),
+  v.literal("requested"),
+  v.literal("issued"),
+  v.literal("cancelled"),
+);
+
 export const billSplitModeValidator = v.union(v.literal("equal"), v.literal("custom"));
 
 export const billSplitStatusValidator = v.union(
@@ -98,6 +113,10 @@ export type BankAccountStatus = Infer<typeof bankAccountStatusValidator>;
 export type BillSplitMode = Infer<typeof billSplitModeValidator>;
 
 export type BillSplitStatus = Infer<typeof billSplitStatusValidator>;
+
+export type InvoiceStatus = Infer<typeof invoiceStatusValidator>;
+
+export type InvoiceFacturaState = Infer<typeof invoiceFacturaStateValidator>;
 
 /** Snapshot de precio: la orden no cambia si el producto cambia después. */
 export const orderItemValidator = v.object({
@@ -371,7 +390,8 @@ export default defineSchema({
    * el id principal que devuelve Pey y la llave de conciliación del webhook.
    */
   payments: defineTable({
-    orderId: v.id("orders"),
+    orderId: v.optional(v.id("orders")), // ausente en el cobro de una factura
+    invoiceId: v.optional(v.id("businessInvoices")),
     businessId: v.optional(v.id("businesses")),
     attemptId: v.string(),
     method: paymentMethodValidator,
@@ -400,6 +420,7 @@ export default defineSchema({
     reservationClosedAt: v.optional(v.number()),
     settlementException: v.optional(settlementExceptionKindValidator),
     paidAt: v.optional(v.number()),
+    refundedAt: v.optional(v.number()),
     reconciliationAttempts: v.optional(v.number()),
     nextReconciliationAt: v.optional(v.number()),
     reconciliationIssue: v.optional(
@@ -413,6 +434,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_order", ["orderId"])
+    .index("by_invoice", ["invoiceId"])
+    .index("by_order_settlementException", ["orderId", "settlementException"])
     .index("by_attempt_id", ["attemptId"])
     .index("by_pey_reference", ["peyReference"])
     .index("by_pey_payment_id", ["peyPaymentId"])
@@ -429,6 +452,52 @@ export default defineSchema({
     .index("by_reconciliationIssue", ["reconciliationIssue"])
     .index("by_settlementException", ["settlementException"])
     .index("by_business_created", ["businessId", "createdAt"]),
+
+  /**
+   * Factura mensual de "Cozi negocios": $1 por pedido pagado después de los
+   * primeros 30, con tope de $199, IVA incluido. Se emite en atraso por el mes
+   * ya cerrado (fecha de Hermosillo) y se cobra con CoDi a la cuenta de Cozi.
+   * Una sola factura por negocio y mes: el cron puede repetirse sin duplicar.
+   */
+  businessInvoices: defineTable({
+    businessId: v.id("businesses"),
+    ownerId: v.id("users"), // a quién se le cobra
+    number: v.string(), // referencia legible que viaja a Pey
+    periodKey: v.string(), // "2026-11" en America/Hermosillo
+    periodStart: v.number(),
+    periodEnd: v.number(),
+    paidOrderCount: v.number(),
+    freeOrderCount: v.number(),
+    billableOrderCount: v.number(),
+    unitAmountCents: v.number(),
+    capCents: v.number(),
+    amountCents: v.number(), // IVA incluido
+    subtotalCents: v.number(),
+    ivaCents: v.number(),
+    currency: v.literal("MXN"),
+    status: invoiceStatusValidator,
+    issuedAt: v.number(),
+    dueAt: v.number(),
+    paidAt: v.optional(v.number()),
+    overdueAt: v.optional(v.number()),
+    voidedAt: v.optional(v.number()),
+    // Espacio para CFDI: se llena cuando exista la integración de facturación fiscal.
+    facturaState: invoiceFacturaStateValidator,
+    rfc: v.optional(v.string()),
+    legalName: v.optional(v.string()),
+    facturaUuid: v.optional(v.string()),
+    facturaIssuedAt: v.optional(v.number()),
+    lastChargeAttemptAt: v.optional(v.number()),
+    lastChargeError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_business_period", ["businessId", "periodKey"])
+    .index("by_business_issued", ["businessId", "issuedAt"])
+    .index("by_business_status_due", ["businessId", "status", "dueAt"])
+    .index("by_period", ["periodKey"])
+    .index("by_status_due", ["status", "dueAt"])
+    .index("by_owner_issued", ["ownerId", "issuedAt"]),
 
   /**
    * Conversación del agente de ventas. El historial se guarda embebido
@@ -471,6 +540,8 @@ export default defineSchema({
     externalThreadId: v.optional(v.string()), // futuro WhatsApp/Instagram
     customerLastReadAt: v.optional(v.number()),
     ownerLastReadAt: v.optional(v.number()),
+    customerUnread: v.optional(v.number()),
+    ownerUnread: v.optional(v.number()),
     lastMessageAt: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),

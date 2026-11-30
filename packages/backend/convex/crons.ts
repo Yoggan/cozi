@@ -18,4 +18,18 @@ crons.interval(
   internal.pey.actions.reconcilePayments,
 );
 
+// Facturación de "Cozi negocios" del mes cerrado: día 1 a las 09:00 de Hermosillo (UTC-7).
+crons.cron(
+  "invoice businesses for the closed month",
+  "0 16 1 * *",
+  internal.billing.actions.runMonthlyInvoicing,
+  {},
+);
+
+crons.interval(
+  "mark overdue business invoices",
+  { hours: 6 },
+  internal.billing.invoices.markOverdueInvoices,
+);
+
 export default crons;
