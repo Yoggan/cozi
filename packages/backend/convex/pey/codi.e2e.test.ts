@@ -117,6 +117,83 @@ async function hmacHex(key: string, body: string) {
   return Array.from(signature, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+test("stores Pey's exact QR string without requesting or storing the PNG", async () => {
+  const t = createTestBackend();
+  const { sender, publicId, orderId } = await setupSend(t);
+  const qrString = ' { "IDC":"qr_test", "concept":"Café ☕" } ';
+  const qrImage = "iVBORw0KGgo=";
+
+  const fetchPey = vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json({ id: "qr_test", qrString, qrImage }, { status: 201 }),
+  );
+
+  vi.stubEnv("PEY_MODE", "live");
+  vi.stubEnv("PEY_API_KEY", "test_key");
+  vi.stubGlobal("fetch", fetchPey);
+
+  const charge = await sender.client.action(api.pey.actions.createCodiCharge, {
+    orderId,
+    method: "qr",
+    supportsQrString: true,
+  });
+
+  expect(fetchPey).toHaveBeenCalledOnce();
+  const requestBody: unknown = JSON.parse(String(fetchPey.mock.calls[0]?.[1]?.body));
+  expect(requestBody).toMatchObject({ generateImage: false });
+  expect(charge.qrString).toBe(qrString);
+  expect(charge.qrImageUrl).toBeUndefined();
+
+  const payment = await getPayment(t, charge.paymentId);
+  expect(payment.qrString).toBe(qrString);
+  expect(payment.qrImageUrl).toBeUndefined();
+
+  const [order, p2p] = await Promise.all([
+    sender.client.query(api.orders.getByPublicId, { publicId, supportsQrString: true }),
+    sender.client.query(api.p2p.getOrder, { publicId, supportsQrString: true }),
+  ]);
+
+  expect(order?.payment).toMatchObject({ qrString, qrImageUrl: null });
+  expect(p2p?.payment).toMatchObject({ qrString, qrImageUrl: null });
+
+  const [legacyCharge, legacyOrder, legacyP2p] = await Promise.all([
+    chargeQr(sender.client, orderId),
+    sender.client.query(api.orders.getByPublicId, { publicId }),
+    sender.client.query(api.p2p.getOrder, { publicId }),
+  ]);
+
+  expect(legacyCharge.reused).toBe(true);
+  expect(legacyCharge.paymentId).toBe(charge.paymentId);
+  expect(legacyCharge.qrImageUrl).toMatch(/^data:image\/gif;base64,/);
+  expect(legacyOrder?.payment?.qrImageUrl).toBe(legacyCharge.qrImageUrl);
+  expect(legacyP2p?.payment?.qrImageUrl).toBe(legacyCharge.qrImageUrl);
+  expect(fetchPey).toHaveBeenCalledOnce();
+  expect((await getPayment(t, charge.paymentId)).qrImageUrl).toBeUndefined();
+});
+
+test("still returns the image for an existing pending CoDi QR", async () => {
+  const t = createTestBackend();
+  const { sender, publicId, orderId } = await setupSend(t);
+  const charge = await chargeQr(sender.client, orderId);
+  const qrImageUrl = "data:image/png;base64,iVBORw0KGgo=";
+  await t.run(async (ctx) => {
+    await ctx.db.patch(charge.paymentId, { qrImageUrl, deepLink: undefined });
+  });
+
+  const [reused, order, p2p] = await Promise.all([
+    sender.client.action(api.pey.actions.createCodiCharge, {
+      orderId,
+      method: "qr",
+      supportsQrString: true,
+    }),
+    sender.client.query(api.orders.getByPublicId, { publicId, supportsQrString: true }),
+    sender.client.query(api.p2p.getOrder, { publicId, supportsQrString: true }),
+  ]);
+
+  expect(reused).toMatchObject({ paymentId: charge.paymentId, qrImageUrl, reused: true });
+  expect(order?.payment).toMatchObject({ qrImageUrl, qrString: null });
+  expect(p2p?.payment).toMatchObject({ qrImageUrl, qrString: null });
+});
+
 describe("Standard Webhooks verification and idempotency", () => {
   test("rejects stale and future timestamps without settling", async () => {
     const t = createTestBackend();
@@ -497,7 +574,7 @@ describe("Deadlines", () => {
       vi.fn(async (url: string) =>
         new URL(url).pathname === "/codi/pn"
           ? Response.json({ id: "pn_live_1" })
-          : Response.json({ id: "qr_live_2" }, { status: 201 }),
+          : Response.json({ id: "qr_live_2", qrString: '{"IDC":"qr_live_2"}' }, { status: 201 }),
       ),
     );
 

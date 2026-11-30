@@ -19,6 +19,7 @@ import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
 import { findActivePayment } from "./pey/queries";
+import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 
 const MIN_ORDER_CENTS = 100;
@@ -332,7 +333,7 @@ export const createBusinessOrder = mutation({
 
 /** Detalle completo de una orden; accesible solo por el vendedor o el comprador. */
 export const getByPublicId = query({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), supportsQrString: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const viewer = await getViewer(ctx);
 
@@ -436,7 +437,8 @@ export const getByPublicId = query({
             method: payment.method,
             status: payment.status,
             peyReference: payment.peyReference ?? null,
-            qrImageUrl: payment.qrImageUrl ?? null,
+            qrString: payment.qrString ?? null,
+            qrImageUrl: legacyQrImageUrl(payment, args.supportsQrString) ?? null,
             deepLink: payment.deepLink ?? null,
             expiresAt: payment.expiresAt ?? null,
           }

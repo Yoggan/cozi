@@ -63,3 +63,7 @@ temp
 
 # Resultados de e2e: reporte, artefactos y capturas de cada corrida local.
 .e2e
+
+# Cloudflare Workers build output (Nitro)
+.output
+.wrangler

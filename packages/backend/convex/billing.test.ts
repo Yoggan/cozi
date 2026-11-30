@@ -31,6 +31,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   delete process.env[BILLING_ACCOUNT_ENV];
   delete process.env[BILLING_ENABLED_ENV];
 });
@@ -335,6 +337,54 @@ async function issueInvoice(t: BackendTest, paidOrders: number, periodKey = clos
 }
 
 describe("Cozi negocios: cobro con CoDi", () => {
+  test("guarda el texto del QR de la factura y conserva la imagen para clientes anteriores", async () => {
+    const t = createTestBackend();
+    const { owner, business, invoiceId } = await issueInvoice(t, 131);
+    const qrString = '{"IDC":"invoice_qr"}';
+
+    process.env[BILLING_ACCOUNT_ENV] = "ba_cozi_billing";
+    vi.stubEnv("PEY_MODE", "live");
+    vi.stubEnv("PEY_API_KEY", "test_key");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, options?: RequestInit) =>
+        options?.method === "POST"
+          ? Response.json({ id: "invoice_qr", qrString }, { status: 201 })
+          : Response.json({ id: "ba_cozi_billing", codiStatus: "ACTIVE" }),
+      ),
+    );
+
+    const charge = await owner.client.action(api.billing.actions.createInvoiceCharge, {
+      invoiceId,
+      method: "qr",
+      supportsQrString: true,
+    });
+
+    const payment = await t.run(async (ctx) => ctx.db.get(charge.paymentId));
+    expect(payment?.qrString).toBe(qrString);
+    expect(payment?.qrImageUrl).toBeUndefined();
+    expect(charge).toMatchObject({ qrString, qrImageUrl: null });
+
+    const [modern, legacy, legacyCharge] = await Promise.all([
+      owner.client.query(api.billing.invoices.getBusinessBilling, {
+        businessId: business.businessId,
+        supportsQrString: true,
+      }),
+      owner.client.query(api.billing.invoices.getBusinessBilling, {
+        businessId: business.businessId,
+      }),
+      owner.client.action(api.billing.actions.createInvoiceCharge, { invoiceId, method: "qr" }),
+    ]);
+
+    expect(modern.activeCharge).toMatchObject({ qrString, qrImageUrl: null });
+    expect(legacy.activeCharge?.qrImageUrl).toMatch(/^data:image\/gif;base64,/);
+    expect(legacyCharge).toMatchObject({
+      paymentId: charge.paymentId,
+      qrImageUrl: legacy.activeCharge?.qrImageUrl,
+      reused: true,
+    });
+  });
+
   test("sin cuenta de Cozi configurada no se genera ningún cobro", async () => {
     const t = createTestBackend();
     const { owner, invoiceId } = await issueInvoice(t, 131);

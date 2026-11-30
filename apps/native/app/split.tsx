@@ -50,7 +50,10 @@ export default function SplitScreen() {
   const surface = useThemeColor("surface");
   const { toast } = useToast();
 
-  const order = useQuery(api.orders.getByPublicId, publicId ? { publicId } : "skip");
+  const order = useQuery(
+    api.orders.getByPublicId,
+    publicId ? { publicId, supportsQrString: true } : "skip",
+  );
 
   const split = useQuery(
     api.splits.getBySourceOrder,

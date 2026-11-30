@@ -404,6 +404,7 @@ export default defineSchema({
     peyCodiId: v.optional(v.string()),
     peyTransactionId: v.optional(v.string()),
     checkoutUrl: v.optional(v.string()),
+    qrString: v.optional(v.string()),
     qrImageUrl: v.optional(v.string()),
     deepLink: v.optional(v.string()),
     expiresAt: v.optional(v.number()),

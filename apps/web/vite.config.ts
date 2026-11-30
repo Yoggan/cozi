@@ -5,7 +5,7 @@ import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
-export default defineConfig(({ command, mode }) => ({
+export default defineConfig(({ command }) => ({
   server: {
     port: 3001,
   },
@@ -13,10 +13,16 @@ export default defineConfig(({ command, mode }) => ({
     tsconfigPaths: true,
   },
   plugins: [
-    varlockVitePlugin({ ssrInjectMode: "resolved-env" }),
+    varlockVitePlugin(),
     tailwindcss(),
     tanstackStart(),
-    nitro(mode === "cloudflare" ? { preset: "cloudflare_module" } : {}),
+    // The deployable artifact is a Cloudflare Worker. Dev keeps the default
+    // Node runner: miniflare needs the built output.
+    nitro(
+      command === "build"
+        ? { preset: "cloudflare_module", cloudflare: { wrangler: { name: "cozi-web" } } }
+        : {},
+    ),
     viteReact(),
   ],
   // These deployments run the standalone build artifact.

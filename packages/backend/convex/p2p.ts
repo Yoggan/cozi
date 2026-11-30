@@ -15,6 +15,7 @@ import {
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { findActivePayment } from "./pey/queries";
+import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
 
 const MIN_AMOUNT_CENTS = 1000;
@@ -426,7 +427,7 @@ async function activityItems(
 
 /** Detalle de un pago; solo el receptor o el pagador pueden verlo. */
 export const getOrder = query({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), supportsQrString: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const viewer = await getViewer(ctx);
 
@@ -480,7 +481,8 @@ export const getOrder = query({
             paymentId: payment._id,
             method: payment.method,
             status: payment.status,
-            qrImageUrl: payment.qrImageUrl ?? null,
+            qrString: payment.qrString ?? null,
+            qrImageUrl: legacyQrImageUrl(payment, args.supportsQrString) ?? null,
             deepLink: payment.deepLink ?? null,
             expiresAt: payment.expiresAt ?? null,
           }

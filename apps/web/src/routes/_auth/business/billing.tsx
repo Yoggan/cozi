@@ -1,9 +1,11 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import type { InvoiceStatus } from "@cozi/backend/convex/schema";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
-import { useState } from "react";
+import qrcode from "qrcode-generator";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Empty, Loading, Page } from "@/components/cozi";
@@ -50,12 +52,15 @@ function Billing() {
 
   const billing = useQuery(
     api.billing.invoices.getBusinessBilling,
-    business ? { businessId: business._id } : "skip",
+    business ? { businessId: business._id, supportsQrString: true } : "skip",
   );
 
   const createInvoiceCharge = useAction(api.billing.actions.createInvoiceCharge);
   const refreshPayment = useAction(api.pey.actions.refreshPayment);
   const [busy, setBusy] = useState(false);
+
+  const qrString = billing?.activeCharge?.qrString;
+  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
 
   if (!business) {
     return (
@@ -91,6 +96,8 @@ function Billing() {
 
   const charge =
     activeCharge && unpaid && activeCharge.invoiceId === unpaid.invoiceId ? activeCharge : null;
+
+  const qrImageUrl = charge ? (generatedQr ?? charge.qrImageUrl) : null;
 
   // Un cobro vigente manda: pedir el otro método reutilizaría el mismo intento.
   const pushActive = charge?.method === "codi_push";
@@ -172,10 +179,10 @@ function Billing() {
             {new Intl.DateTimeFormat("es-MX", { dateStyle: "long" }).format(unpaid.dueAt)}.
           </p>
 
-          {charge?.qrImageUrl ? (
+          {qrImageUrl ? (
             <figure className="space-y-2">
               <img
-                src={charge.qrImageUrl}
+                src={qrImageUrl}
                 alt="Código QR de CoDi para pagar la factura"
                 className="aspect-square w-full max-w-56 rounded-md bg-brand-foreground p-3"
               />
@@ -204,6 +211,7 @@ function Billing() {
                 run(async () => {
                   const created = await createInvoiceCharge({
                     invoiceId: unpaid.invoiceId,
+                    supportsQrString: true,
                     method: "qr",
                   });
 
@@ -224,6 +232,7 @@ function Billing() {
                 run(async () => {
                   const created = await createInvoiceCharge({
                     invoiceId: unpaid.invoiceId,
+                    supportsQrString: true,
                     method: "push",
                   });
 

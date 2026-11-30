@@ -11,6 +11,7 @@ import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
 import type { BankAccountStatus, PaymentStatus, SettlementExceptionKind } from "../schema";
 import { getPaymentStatus, isMockMode, pey } from "./client";
 import { getPaymentLookup } from "./paymentLookup";
+import { legacyQrImageUrl } from "./qrCompatibility";
 import type { PaymentHandle } from "./types";
 
 const RECONCILIATION_CONCURRENCY = 4;
@@ -38,13 +39,18 @@ function chargeDescription(order: Doc<"orders">, business: Doc<"businesses"> | n
   return business ? `${business.name} · ${reference}` : `Cozi P2P · ${reference}`;
 }
 
-function toHandle(payment: Doc<"payments">, reused: boolean): PaymentHandle {
+function toHandle(
+  payment: Doc<"payments">,
+  reused: boolean,
+  supportsQrString: boolean | undefined,
+): PaymentHandle {
   return {
     paymentId: payment._id,
     method: payment.method,
     status: payment.status,
     amountCents: payment.amountCents,
-    qrImageUrl: payment.qrImageUrl,
+    qrString: payment.qrString,
+    qrImageUrl: legacyQrImageUrl(payment, supportsQrString),
     deepLink: payment.deepLink,
     expiresAt: payment.expiresAt,
     reused,
@@ -59,6 +65,7 @@ export const createCodiCharge = action({
   args: {
     orderId: v.id("orders"),
     method: v.union(v.literal("qr"), v.literal("push")),
+    supportsQrString: v.optional(v.boolean()),
     payerPhone: v.optional(v.string()),
     // Solo al renovar un cobro vencido: fija un plazo nuevo para la orden.
     expiresInMinutes: v.optional(v.number()),
@@ -96,7 +103,7 @@ export const createCodiCharge = action({
     });
 
     if (started.existing) {
-      return toHandle(started.payment, true);
+      return toHandle(started.payment, true, args.supportsQrString);
     }
 
     try {
@@ -116,13 +123,13 @@ export const createCodiCharge = action({
         peyReference: charge.id,
         peyCodiId: charge.id,
         peyTransactionId: charge.transactionId,
-        qrImageUrl: charge.qrImageUrl,
+        qrString: charge.qrString,
         deepLink: charge.deepLink,
         expiresAt: charge.expiresAt,
         orderExpiresAt,
       });
 
-      return toHandle(payment, false);
+      return toHandle(payment, false, args.supportsQrString);
     } catch (error) {
       console.error("Error creando cobro CoDi", error);
 
