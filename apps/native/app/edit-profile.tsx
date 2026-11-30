@@ -18,7 +18,7 @@ import {
 import { ProfilePhoto } from "@/components/profile-photo";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
-import { AVATAR_MAX_BYTES, uploadAvatar } from "@/lib/avatar-upload";
+import { uploadAvatar } from "@/lib/avatar-upload";
 
 export default function EditProfileScreen() {
   const profile = useProfile();
@@ -70,16 +70,10 @@ export default function EditProfileScreen() {
 
     const asset = picked.assets[0];
 
-    if (asset.fileSize !== undefined && asset.fileSize > AVATAR_MAX_BYTES) {
-      toast.show({ variant: "danger", label: "La foto no puede pasar de 5 MB" });
-
-      return;
-    }
-
     setIsUploadingPhoto(true);
 
     try {
-      const storageId = await uploadAvatar(asset.uri, () => generateAvatarUploadUrl({}));
+      const storageId = await uploadAvatar(asset, () => generateAvatarUploadUrl({}));
 
       const saved = await setAvatar({ expectedUserId: ownerId, storageId });
 
