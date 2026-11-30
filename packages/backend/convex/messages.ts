@@ -1,9 +1,9 @@
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 
-import { components } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { enqueueMobileNotification } from "./mobileNotifications";
 import {
@@ -19,6 +19,8 @@ const MAX_THREAD_LIMIT = 50;
 const MAX_MESSAGES = 200;
 const MAX_MESSAGE_LENGTH = 1000;
 const UNREAD_SCAN_LIMIT = 100;
+const UNREAD_SCAN_BUDGET = 5000;
+const UNREAD_BACKFILL_BATCH = 10;
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   sendMessage: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
@@ -150,7 +152,7 @@ async function readCounterpart(
   return await readUserSummary(ctx, thread.ownerId);
 }
 
-async function countUnread(
+async function countUnreadCapped(
   ctx: QueryCtx | MutationCtx,
   thread: Doc<"messageThreads">,
   viewerId: Id<"users">,
@@ -158,7 +160,7 @@ async function countUnread(
   const lastReadAt =
     thread.ownerId === viewerId ? thread.ownerLastReadAt : thread.customerLastReadAt;
 
-  // shortcut: el badge topa a 100 mensajes sin leer; suficiente para el MVP.
+  // Solo para mostrar: topa a 100 mensajes por hilo.
   const rows =
     lastReadAt === undefined
       ? await ctx.db
@@ -177,6 +179,64 @@ async function countUnread(
   return rows.filter((row) => row.senderId !== viewerId).length;
 }
 
+/**
+ * Cuenta exacta de no leídos. Solo recorre desde el último leído, así que el presupuesto
+ * topa los mensajes sin leer, no el historial. Devuelve null si el hilo pasa de
+ * UNREAD_SCAN_BUDGET sin leer: nadie guarda un número topado y el badge cuenta 0 hasta
+ * que se abra el hilo.
+ */
+async function countUnreadExact(
+  ctx: QueryCtx | MutationCtx,
+  thread: Doc<"messageThreads">,
+  viewerId: Id<"users">,
+): Promise<number | null> {
+  const lastReadAt =
+    thread.ownerId === viewerId ? thread.ownerLastReadAt : thread.customerLastReadAt;
+
+  const counted = new Set<Id<"messages">>();
+  let unread = 0;
+  let cursor: number | undefined;
+
+  for (;;) {
+    const rows = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created", (q) =>
+        cursor !== undefined
+          ? q.eq("threadId", thread._id).gte("createdAt", cursor)
+          : lastReadAt === undefined
+            ? q.eq("threadId", thread._id)
+            : q.eq("threadId", thread._id).gt("createdAt", lastReadAt),
+      )
+      .take(UNREAD_SCAN_LIMIT);
+
+    const pending = rows.filter((row) => !counted.has(row._id));
+
+    if (pending.length === 0) {
+      return unread;
+    }
+
+    for (const row of pending) {
+      counted.add(row._id);
+
+      if (row.senderId !== viewerId) {
+        unread += 1;
+      }
+    }
+
+    if (unread >= UNREAD_SCAN_BUDGET) {
+      return null;
+    }
+
+    if (rows.length < UNREAD_SCAN_LIMIT) {
+      return unread;
+    }
+
+    const [lastRow] = rows.slice(-1);
+
+    cursor = lastRow?.createdAt;
+  }
+}
+
 function toMessageView(message: Doc<"messages">, viewerId: Id<"users">) {
   return {
     messageId: message._id,
@@ -193,6 +253,8 @@ async function buildThreadSummary(
 ) {
   const viewerRole = thread.ownerId === viewerId ? ("owner" as const) : ("customer" as const);
 
+  const storedUnread = viewerRole === "owner" ? thread.ownerUnread : thread.customerUnread;
+
   const [counterpart, order, business, lastMessage, unreadCount] = await Promise.all([
     readCounterpart(ctx, thread, viewerId),
     readOrderContext(ctx, thread),
@@ -202,7 +264,7 @@ async function buildThreadSummary(
       .withIndex("by_thread_created", (q) => q.eq("threadId", thread._id))
       .order("desc")
       .first(),
-    countUnread(ctx, thread, viewerId),
+    storedUnread ?? countUnreadCapped(ctx, thread, viewerId),
   ]);
 
   return {
@@ -355,15 +417,19 @@ export const listThreads = query({
   },
 });
 
-/** Total de no leídos de los mismos hilos que `listThreads` con el límite máximo, para el badge. */
-export const unreadCount = query({
+/** Total de no leídos de los mismos hilos que `listThreads`, para el badge de la pestaña Mensajes. */
+export const unreadTotal = query({
   args: {},
   handler: async (ctx) => {
     const viewer = await getViewer(ctx);
     const threads = await readRecentThreads(ctx, viewer._id, MAX_THREAD_LIMIT);
-    const counts = await Promise.all(threads.map((thread) => countUnread(ctx, thread, viewer._id)));
 
-    return counts.reduce((sum, count) => sum + count, 0);
+    return threads.reduce(
+      (sum, thread) =>
+        sum +
+        (thread.ownerId === viewer._id ? (thread.ownerUnread ?? 0) : (thread.customerUnread ?? 0)),
+      0,
+    );
   },
 });
 
@@ -424,6 +490,9 @@ export const sendMessage = mutation({
     }
 
     const now = Date.now();
+    const senderIsOwner = thread.ownerId === viewerId;
+    const stored = senderIsOwner ? thread.customerUnread : thread.ownerUnread;
+    const counterpartUnread = stored ?? (await countUnreadExact(ctx, thread, counterpartId));
 
     const messageId = await ctx.db.insert("messages", {
       threadId: thread._id,
@@ -433,10 +502,23 @@ export const sendMessage = mutation({
     });
 
     await ctx.db.patch(thread._id, {
-      ...(thread.ownerId === viewerId ? { ownerLastReadAt: now } : { customerLastReadAt: now }),
+      ...(senderIsOwner
+        ? { ownerLastReadAt: now, ownerUnread: 0 }
+        : { customerLastReadAt: now, customerUnread: 0 }),
       lastMessageAt: now,
       updatedAt: now,
     });
+
+    // Un hilo viejo sin contadores se queda sin ellos hasta que el backfill lo recalcule:
+    // mejor eso que guardar un número topado.
+    if (counterpartUnread !== null) {
+      await ctx.db.patch(
+        thread._id,
+        senderIsOwner
+          ? { customerUnread: counterpartUnread + 1 }
+          : { ownerUnread: counterpartUnread + 1 },
+      );
+    }
 
     await enqueueMobileNotification(ctx, counterpartId, { kind: "businessMessage", id: messageId });
 
@@ -489,10 +571,60 @@ export const markRead = mutation({
     const now = Date.now();
     await ctx.db.patch(
       thread._id,
-      thread.ownerId === viewerId ? { ownerLastReadAt: now } : { customerLastReadAt: now },
+      thread.ownerId === viewerId
+        ? { ownerLastReadAt: now, ownerUnread: 0 }
+        : { customerLastReadAt: now, customerUnread: 0 },
     );
 
     return { ok: true as const };
+  },
+});
+
+/**
+ * Recalcula ownerUnread/customerUnread de todos los hilos a partir de los mensajes.
+ * Idempotente; encadena un lote de hilos cada vez. Correr una vez tras el deploy:
+ * `npx convex run messages:backfillUnreadCounters`.
+ */
+export const backfillUnreadCounters = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("messageThreads")
+      .paginate({ numItems: UNREAD_BACKFILL_BATCH, cursor: args.cursor ?? null });
+
+    // Un hilo por mutación: un hilo enorme no puede tumbar el lote entero.
+    for (const thread of page) {
+      await ctx.scheduler.runAfter(0, internal.messages.backfillThreadUnreadCounters, {
+        threadId: thread._id,
+      });
+    }
+
+    if (!isDone) {
+      await ctx.scheduler.runAfter(0, internal.messages.backfillUnreadCounters, {
+        cursor: continueCursor,
+      });
+    }
+  },
+});
+
+/** Recalcula los contadores de un solo hilo; lo agenda `backfillUnreadCounters`. */
+export const backfillThreadUnreadCounters = internalMutation({
+  args: { threadId: v.id("messageThreads") },
+  handler: async (ctx, args) => {
+    const thread = await ctx.db.get(args.threadId);
+
+    if (!thread) {
+      return;
+    }
+
+    const ownerUnread = await countUnreadExact(ctx, thread, thread.ownerId);
+    const customerUnread = await countUnreadExact(ctx, thread, thread.customerId);
+
+    if (ownerUnread === null || customerUnread === null) {
+      return;
+    }
+
+    await ctx.db.patch(thread._id, { ownerUnread, customerUnread });
   },
 });
 

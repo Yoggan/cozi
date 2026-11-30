@@ -540,6 +540,8 @@ export default defineSchema({
     externalThreadId: v.optional(v.string()), // futuro WhatsApp/Instagram
     customerLastReadAt: v.optional(v.number()),
     ownerLastReadAt: v.optional(v.number()),
+    customerUnread: v.optional(v.number()),
+    ownerUnread: v.optional(v.number()),
     lastMessageAt: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),

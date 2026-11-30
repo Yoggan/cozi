@@ -19,7 +19,7 @@ function MessagesTabIcon({
   size: number;
   focused: boolean;
 }) {
-  const unreadCount = useQuery(api.messages.unreadCount) ?? 0;
+  const unreadCount = useQuery(api.messages.unreadTotal) ?? 0;
 
   return (
     <View>
