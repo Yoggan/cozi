@@ -11,6 +11,7 @@ import {
   BANK_ACCOUNT_TRANSITIONS,
   BILL_SPLIT_TRANSITIONS,
   canTransition,
+  INVOICE_TRANSITIONS,
   isOrderOpen,
   isOrderPaid,
   isTerminal,
@@ -32,6 +33,56 @@ const clearReconciliation = {
   nextReconciliationAt: undefined,
   reconciliationIssue: undefined,
 };
+
+/**
+ * Efecto único de un pago confirmado para una factura de Cozi negocios. Igual que
+ * con las órdenes, un webhook repetido (o un segundo pago) no vuelve a cobrar ni
+ * deshace la factura: `paid` es terminal y solo deja registro del duplicado.
+ */
+async function settleInvoice(
+  ctx: MutationCtx,
+  invoice: Doc<"businessInvoices">,
+  status: PaymentStatus,
+  options: { paidAt?: number; failureReason?: string },
+  isDuplicate: boolean,
+  now: number,
+) {
+  if (status !== "succeeded") {
+    if (status === "refunded" && invoice.status === "paid") {
+      console.error("Se devolvió un cobro duplicado de una factura ya pagada", {
+        invoiceId: invoice._id,
+        amountCents: invoice.amountCents,
+      });
+    }
+
+    return;
+  }
+
+  if (isDuplicate) {
+    console.error("Pey confirmó un segundo pago para una factura ya pagada", {
+      invoiceId: invoice._id,
+      amountCents: invoice.amountCents,
+    });
+
+    return;
+  }
+
+  if (!canTransition(INVOICE_TRANSITIONS, invoice.status, "paid")) {
+    console.error("La factura no puede marcarse como pagada", {
+      invoiceId: invoice._id,
+      from: invoice.status,
+    });
+
+    return;
+  }
+
+  await ctx.db.patch(invoice._id, {
+    status: "paid",
+    paidAt: options.paidAt ?? now,
+    lastChargeError: undefined,
+    updatedAt: now,
+  });
+}
 
 /**
  * Efecto único de un pago conciliado. Es idempotente:
@@ -68,18 +119,20 @@ async function settlePayment(
   }
 
   const now = Date.now();
-  const order = await ctx.db.get(payment.orderId);
+  const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+  // Un cobro de factura no tiene orden: la liquidación mueve la factura de Cozi negocios.
+  const invoice = !order && payment.invoiceId ? await ctx.db.get(payment.invoiceId) : null;
   const heldInventory = holdsInventory(payment);
-  const orderPaid = order ? isOrderPaid(order.status) : false;
+  const alreadyPaid = order ? isOrderPaid(order.status) : invoice?.status === "paid";
 
   const isLateSuccessAfterRelease =
     status === "succeeded" &&
-    !orderPaid &&
+    !alreadyPaid &&
     Boolean(payment.reservedItems?.length) &&
     !heldInventory;
 
   // Another payment already paid this order: the money arrived twice.
-  const isDuplicate = status === "succeeded" && orderPaid;
+  const isDuplicate = status === "succeeded" && alreadyPaid;
 
   const consumedByProduct = new Map<Id<"products">, number>();
 
@@ -87,7 +140,7 @@ async function settlePayment(
     const consumed = await closeInventoryReservation(
       ctx,
       payment,
-      status === "succeeded" && !orderPaid,
+      status === "succeeded" && !alreadyPaid,
       now,
     );
 
@@ -99,7 +152,13 @@ async function settlePayment(
   await ctx.db.patch(payment._id, {
     ...clearReconciliation,
     status,
-    paidAt: status === "succeeded" ? (options.paidAt ?? now) : undefined,
+    paidAt:
+      status === "succeeded"
+        ? (options.paidAt ?? now)
+        : status === "refunded"
+          ? payment.paidAt
+          : undefined,
+    refundedAt: status === "refunded" ? now : undefined,
     failureReason: status === "failed" ? options.failureReason : undefined,
     settlementException: isLateSuccessAfterRelease
       ? "succeeded_after_release"
@@ -112,7 +171,11 @@ async function settlePayment(
   });
 
   if (!order) {
-    return {};
+    if (invoice) {
+      await settleInvoice(ctx, invoice, status, options, isDuplicate, now);
+    }
+
+    return isDuplicate ? { settlementException: "duplicate_payment" as const } : {};
   }
 
   if (status === "succeeded") {
@@ -181,6 +244,27 @@ async function settlePayment(
   }
 
   return {};
+}
+
+/**
+ * CoDi deposita directo en la cuenta del vendedor y Pey no tiene reembolsos:
+ * el vendedor devuelve el pago duplicado por su cuenta y lo confirma aquí.
+ */
+export async function returnDuplicatePayment(ctx: MutationCtx, payment: Doc<"payments">) {
+  if (payment.status === "refunded") {
+    return;
+  }
+
+  if (payment.status !== "succeeded" || payment.settlementException !== "duplicate_payment") {
+    throw new ConvexError("Este pago no está marcado como duplicado");
+  }
+
+  // Un enlace de pago cobró a la cuenta de Cozi: lo devuelve soporte, no el vendedor.
+  if (payment.method === "payment_link") {
+    throw new ConvexError("Soporte de Cozi devolverá este pago");
+  }
+
+  await settlePayment(ctx, payment, "refunded");
 }
 
 async function reconcileBillSplit(ctx: MutationCtx, billSplitId: Id<"billSplits">, now: number) {
@@ -479,7 +563,15 @@ export const attachProvider = internalMutation({
   },
 });
 
-async function writeOrderExpiry(ctx: MutationCtx, orderId: Id<"orders">, expiresAt: number) {
+async function writeOrderExpiry(
+  ctx: MutationCtx,
+  orderId: Id<"orders"> | undefined,
+  expiresAt: number,
+) {
+  if (!orderId) {
+    return;
+  }
+
   const order = await ctx.db.get(orderId);
 
   if (!order || isOrderPaid(order.status) || order.status === "cancelled") {

@@ -7,23 +7,14 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalAction } from "../_generated/server";
 import type { ActionCtx } from "../_generated/server";
 import { expiryFromMinutes } from "../lib/expiry";
+import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
 import type { BankAccountStatus, PaymentStatus, SettlementExceptionKind } from "../schema";
-import { getPaymentStatus, isMockMode, PeyHttpError, pey } from "./client";
+import { getPaymentStatus, isMockMode, pey } from "./client";
 import { getPaymentLookup } from "./paymentLookup";
 import { legacyQrImageUrl } from "./qrCompatibility";
 import type { PaymentHandle } from "./types";
 
 const RECONCILIATION_CONCURRENCY = 4;
-
-function isDefinitiveProvisioningFailure(error: unknown): boolean {
-  return (
-    error instanceof PeyHttpError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.status !== 429
-  );
-}
 
 async function getAuthUserId(ctx: ActionCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();

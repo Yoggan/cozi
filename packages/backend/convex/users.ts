@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
+import { AVATAR_MAX_BYTES } from "../image-upload";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -477,8 +478,6 @@ export const updateProfile = mutation({
   },
 });
 
-const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
-
 /** URL efímera para subir la foto de perfil directo a Convex Storage. */
 export const generateAvatarUploadUrl = mutation({
   args: {},
@@ -530,7 +529,7 @@ export const setAvatar = mutation({
         await ctx.storage.delete(args.storageId);
       }
 
-      return { status: "rejected" as const, message: "La foto no puede pasar de 5 MB" };
+      return { status: "rejected" as const, message: "La foto no puede pasar de 1 MB" };
     }
 
     if (referenced) {
