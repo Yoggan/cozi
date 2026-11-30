@@ -22,6 +22,7 @@
     "deploy": "pnpm dlx vercel deploy",
     "deploy:prod": "pnpm dlx vercel deploy --prod",
     "deploy:check": "pnpm dlx vercel deploy --dry",
+    "deploy:cloudflare": "pnpm --filter @cozi/web deploy:cloudflare",
     "env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/native/",
     "postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/native/",
     "lint": "oxlint .",

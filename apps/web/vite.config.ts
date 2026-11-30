@@ -5,7 +5,7 @@ import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   server: {
     port: 3001,
   },
@@ -16,7 +16,7 @@ export default defineConfig(({ command }) => ({
     varlockVitePlugin({ ssrInjectMode: "resolved-env" }),
     tailwindcss(),
     tanstackStart(),
-    nitro(),
+    nitro(mode === "cloudflare" ? { preset: "cloudflare_module" } : {}),
     viteReact(),
   ],
   // These deployments run the standalone build artifact.

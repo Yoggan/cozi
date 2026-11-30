@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
+    "build:cloudflare": "vite build --mode cloudflare",
+    "deploy:cloudflare": "pnpm run build:cloudflare && pnpm dlx wrangler@4 deploy --config .output/server/wrangler.json",
     "serve": "vite preview",
     "dev": "vite dev",
     "check-types": "vite build && tsc --noEmit",

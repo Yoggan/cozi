@@ -128,6 +128,15 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 For more details, see the guide on [Deploying to Vercel](https://www.better-t-stack.dev/docs/guides/vercel).
 
+### Cloudflare Workers
+
+The web app also deploys to Cloudflare Workers at https://cozi.yoggan.dev, alongside Vercel.
+
+- Config: `apps/web/wrangler.jsonc` (worker `cozi-web` on the Yoggan.dev account, custom domain `cozi.yoggan.dev`)
+- Build: `vite build --mode cloudflare` switches Nitro to the `cloudflare_module` preset; the default build is unchanged
+- Deploy: `pnpm run deploy:cloudflare` with `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL` set in `apps/web/.env` and Wrangler logged in (`pnpm dlx wrangler@4 login`)
+- Auth: add the site origin to `ADDITIONAL_SITE_URLS` (comma-separated) on the Convex deployment so Better Auth trusts it next to `SITE_URL`
+
 ## Git Hooks and Formatting
 
 - Run checks: `pnpm run check`
