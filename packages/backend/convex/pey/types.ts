@@ -28,10 +28,7 @@ export interface PeyBankAccountRaw extends PeyRawResponse {
 
 export interface PeyCodiChargeRaw extends PeyPaymentDetails {
   codiQrId?: string;
-  qr?: string;
-  qrCode?: string;
-  qr_image_url?: string;
-  qrImage?: string;
+  qrString?: string;
   deepLink?: string;
   deep_link?: string;
   expiration?: number;
@@ -127,7 +124,7 @@ export interface PeyBankAccountResult {
 
 export interface PeyCodiChargeResult extends PeyPaymentUpdate {
   id: string;
-  qrImageUrl?: string;
+  qrString?: string;
   deepLink?: string;
   expiresAt?: number;
   transactionId?: string;
@@ -184,6 +181,7 @@ export interface PaymentHandle {
   method: PaymentMethod;
   status: PaymentStatus;
   amountCents: number;
+  qrString?: string;
   qrImageUrl?: string;
   deepLink?: string;
   expiresAt?: number;

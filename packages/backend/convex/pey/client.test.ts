@@ -53,7 +53,10 @@ test("charges the order amount in pesos with exact centavos for QR and push", as
         amount: typeof body === "object" && body !== null && "amount" in body ? body.amount : null,
       });
 
-      return Response.json({ id: "qr_" + bodies.length }, { status: 201 });
+      return Response.json(
+        { id: "qr_" + bodies.length, qrString: '{"IDC":"qr_test"}' },
+        { status: 201 },
+      );
     }),
   );
 

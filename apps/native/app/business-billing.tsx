@@ -1,9 +1,11 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import type { InvoiceStatus } from "@cozi/backend/convex/schema";
 import { useAction, useQuery } from "convex/react";
 import { Image } from "expo-image";
 import { Button, Chip, cn, Spinner, Text, useThemeColor, useToast } from "heroui-native";
-import { useState } from "react";
+import qrcode from "qrcode-generator";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
@@ -54,8 +56,11 @@ export default function BusinessBillingScreen() {
 
   const billing = useQuery(
     api.billing.invoices.getBusinessBilling,
-    business ? { businessId: business._id } : "skip",
+    business ? { businessId: business._id, supportsQrString: true } : "skip",
   );
+
+  const qrString = billing?.activeCharge?.qrString;
+  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
 
   const glass = isImmersive
     ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
@@ -100,6 +105,8 @@ export default function BusinessBillingScreen() {
 
   const charge =
     activeCharge && unpaid && activeCharge.invoiceId === unpaid.invoiceId ? activeCharge : null;
+
+  const qrImageUrl = charge ? (generatedQr ?? charge.qrImageUrl) : null;
 
   // Un cobro vigente manda: pedir el otro método reutilizaría el mismo intento.
   const pushActive = charge?.method === "codi_push";
@@ -219,10 +226,10 @@ export default function BusinessBillingScreen() {
             </Chip>
           </View>
 
-          {charge?.qrImageUrl ? (
+          {qrImageUrl ? (
             <View className="items-center gap-2">
               <Image
-                source={charge.qrImageUrl}
+                source={qrImageUrl}
                 accessibilityLabel="Código QR de CoDi para pagar la factura"
                 style={{ width: 200, height: 200, borderRadius: 12, backgroundColor: "white" }}
               />
@@ -246,6 +253,7 @@ export default function BusinessBillingScreen() {
                 async () => {
                   const created = await createInvoiceCharge({
                     invoiceId: unpaid.invoiceId,
+                    supportsQrString: true,
                     method: "qr",
                   });
 
@@ -273,6 +281,7 @@ export default function BusinessBillingScreen() {
                 async () => {
                   const created = await createInvoiceCharge({
                     invoiceId: unpaid.invoiceId,
+                    supportsQrString: true,
                     method: "push",
                   });
 

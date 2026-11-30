@@ -214,10 +214,6 @@ function findPaidTransaction(transactions: Array<PeyTransactionRaw>, expectedAmo
   return fallback;
 }
 
-function pngDataUrl(image: string): string {
-  return image.startsWith("data:image/png;base64,") ? image : `data:image/png;base64,${image}`;
-}
-
 function mapCodiCharge(raw: PeyCodiChargeRaw): PeyCodiChargeResult {
   const id = requireString(raw.codiQrId ?? raw.id ?? raw.transactionId, "id");
 
@@ -228,9 +224,6 @@ function mapCodiCharge(raw: PeyCodiChargeRaw): PeyCodiChargeResult {
   return {
     ...mapPaymentUpdate(raw),
     id,
-    qrImageUrl: raw.qrImage
-      ? pngDataUrl(raw.qrImage)
-      : optionalString(raw.qr_image_url ?? raw.qr ?? raw.qrCode),
     deepLink: optionalString(raw.deepLink ?? raw.deep_link),
     expiresAt,
     transactionId: optionalString(raw.transactionId ?? raw.transaction_id),
@@ -369,7 +362,7 @@ export const pey: PeyClient = {
         amount: input.amountCents / 100,
         concept: input.description,
         expiration: CODI_EXPIRATION_SECONDS,
-        generateImage: true,
+        generateImage: false,
         numRef: numericRef(input.reference),
         bankAccountId: input.bankAccountId,
       }),
@@ -379,6 +372,7 @@ export const pey: PeyClient = {
 
     return {
       ...charge,
+      qrString: requireString(raw.qrString, "qrString"),
       expiresAt: charge.expiresAt ?? Date.now() + CODI_EXPIRATION_SECONDS * 1000,
     };
   },
