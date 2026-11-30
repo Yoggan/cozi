@@ -315,6 +315,29 @@ export const getOrCreateBusinessThread = mutation({
   },
 });
 
+async function readRecentThreads(ctx: QueryCtx, viewerId: Id<"users">, limit: number) {
+  const [asCustomer, asOwner] = await Promise.all([
+    ctx.db
+      .query("messageThreads")
+      .withIndex("by_customer_last_message", (q) => q.eq("customerId", viewerId))
+      .order("desc")
+      .take(limit),
+    ctx.db
+      .query("messageThreads")
+      .withIndex("by_owner_last_message", (q) => q.eq("ownerId", viewerId))
+      .order("desc")
+      .take(limit),
+  ]);
+
+  const unique = new Map<Id<"messageThreads">, Doc<"messageThreads">>();
+
+  for (const thread of [...asCustomer, ...asOwner]) {
+    unique.set(thread._id, thread);
+  }
+
+  return [...unique.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt).slice(0, limit);
+}
+
 /** Hilos del usuario como cliente o como dueño, con contexto y no leídos. */
 export const listThreads = query({
   args: { limit: v.optional(v.number()) },
@@ -326,30 +349,21 @@ export const listThreads = query({
       MAX_THREAD_LIMIT,
     );
 
-    const [asCustomer, asOwner] = await Promise.all([
-      ctx.db
-        .query("messageThreads")
-        .withIndex("by_customer_last_message", (q) => q.eq("customerId", viewer._id))
-        .order("desc")
-        .take(limit),
-      ctx.db
-        .query("messageThreads")
-        .withIndex("by_owner_last_message", (q) => q.eq("ownerId", viewer._id))
-        .order("desc")
-        .take(limit),
-    ]);
-
-    const unique = new Map<Id<"messageThreads">, Doc<"messageThreads">>();
-
-    for (const thread of [...asCustomer, ...asOwner]) {
-      unique.set(thread._id, thread);
-    }
-
-    const threads = [...unique.values()]
-      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
-      .slice(0, limit);
+    const threads = await readRecentThreads(ctx, viewer._id, limit);
 
     return await Promise.all(threads.map((thread) => buildThreadSummary(ctx, thread, viewer._id)));
+  },
+});
+
+/** Total de no leídos de los mismos hilos que `listThreads` con el límite máximo, para el badge. */
+export const unreadCount = query({
+  args: {},
+  handler: async (ctx) => {
+    const viewer = await getViewer(ctx);
+    const threads = await readRecentThreads(ctx, viewer._id, MAX_THREAD_LIMIT);
+    const counts = await Promise.all(threads.map((thread) => countUnread(ctx, thread, viewer._id)));
+
+    return counts.reduce((sum, count) => sum + count, 0);
   },
 });
 

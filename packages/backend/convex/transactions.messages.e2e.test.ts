@@ -95,6 +95,8 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
     expect(receiverThreads[0].viewerRole).toBe("owner");
     expect(receiverThreads[0].counterpartName).toBe("Sofía Morales");
     expect(receiverThreads[0].unreadCount).toBe(1);
+    await expect(receiver.client.query(api.messages.unreadCount, {})).resolves.toBe(1);
+    await expect(sender.client.query(api.messages.unreadCount, {})).resolves.toBe(0);
 
     const conversation = await receiver.client.query(api.messages.getThread, {
       threadId: opened.threadId,
@@ -106,6 +108,7 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
 
     await receiver.client.mutation(api.messages.markRead, { threadId: opened.threadId });
     expect((await receiver.client.query(api.messages.listThreads, {}))[0]?.unreadCount).toBe(0);
+    await expect(receiver.client.query(api.messages.unreadCount, {})).resolves.toBe(0);
 
     const stateAfter = await sender.client.query(api.messages.getOrderThreadState, {
       orderPublicId: transfer.publicId,
@@ -226,6 +229,7 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
 
     const customerInbox = await customer.client.query(api.messages.listThreads, {});
     expect(customerInbox[0].unreadCount).toBe(1);
+    await expect(customer.client.query(api.messages.unreadCount, {})).resolves.toBe(1);
     expect(customerInbox[0].lastMessage?.text).toBe("Sí, a las 2 pm.");
   });
 });
