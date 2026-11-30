@@ -1,5 +1,11 @@
 import type { Doc } from "../_generated/dataModel";
-import type { BankAccountStatus, BillSplitStatus, OrderStatus, PaymentStatus } from "../schema";
+import type {
+  BankAccountStatus,
+  BillSplitStatus,
+  InvoiceStatus,
+  OrderStatus,
+  PaymentStatus,
+} from "../schema";
 
 /** Every status a stored row may move to next. A status missing from its own list can't be rewritten. */
 type Transitions<S extends string> = { readonly [From in S]: ReadonlyArray<S> };
@@ -43,6 +49,17 @@ export const BILL_SPLIT_TRANSITIONS = {
   settled: ["settled"],
   cancelled: [],
 } as const satisfies Transitions<BillSplitStatus>;
+
+/**
+ * Una factura pagada o anulada ya no cambia. El vencimiento solo mueve una
+ * factura pendiente, así que un webhook repetido no puede deshacer un pago.
+ */
+export const INVOICE_TRANSITIONS = {
+  pending: ["paid", "overdue", "void"],
+  overdue: ["paid", "void"],
+  paid: [],
+  void: [],
+} as const satisfies Transitions<InvoiceStatus>;
 
 /** `failed` events are re-received when Pey retries; processed and ignored ones are duplicates. */
 export const WEBHOOK_EVENT_TRANSITIONS = {

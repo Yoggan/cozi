@@ -218,17 +218,27 @@ export const getPaymentForRefresh = internalQuery({
       throw new ConvexError("Pago no encontrado");
     }
 
-    const order = await ctx.db.get(payment.orderId);
+    const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
 
-    if (!order) {
-      throw new ConvexError("Orden no encontrada");
+    if (order) {
+      if (order.sellerId !== viewer._id && order.buyerId !== viewer._id) {
+        throw new ConvexError("No tienes acceso a este pago");
+      }
+
+      return { payment, order };
     }
 
-    if (order.sellerId !== viewer._id && order.buyerId !== viewer._id) {
+    const invoice = payment.invoiceId ? await ctx.db.get(payment.invoiceId) : null;
+
+    if (!invoice) {
+      throw new ConvexError("Pago no encontrado");
+    }
+
+    if (invoice.ownerId !== viewer._id) {
       throw new ConvexError("No tienes acceso a este pago");
     }
 
-    return { payment, order };
+    return { payment, order: null, invoice };
   },
 });
 
