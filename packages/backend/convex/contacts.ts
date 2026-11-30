@@ -193,7 +193,7 @@ export const isSaved = query({
     const contact = await ctx.db
       .query("contacts")
       .withIndex("by_owner_handle", (q) => q.eq("ownerId", viewer._id).eq("handleId", handle._id))
-      .first();
+      .unique();
 
     return contact !== null && (await resolveHandle(ctx, handle._id)) !== null;
   },
