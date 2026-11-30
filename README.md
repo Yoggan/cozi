@@ -112,21 +112,20 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 ## Deployment
 
-### Vercel Services
+### Cloudflare Workers
 
-- Target: web
-- Config: `vercel.json`
-- Link the project first: pnpm run deploy:setup
-- Local Vercel dev: pnpm run dev:vercel
-- Sync preview env: pnpm run env:preview
-- Sync production env: pnpm run env:production
-- Dry-run check (no upload): pnpm run deploy:check
-- Preview deploy: pnpm run deploy
-- Production deploy: pnpm run deploy:prod
-  Vercel Services share project environment variables, but deploys do not upload local `.env` files automatically. Link the project with `vercel link`, then run the env sync command before your first deploy (otherwise the deployment starts with no env vars), or pass one-off envs with `vercel deploy -e KEY=value`.
-  Pass Vercel CLI flags to the env sync command directly, for example: `pnpm run env:production --scope your-team`.
+- Target: `apps/web` built by Nitro's `cloudflare_module` preset
+- Config: `apps/web/wrangler.json` (merged into the generated `.output/server/wrangler.json`)
+- Build: `pnpm --filter @cozi/web build`
+- Local worker preview: `pnpm --filter @cozi/web preview`
+- Deploy from a workstation: `pnpm run deploy`
+- Dry-run check: `pnpm run deploy:check`
+- CI deploy: `.github/workflows/deploy-web.yml`, on push to `master` and manual dispatch
 
-For more details, see the guide on [Deploying to Vercel](https://www.better-t-stack.dev/docs/guides/vercel).
+Deploys go through `varlock-wrangler`, which uploads the values resolved from
+`apps/web/.env.schema` as Worker vars and secrets. The account setup, DNS,
+Convex `SITE_URL`, secrets list, and free-tier headroom are in
+[docs/cloudflare-web.md](docs/cloudflare-web.md).
 
 ## Git Hooks and Formatting
 
@@ -153,10 +152,5 @@ cozi/
 - `pnpm run check-types`: Check TypeScript types across all apps
 - `pnpm run dev:native`: Start the React Native/Expo development server
 - `pnpm run check`: Run Oxlint and Oxfmt
-- `pnpm run deploy:setup`: Link this repo to a Vercel project (first-time setup)
-- `pnpm run dev:vercel`: Run the Vercel Services dev environment locally
-- `pnpm run env:preview`: Sync local env files to the Vercel preview environment
-- `pnpm run env:production`: Sync local env files to the Vercel production environment
-- `pnpm run deploy`: Create a Vercel preview deployment
-- `pnpm run deploy:prod`: Deploy to Vercel production
-- `pnpm run deploy:check`: Dry-run a deploy to preview framework detection and included files without uploading
+- `pnpm run deploy`: Build the web worker and deploy it to Cloudflare
+- `pnpm run deploy:check`: Build the web worker and dry-run the deploy without credentials

@@ -13,10 +13,16 @@ export default defineConfig(({ command }) => ({
     tsconfigPaths: true,
   },
   plugins: [
-    varlockVitePlugin({ ssrInjectMode: "resolved-env" }),
+    varlockVitePlugin(),
     tailwindcss(),
     tanstackStart(),
-    nitro(),
+    // The deployable artifact is a Cloudflare Worker. Dev keeps the default
+    // Node runner: miniflare needs the built output.
+    nitro(
+      command === "build"
+        ? { preset: "cloudflare_module", cloudflare: { wrangler: { name: "cozi-web" } } }
+        : {},
+    ),
     viteReact(),
   ],
   // These deployments run the standalone build artifact.

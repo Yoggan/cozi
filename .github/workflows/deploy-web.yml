@@ -1,0 +1,53 @@
+name: Deploy web
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy web to Cloudflare Workers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Varlock resolves its schema from the process env, and the Convex URLs
+      # are public (VITE_*) so they ship in the client bundle either way.
+      - name: Build web worker
+        run: pnpm --filter @cozi/web build
+        env:
+          NODE_ENV: production
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL || secrets.VITE_CONVEX_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL || secrets.VITE_CONVEX_SITE_URL }}
+
+      # varlock-wrangler is a wrangler wrapper: it uploads resolved schema
+      # values as Worker vars (public) and secrets (sensitive) on every deploy.
+      - name: Deploy worker
+        run: pnpm --filter @cozi/web exec varlock-wrangler deploy
+        env:
+          NODE_ENV: production
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL || secrets.VITE_CONVEX_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL || secrets.VITE_CONVEX_SITE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
