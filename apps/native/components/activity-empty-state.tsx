@@ -2,17 +2,19 @@ import { Icon } from "@/components/icon";
 import { useFonts } from "expo-font";
 import { Button } from "heroui-native";
 import { StyleSheet, Text, View } from "react-native";
-import { LocalSvg } from "react-native-svg/css";
+import { SvgXml } from "react-native-svg";
 
-import arrowsClockwiseIcon from "@/assets/activity/arrows-clockwise.svg";
-import amberArrowsIcon from "@/assets/activity/arrows-clockwise-amber.svg";
-import indigoArrowsIcon from "@/assets/activity/arrows-clockwise-indigo.svg";
-import silverArrowsIcon from "@/assets/activity/arrows-clockwise-silver.svg";
-import skyArrowsIcon from "@/assets/activity/arrows-clockwise-sky.svg";
-import plusIcon from "@/assets/activity/plus.svg";
-import plusLightIcon from "@/assets/activity/plus-light.svg";
 import plusJakartaSansRegular from "@/assets/fonts/PlusJakartaSans_400Regular.ttf";
 import plusJakartaSansSemiBold from "@/assets/fonts/PlusJakartaSans_600SemiBold.ttf";
+import {
+  amberArrowsIcon,
+  arrowsClockwiseIcon,
+  indigoArrowsIcon,
+  plusIcon,
+  plusLightIcon,
+  silverArrowsIcon,
+  skyArrowsIcon,
+} from "@/lib/svg-xml";
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 
 const REFRESH_ICON_ASSETS = new Map([
@@ -41,7 +43,7 @@ export function ActivityEmptyState({ onSend }: { onSend: () => void }) {
         {refreshIcon === undefined ? (
           <Icon name="sync" size={30} color={palette.selectedText} />
         ) : (
-          <LocalSvg asset={refreshIcon} />
+          <SvgXml xml={refreshIcon} />
         )}
       </View>
       <Text accessibilityRole="header" style={[styles.title, semibold, { color: palette.text }]}>
@@ -62,7 +64,7 @@ export function ActivityEmptyState({ onSend }: { onSend: () => void }) {
         ]}
       >
         <View accessible={false} style={styles.buttonIcon}>
-          <LocalSvg asset={plus} />
+          <SvgXml xml={plus} />
         </View>
         <Text style={[styles.buttonLabel, semibold, { color: palette.primaryActionText }]}>
           Enviar mi primer pago

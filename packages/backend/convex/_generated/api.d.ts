@@ -9,6 +9,9 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as billing_actions from "../billing/actions.js";
+import type * as billing_charges from "../billing/charges.js";
+import type * as billing_invoices from "../billing/invoices.js";
 import type * as businesses from "../businesses.js";
 import type * as closeout from "../closeout.js";
 import type * as contacts from "../contacts.js";
@@ -16,6 +19,7 @@ import type * as crons from "../crons.js";
 import type * as healthCheck from "../healthCheck.js";
 import type * as http from "../http.js";
 import type * as lib_bankAccounts from "../lib/bankAccounts.js";
+import type * as lib_billing from "../lib/billing.js";
 import type * as lib_businessDay from "../lib/businessDay.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_expiry from "../lib/expiry.js";
@@ -56,6 +60,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  "billing/actions": typeof billing_actions;
+  "billing/charges": typeof billing_charges;
+  "billing/invoices": typeof billing_invoices;
   businesses: typeof businesses;
   closeout: typeof closeout;
   contacts: typeof contacts;
@@ -63,6 +70,7 @@ declare const fullApi: ApiFromModules<{
   healthCheck: typeof healthCheck;
   http: typeof http;
   "lib/bankAccounts": typeof lib_bankAccounts;
+  "lib/billing": typeof lib_billing;
   "lib/businessDay": typeof lib_businessDay;
   "lib/email": typeof lib_email;
   "lib/expiry": typeof lib_expiry;
