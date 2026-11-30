@@ -5,7 +5,7 @@
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**", ".output/**", ".wrangler/deploy/**"]
     },
     "lint": {
       "dependsOn": ["^lint"]
@@ -33,10 +33,6 @@
     "EXPO_PUBLIC_CONVEX_SITE_URL",
     "EXPO_PUBLIC_CONVEX_URL",
     "NODE_ENV",
-    "VERCEL",
-    "VERCEL_ENV",
-    "VERCEL_PROJECT_PRODUCTION_URL",
-    "VERCEL_URL",
     "VITE_CONVEX_SITE_URL",
     "VITE_CONVEX_URL",
     "_VARLOCK_ENV_KEY"
