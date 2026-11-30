@@ -140,6 +140,13 @@ describe("E2E: Post-payment bill splitting between multiple users", () => {
     // Contacto guardado actualiza `lastUsedAt`.
     const anaContacts = await ana.client.query(api.contacts.list, {});
     expect(anaContacts[0]?.lastUsedAt).not.toBeNull();
+    await expect(ana.client.query(api.contacts.isSaved, { handle: "beto_garcia" })).resolves.toBe(
+      true,
+    );
+    await expect(ana.client.query(api.contacts.isSaved, { handle: "carla_ruiz" })).resolves.toBe(
+      false,
+    );
+    await expect(ana.client.query(api.contacts.isSaved, { handle: "nadie" })).resolves.toBe(false);
 
     // Privacidad: Ana, Beto y Carla ven la división; Diego (ajeno) recibe null.
     const betoSplitView = await beto.client.query(api.splits.getById, {

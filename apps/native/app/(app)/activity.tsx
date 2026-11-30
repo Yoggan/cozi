@@ -9,15 +9,14 @@ import { Button, Skeleton, Text } from "heroui-native";
 import { useEffect, useState } from "react";
 import { FlatList, Keyboard, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LocalSvg } from "react-native-svg/css";
+import { SvgXml } from "react-native-svg";
 
-import searchIcon from "@/assets/activity/search.svg";
-import searchLightIcon from "@/assets/activity/search-light.svg";
 import plusJakartaSansSemiBold from "@/assets/fonts/PlusJakartaSans_600SemiBold.ttf";
 import { ActivityEmptyState } from "@/components/activity-empty-state";
 import { ActivityRow } from "@/components/activity-row";
 import type { ActivityItem } from "@/components/activity-row";
 import { Container } from "@/components/container";
+import { searchIcon, searchLightIcon } from "@/lib/svg-xml";
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 
 const PAGE_SIZE = 20;
@@ -201,7 +200,7 @@ export default function ActivityScreen() {
             {searchOpen ? (
               <Icon name="close" size={20} color={palette.text} />
             ) : (
-              <LocalSvg asset={palette.light ? searchLightIcon : searchIcon} />
+              <SvgXml xml={palette.light ? searchLightIcon : searchIcon} />
             )}
           </Pressable>
         ) : null}

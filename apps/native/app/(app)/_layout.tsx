@@ -19,8 +19,7 @@ function MessagesTabIcon({
   size: number;
   focused: boolean;
 }) {
-  const threads = useQuery(api.messages.listThreads, { limit: 50 });
-  const unreadCount = (threads ?? []).reduce((sum, thread) => sum + thread.unreadCount, 0);
+  const unreadCount = useQuery(api.messages.unreadTotal) ?? 0;
 
   return (
     <View>

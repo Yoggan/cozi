@@ -607,7 +607,7 @@ export const markDuplicatePaymentReturned = mutation({
   handler: async (ctx, args) => {
     const viewer = await getViewer(ctx);
     const payment = await ctx.db.get(args.paymentId);
-    const order = payment ? await ctx.db.get(payment.orderId) : null;
+    const order = payment?.orderId ? await ctx.db.get(payment.orderId) : null;
 
     if (!payment || !order || order.sellerId !== viewer.user._id) {
       throw new ConvexError("Pago no encontrado");
