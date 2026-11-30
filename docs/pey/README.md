@@ -9,6 +9,7 @@ Internal reference for **Pey** (`https://api.pey.mx`, docs at `https://docs.pey.
 - [API Reference](./api-reference.md) — All 11 REST endpoints, request/response schemas, pagination, status codes, and shared types (`BankAccount`, `TransactionObject`, `AmountBreakdown`, `MetadataResponse`).
 - [Webhooks](./webhooks.md) — Standard Webhooks signature verification (`whsec_...`) and all 4 event payloads (`bank.account.updated`, `codi.qr.payment_received`, `codi.pn.payment_received`, `payment_link.status_updated`).
 - [Brand Assets & CoDi QR Rendering](./brand-assets.md) — Official logo/animation URLs and how to render scannable CoDi QR codes from `qrString`.
+- [Manual Testing](./manual-testing.md) — Testing a real transfer between two accounts on the nightly APK, and the mock-mode alternative.
 
 ---
 
