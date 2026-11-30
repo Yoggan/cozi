@@ -142,7 +142,7 @@ describe("E2E: fotos del catálogo", () => {
     const invalidId = await t.run(async (ctx) => ctx.storage.store(photoBlob("application/pdf")));
 
     const oversizedId = await t.run(async (ctx) =>
-      ctx.storage.store(photoBlob("image/jpeg", 5 * 1024 * 1024 + 1)),
+      ctx.storage.store(photoBlob("image/jpeg", 1024 * 1024 + 1)),
     );
 
     await expect(
@@ -150,7 +150,7 @@ describe("E2E: fotos del catálogo", () => {
     ).rejects.toThrow(/JPG, PNG o WebP/);
     await expect(
       owner.client.mutation(api.products.update, { productId, imageStorageId: oversizedId }),
-    ).rejects.toThrow(/5 MB/);
+    ).rejects.toThrow(/1 MB/);
     expect(await t.run(async (ctx) => await ctx.db.get("products", productId))).toMatchObject({
       imageStorageId,
     });

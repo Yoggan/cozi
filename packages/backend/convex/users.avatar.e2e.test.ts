@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { createTestBackend, createUser } from "../test-utils/harness";
 import { api } from "./_generated/api";
 
-const AVATAR_MAX_BYTES_TEST = 5 * 1024 * 1024;
+const AVATAR_MAX_BYTES_TEST = 1024 * 1024;
 
 function imageBlob(type = "image/png"): Blob {
   return new Blob([new Uint8Array([137, 80, 78, 71])], { type });
