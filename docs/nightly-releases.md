@@ -9,6 +9,8 @@ Cozi builds and publishes a rolling Android nightly `.apk` from `master` via [`.
 
 The nightly app uses package ID `com.cozi.app.nightly` and display name **Cozi Nightly**, so it can be installed side-by-side with local dev or production builds.
 
+To test a transfer between two accounts on the nightly (real money via Pey), see [pey/manual-testing.md](./pey/manual-testing.md).
+
 ## How it works
 
 1. **Schedule**: Runs daily at **03:00 Mexico City time (UTC-6)** (`17 9 * * *` UTC), plus supports manual runs via **Actions -> Nightly Mobile Release -> Run workflow** (with an optional `force` toggle).
