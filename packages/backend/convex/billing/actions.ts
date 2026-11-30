@@ -10,6 +10,7 @@ import { previousBillingPeriod } from "../lib/billing";
 import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
 import { isBillingEnabled } from "./switch";
 import { CODI_PUSH_WINDOW_MS, PeyHttpError, pey } from "../pey/client";
+import { legacyQrImageUrl } from "../pey/qrCompatibility";
 
 /**
  * Cuenta de Cozi en Pey que recibe los cobros de "Cozi negocios". La registra el
@@ -31,6 +32,7 @@ export interface InvoiceChargeHandle {
   method: "codi_qr" | "codi_push";
   status: "pending" | "processing" | "succeeded" | "failed" | "expired" | "refunded";
   amountCents: number;
+  qrString: string | null;
   qrImageUrl: string | null;
   deepLink: string | null;
   expiresAt: number | null;
@@ -101,6 +103,7 @@ async function chargeInvoice(
     invoiceId: Id<"businessInvoices">;
     method: "qr" | "push";
     authUserId?: string;
+    supportsQrString?: boolean;
     payerPhone?: string;
   },
 ): Promise<InvoiceChargeHandle> {
@@ -158,7 +161,8 @@ async function chargeInvoice(
     method: payment.method === "codi_push" ? "codi_push" : "codi_qr",
     status: payment.status,
     amountCents: payment.amountCents,
-    qrImageUrl: payment.qrImageUrl ?? null,
+    qrString: payment.qrString ?? null,
+    qrImageUrl: legacyQrImageUrl(payment, args.supportsQrString) ?? null,
     deepLink: payment.deepLink ?? null,
     expiresAt: payment.expiresAt ?? null,
     reused,
@@ -185,7 +189,7 @@ async function chargeInvoice(
       peyReference: charge.id,
       peyCodiId: charge.id,
       peyTransactionId: charge.transactionId,
-      qrImageUrl: charge.qrImageUrl,
+      qrString: charge.qrString,
       deepLink: charge.deepLink,
       expiresAt: charge.expiresAt,
     });
@@ -229,6 +233,7 @@ export const createInvoiceCharge = action({
   args: {
     invoiceId: v.id("businessInvoices"),
     method: v.union(v.literal("qr"), v.literal("push")),
+    supportsQrString: v.optional(v.boolean()),
     payerPhone: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<InvoiceChargeHandle> => {
@@ -242,6 +247,7 @@ export const createInvoiceCharge = action({
       invoiceId: args.invoiceId,
       method: args.method,
       authUserId: identity.subject,
+      supportsQrString: args.supportsQrString,
       payerPhone: args.payerPhone,
     });
   },

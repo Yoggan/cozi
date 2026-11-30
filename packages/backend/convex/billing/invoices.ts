@@ -21,6 +21,7 @@ import {
 import { canTransition, INVOICE_TRANSITIONS, isOrderPaid } from "../lib/stateMachines";
 import { invoiceStatusValidator } from "../schema";
 import { UNPUBLISHED_PAYMENT_MS, UNPUBLISHED_PUSH_PAYMENT_MS } from "../pey/queries";
+import { legacyQrImageUrl } from "../pey/qrCompatibility";
 import { isBillingEnabled as billingEnabled } from "./switch";
 
 const DAY_MS = 86_400_000;
@@ -379,7 +380,7 @@ export const isBillingEnabled = query({
  * el monto que se cobra siempre se calcula en la emisión de la factura.
  */
 export const getBusinessBilling = query({
-  args: { businessId: v.id("businesses") },
+  args: { businessId: v.id("businesses"), supportsQrString: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const viewer = await requireUser(ctx);
     const business = await ctx.db.get(args.businessId);
@@ -445,7 +446,8 @@ export const getBusinessBilling = query({
               paymentId: activePayment._id,
               method: activePayment.method,
               status: activePayment.status,
-              qrImageUrl: activePayment.qrImageUrl ?? null,
+              qrString: activePayment.qrString ?? null,
+              qrImageUrl: legacyQrImageUrl(activePayment, args.supportsQrString) ?? null,
               deepLink: activePayment.deepLink ?? null,
               expiresAt: activePayment.expiresAt ?? null,
             }
