@@ -1,9 +1,11 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "cozi-web",
+  "account_id": "d7ce542a2df590d5cf66bbe338e6018a",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
-  }
+  },
+  "routes": [{ "pattern": "cozi.yoggan.dev", "custom_domain": true }]
 }

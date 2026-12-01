@@ -127,6 +127,10 @@ Deploys go through `varlock-wrangler`, which uploads the values resolved from
 Convex `SITE_URL`, secrets list, and free-tier headroom are in
 [docs/cloudflare-web.md](docs/cloudflare-web.md).
 
+### Custom domain and extra origins
+
+`apps/web/wrangler.json` routes the worker to the custom domain `cozi.yoggan.dev` on the Cloudflare account that holds the yoggan.dev zone. To make Better Auth trust that origin next to `SITE_URL`, set `ADDITIONAL_SITE_URLS` (comma-separated exact origins) on the Convex deployment.
+
 ## Git Hooks and Formatting
 
 - Run checks: `pnpm run check`

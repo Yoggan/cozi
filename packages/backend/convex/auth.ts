@@ -54,6 +54,7 @@ function parseExactOrigins(raw: string | undefined, fallback: Array<string>): Ar
 }
 
 const siteUrl = requireEnv("SITE_URL");
+const additionalSiteUrls = parseExactOrigins(process.env.ADDITIONAL_SITE_URLS, []);
 const nativeAppUrl = process.env.NATIVE_APP_URL || "cozi://";
 const expoWebOrigins = parseExactOrigins(process.env.EXPO_WEB_ORIGINS, DEFAULT_EXPO_WEB_ORIGINS);
 
@@ -62,13 +63,15 @@ export const authComponent = createClient<DataModel>(components.betterAuth);
 function createAuth(ctx: GenericCtx<DataModel>) {
   return betterAuth({
     baseURL: {
-      allowedHosts: [siteUrl, requireEnv("CONVEX_SITE_URL")],
+      allowedHosts: [siteUrl, ...additionalSiteUrls, requireEnv("CONVEX_SITE_URL")],
       fallback: siteUrl,
     },
     advanced: {
       trustedProxyHeaders: true,
     },
-    trustedOrigins: [...new Set([siteUrl, nativeAppUrl, "exp://", ...expoWebOrigins])],
+    trustedOrigins: [
+      ...new Set([siteUrl, ...additionalSiteUrls, nativeAppUrl, "exp://", ...expoWebOrigins]),
+    ],
     database: authComponent.adapter(ctx),
     account: {
       accountLinking: {
