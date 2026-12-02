@@ -1,0 +1,161 @@
+<!doctype html>
+<!-- Throwaway public checkout study. Can a first-time payer find their amount and finish in their bank app? Three layouts switch via ?variant=A, B, or C. -->
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cozi · Prototipo de Cobrar</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap');
+:root{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#172620;--green:#0f3d2e;--paper:#fbf8f2;--line:#d8ddd5}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{outline:3px solid #36a66b;outline-offset:3px}h1,h2,p{margin:0}p{line-height:1.52}button[disabled]{cursor:default;opacity:.55}
+.demo{max-width:700px;margin:auto;padding:10px 0 16px}.toolbar,.switcher,.scenarios,.mast,.person,.kv,.inline{display:flex;align-items:center}.toolbar,.mast,.kv{justify-content:space-between}.toolbar{gap:8px;flex-wrap:wrap;padding:0 3px 10px;color:var(--foreground,#172620);font-size:12px;font-weight:750}.scenarios{gap:3px;padding:3px;background:var(--secondary,#f0ede6);border-radius:9px}.scenarios button{background:none;color:inherit;border:0;border-radius:6px;padding:6px 9px;font-size:11px;font-weight:750}.scenarios [aria-pressed=true]{background:var(--background,#fff);box-shadow:0 1px 3px #0002}
+.checkout{border:1px solid var(--line);border-radius:19px;overflow:hidden;background:var(--paper)}.mast{padding:14px 19px;gap:10px;border-bottom:1px solid #dce1d9}.brand{font-weight:850;font-size:27px;line-height:1;letter-spacing:-.10em}.meta,.soft,.handle{font-size:12px;color:#486056}.meta{font-weight:750}.ref{font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.04em}.person{gap:9px}.avatar{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#d9ebdc;color:#194332;font-size:11px;font-weight:800}.name{font-size:14px;font-weight:800}.handle{display:block;margin-top:2px}.amount{font-weight:800;line-height:1.04;letter-spacing:-.07em;font-variant-numeric:tabular-nums;font-size:clamp(37px,9vw,55px)}.amount small{font-size:12px;letter-spacing:0;margin-left:5px}.eyebrow{font-size:11px;font-weight:800;color:#466054;margin-bottom:7px}.kv{gap:14px;font-size:13px;padding:6px 0}.kv strong{white-space:nowrap;font-variant-numeric:tabular-nums}.balance{border-top:1px solid var(--line);margin-top:5px;padding-top:10px;color:#193c2e}.progress{height:5px;border-radius:10px;background:#e3eae2;overflow:hidden;margin:8px 0 3px}.progress span{height:100%;display:block;background:#238353}.primary,.secondary{border-radius:9px;padding:11px 13px;font-weight:800;font-size:13px;min-height:42px}.primary{background:var(--green);color:#fff;border:1px solid var(--green);width:100%}.primary:hover{background:#205740}.secondary{background:transparent;color:#184635;border:1px solid #a7b9ae}.text-action{color:#245440;background:none;border:0;padding:6px 0;text-decoration:underline;text-underline-offset:3px;font-weight:750;font-size:12px}.actions{display:grid;gap:8px}.check-note{color:#435b50;font-size:12px;margin:10px 0 0}.extra{margin-top:14px;border-top:1px solid var(--line);padding-top:11px}.extra summary{cursor:pointer;color:#245440;font-size:12px;font-weight:800}.extra p{font-size:12px;margin-top:7px;color:#435b50}
+.a .sheet{max-width:420px;margin:auto;padding:21px 20px 23px}.a .hero{text-align:center;padding:18px 0}.a .person{justify-content:center}.a .details{border-top:1px solid var(--line);padding-top:8px;margin-bottom:14px}.b .mast{background:#e6eee4}.b .sheet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}.b .summary{background:#e6eee4;padding:20px;border-right:1px solid #d3dfd4}.b .hero{margin:21px 0 15px}.b .work{padding:19px 20px}.b h2,.c h2,.pay h2{font-size:19px;letter-spacing:-.04em;margin-bottom:7px}.steps{list-style:none;margin:12px 0;padding:0;display:grid;gap:9px}.steps li{display:grid;grid-template-columns:23px minmax(0,1fr);align-items:start;gap:8px;font-size:12px;line-height:1.42}.step-no{display:grid;place-items:center;background:#e4eee6;color:#204c37;border-radius:50%;width:21px;height:21px;font-weight:800;font-size:11px}.c{background:#eaf0e8}.c .mast{background:#123f30;color:#f5fff7;border-color:#466253}.c .mast .meta{color:#d6e5db}.c .sheet{max-width:520px;margin:auto;padding:17px 18px 22px}.ticket{background:white;border:1px solid #d3ddd4;padding:15px 16px;border-radius:12px}.ticket .person{margin-bottom:10px}.ticket .kv:first-of-type{border-top:1px dashed var(--line)}.ticket .balance strong{font-size:16px}.c .work{margin-top:13px}.method{width:100%;display:grid;grid-template-columns:32px 1fr 15px;gap:9px;align-items:center;text-align:left;border:1px solid #bbcabc;border-radius:11px;background:#fff;padding:9px 11px;color:#173c2c}.method+.method{margin-top:7px}.method strong{display:block;font-size:13px}.method .soft{font-size:11px}.method .glyph{display:grid;place-items:center;background:#e8f1e8;border-radius:8px;width:30px;height:30px;font-size:16px}
+.work p,.pay p{font-size:13px}.shares{display:grid;gap:6px;margin:10px 0}.shares button{display:flex;justify-content:space-between;gap:8px;text-align:left}.pay{margin:0 auto;max-width:470px;padding:18px}.pay .person{margin-bottom:13px}.pay .amount{font-size:38px;margin:7px 0}.pay .details{margin:8px 0 13px}.pay .actions{margin-top:12px}.qr{display:block;margin:10px auto;width:122px;height:122px;image-rendering:pixelated;background:#fff;border:1px solid #cbd5cc;border-radius:8px}.status{padding:10px 11px;border:1px solid #bfdbc8;border-radius:9px;background:#e8f2ea;margin:10px 0;color:#18422e;font-size:12px}.switcher{position:sticky;bottom:6px;z-index:2;width:max-content;max-width:100%;margin:10px auto 0;gap:12px;padding:4px;border-radius:100px;background:#18251f;color:#f7fff9;box-shadow:0 3px 10px #0003}.switcher button{color:inherit;border:0;background:#36473e;border-radius:100px;width:36px;height:36px;font-size:19px}.switcher button:hover{background:#456052}.switcher span{min-width:126px;text-align:center;font-size:12px;font-weight:800}
+@media(max-width:480px){.mast{padding:12px 15px}.b .sheet{display:block}.b .summary{padding:14px 16px;border-right:0;border-bottom:1px solid #d3dfd4}.b .hero{margin:12px 0 4px}.b .work,.a .sheet{padding:15px 16px}.a .hero{padding:11px 0}.toolbar{padding-bottom:8px}}
+</style>
+</head>
+<body>
+<main class="demo">
+  <div class="toolbar"><span>Prototipo · Pagos simulados</span><div class="scenarios" aria-label="Escenario"><button data-scenario="full">Pago completo</button><button data-scenario="split">Cobro dividido</button></div></div>
+  <section id="checkout" class="checkout" aria-label="Cobro de Mariana"></section>
+  <nav class="switcher" aria-label="Variantes del prototipo"><button data-action="prev" aria-label="Variante anterior">←</button><span id="variant" aria-live="polite"></span><button data-action="next" aria-label="Variante siguiente">→</button></nav>
+</main>
+<script>
+const variants = ['A', 'B', 'C'];
+const labels = { A: 'Pago directo', B: 'Guía paso a paso', C: 'Resumen y opciones' };
+const params = new URL(location.href).searchParams;
+let variant = variants.includes(params.get('variant')) ? params.get('variant') : 'A';
+let scenario = params.get('scenario') === 'split' ? 'split' : 'full';
+let stage = 'start';
+let method = 'qr';
+let share = 0;
+let paid = [];
+let saved = false;
+const checkout = document.querySelector('#checkout');
+const mxn = amount => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount);
+const person = '<div class="person"><span class="avatar" aria-hidden="true">ML</span><div><div class="name">Mariana López</div><span class="handle">@mariana</span></div></div>';
+const mast = '<header class="mast"><span class="brand">cozi</span><span class="meta">Cena del viernes · <span class="ref">A1B2C3D4</span></span></header>';
+const total = 750;
+const shares = [300, 200];
+const isSplit = () => scenario === 'split';
+const collected = () => paid.reduce((sum, value) => sum + value, isSplit() ? 250 : 0);
+const remaining = () => total - collected();
+const price = amount => `<div class="amount">${mxn(amount)}<small>MXN</small></div>`;
+const row = (name, amount, cls = '') => `<div class="kv ${cls}"><span>${name}</span><strong>${mxn(amount)}</strong></div>`;
+const breakdown = () => `${row('Total del cobro', total)}${row('Pagado', collected())}${row('Falta por pagar', remaining(), 'balance')}`;
+const progress = () => `<div class="progress" aria-hidden="true"><span style="width:${collected() / total * 100}%"></span></div>`;
+const button = (label, action, cls = 'primary') => `<button class="${cls}" data-action="${action}">${label}</button>`;
+const bankSteps = () => `<ol class="steps"><li><span class="step-no" aria-hidden="true">1</span><span>Guarda la imagen del código QR.</span></li><li><span class="step-no" aria-hidden="true">2</span><span>En la app de tu banco, busca <strong>CoDi</strong> y abre la imagen desde tu galería.</span></li><li><span class="step-no" aria-hidden="true">3</span><span>Revisa que diga <strong>Mariana López</strong> y que el importe coincida. Confirma en tu banco.</span></li></ol>`;
+const help = () => '<details class="extra"><summary>¿No encuentras CoDi en tu app?</summary><p>Busca «CoDi» en la sección de pagos o transferencias. Si tu banco lo ofrece, sigue sus pasos de activación y vuelve a abrir este mismo enlace.</p></details>';
+const chooseShare = () => `<p>Elige el importe que acordaste pagar.</p><div class="shares">${shares.filter(value => !paid.includes(value)).map(value => button(`${mxn(value)} MXN <span>Elegir →</span>`, `share-${value}`, 'secondary')).join('')}</div>`;
+const methods = () => `<button class="method" data-action="start-qr"><span class="glyph" aria-hidden="true">▦</span><span><strong>Usar un código QR</strong><span class="soft">Guarda la imagen y ábrela en tu banco</span></span><span aria-hidden="true">›</span></button><button class="method" data-action="start-push"><span class="glyph" aria-hidden="true">↗</span><span><strong>Recibir aviso en mi banco</strong><span class="soft">Usa el celular registrado en CoDi · en evaluación</span></span><span aria-hidden="true">›</span></button>`;
+const hero = () => `<div class="hero"><h1 class="eyebrow">${isSplit() ? 'Falta por pagar' : 'Te solicita'}</h1>${price(remaining())}</div>`;
+
+function variantA() {
+  return `<div class="sheet">${person}${hero()}<div class="details">${breakdown()}</div>${isSplit() ? chooseShare() : button('Pagar en mi app bancaria', 'start-qr')}<p class="check-note">Revisa el nombre y el importe antes de confirmar en tu banco.</p></div>`;
+}
+
+function variantB() {
+  return `<div class="sheet"><div class="summary">${person}${hero()}<div class="details">${breakdown()}${progress()}</div></div><div class="work"><h2>${isSplit() ? 'Elige tu parte' : 'Así se paga desde tu celular'}</h2>${isSplit() ? chooseShare() : bankSteps() + button('Mostrar QR e iniciar el pago', 'start-qr')}</div></div>`;
+}
+
+function variantC() {
+  return `<div class="sheet"><div class="ticket">${person}${breakdown()}${progress()}</div><div class="work"><h2>${isSplit() ? 'Partes disponibles' : 'Elige cómo pagar'}</h2>${isSplit() ? chooseShare() : methods()}</div></div>`;
+}
+
+function payment() {
+  let content = '';
+  if (stage === 'verify') content = `<h2>Verifica tu número para apartar esta parte</h2><p>Así podrás volver a encontrarla desde otro celular. Mariana solo verá el progreso del cobro.</p><div class="actions">${button('Simular verificación y apartar', 'reserve')}</div>`;
+  if (stage === 'method') content = `<h2>Elige cómo pagar tu parte</h2>${methods()}`;
+  if (stage === 'pay' && method === 'qr') content = `<h2>Paga con CoDi</h2><canvas class="qr" id="qr" role="img" aria-label="Imagen de demostración sin datos de pago" width="128" height="128"></canvas>${bankSteps()}<div class="actions">${button(saved ? 'Volver a guardar imagen de prueba' : 'Guardar imagen de prueba', 'save')}${saved ? button('Simular confirmación del banco', 'confirm', 'secondary') : ''}${button('No puedo importar el QR', 'stuck', 'text-action')}</div>${saved ? help() : ''}`;
+  if (stage === 'pay' && method === 'push') content = `<h2>Recibe un aviso en tu banco</h2><p>El aviso se enviaría al número que tienes registrado en CoDi. Desde tu banco revisarías el importe y el beneficiario.</p><p class="status">La disponibilidad del aviso se validará en el piloto.</p><div class="actions">${button('Simular envío a un número de prueba', 'send')}</div>`;
+  if (stage === 'waiting') content = `<h2>Revisa la app de tu banco</h2><p class="status">Aviso de pago enviado · simulación.</p><div class="actions">${button('Simular confirmación del banco', 'confirm')}</div>`;
+  if (stage === 'stuck') content = `<h2>¿Problemas para abrir el QR?</h2><p>Busca la opción de importar una imagen en la sección CoDi de tu banco.</p>${saved ? help() : ''}<p class="status">El aviso en el banco se habilitaría después de confirmar que el código anterior ya no puede cobrarse.</p><div class="actions">${button('Simular cierre del QR y continuar', 'switch-push')}</div>`;
+  if (stage === 'done') content = `<h2>${remaining() === 0 ? 'Cobro pagado' : 'Tu parte está pagada'}</h2><p class="status">Pago de ${mxn(paid.at(-1))} MXN confirmado · simulación.</p><div class="actions">${remaining() > 0 ? button('Pagar otra parte', 'another', 'secondary') : ''}${button('Haz tu primer cobro con Cozi', 'invite', 'text-action')}</div>`;
+  if (stage === 'another') content = `<h2>Confirma que quieres pagar otra parte</h2><p>Tu pago anterior ya quedó registrado. Puedes elegir otro importe si también acordaste cubrirlo.</p><div class="actions">${button('Elegir otra parte', 'continue')}</div>`;
+  if (stage === 'invite') content = '<h2>Haz tu primer cobro con Cozi</h2><p class="status">Aquí comenzaría el registro de Cozi.</p>';
+  const backAction = stage === 'invite' || stage === 'another' ? 'done' : stage === 'stuck' ? 'back-qr' : 'reset';
+  const backLabel = backAction === 'reset' ? 'Reiniciar simulación' : 'Volver';
+  return `<div class="pay">${person}${['verify','method','pay','waiting','stuck'].includes(stage) ? price(isSplit() ? share : total) : ''}<div class="details">${breakdown()}</div>${content}<div class="extra">${button(backLabel, backAction, 'text-action')}</div></div>`;
+}
+
+function drawQr() {
+  const canvas = document.querySelector('#qr');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#142b20';
+  for (let y = 0; y < 22; y++) {
+    for (let x = 0; x < 22; x++) {
+      if ((x * 7 + y * 13 + x * y * 3) % 19 < 8) ctx.fillRect(9 + x * 5, 9 + y * 5, 5, 5);
+    }
+  }
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 53, 128, 24);
+  ctx.fillStyle = '#142b20'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('DEMOSTRACIÓN', 64, 69);
+}
+
+function render(focus = false) {
+  document.querySelectorAll('[data-scenario]').forEach(item => item.setAttribute('aria-pressed', item.dataset.scenario === scenario));
+  document.querySelector('#variant').textContent = `${variant} · ${labels[variant]}`;
+  checkout.className = `checkout ${variant.toLowerCase()}`;
+  const layouts = { A: variantA, B: variantB, C: variantC };
+  checkout.innerHTML = mast + (stage === 'start' ? layouts[variant]() : payment());
+  drawQr();
+  if (focus) {
+    const target = checkout.querySelector('h2, h1, .work p, .shares button');
+    if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
+  }
+}
+
+function updateUrl() {
+  const url = new URL(location.href);
+  url.searchParams.set('variant', variant);
+  url.searchParams.set('scenario', scenario);
+  try { history.replaceState(null, '', url); } catch { /* The embedded preview may restrict URL updates. */ }
+}
+
+function cycle(direction) {
+  variant = variants[(variants.indexOf(variant) + direction + variants.length) % variants.length];
+  updateUrl(); render();
+}
+
+function reset() { stage = 'start'; share = 0; paid = []; saved = false; method = 'qr'; }
+
+document.addEventListener('click', event => {
+  const control = event.target.closest('button');
+  if (!control) return;
+  if (control.dataset.scenario) { scenario = control.dataset.scenario; reset(); updateUrl(); render(); return; }
+  const action = control.dataset.action;
+  if (!action) return;
+  if (action === 'prev' || action === 'next') { cycle(action === 'prev' ? -1 : 1); return; }
+  if (action.startsWith('share-')) { share = Number(action.slice(6)); stage = paid.length ? variant === 'C' ? 'method' : 'pay' : 'verify'; }
+  if (action === 'reserve') stage = variant === 'C' ? 'method' : 'pay';
+  if (action === 'start-qr' || action === 'back-qr') { method = 'qr'; stage = 'pay'; }
+  if (action === 'start-push' || action === 'switch-push') { method = 'push'; stage = 'pay'; }
+  if (action === 'save') {
+    saved = true;
+    const download = document.createElement('a');
+    download.download = 'cozi-qr-demostracion.png';
+    download.href = document.querySelector('#qr').toDataURL();
+    download.click();
+  }
+  if (action === 'stuck') stage = 'stuck';
+  if (action === 'send') stage = 'waiting';
+  if (action === 'confirm') { paid.push(isSplit() ? share : total); stage = 'done'; }
+  if (action === 'another' || action === 'invite' || action === 'done') stage = action;
+  if (action === 'continue') { stage = 'start'; saved = false; method = 'qr'; }
+  if (action === 'reset') reset();
+  render(true);
+});
+
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); cycle(event.key === 'ArrowLeft' ? -1 : 1); }
+});
+
+render();
+</script>
+</body>
+</html>
