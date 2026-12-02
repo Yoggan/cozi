@@ -176,7 +176,8 @@ test("still returns the image for an existing pending CoDi QR", async () => {
   const charge = await chargeQr(sender.client, orderId);
   const qrImageUrl = "data:image/png;base64,iVBORw0KGgo=";
   await t.run(async (ctx) => {
-    await ctx.db.patch(charge.paymentId, { qrImageUrl, deepLink: undefined });
+    // A legacy attempt stored the PNG and no QR string; the mock now returns a stub string.
+    await ctx.db.patch(charge.paymentId, { qrImageUrl, qrString: undefined, deepLink: undefined });
   });
 
   const [reused, order, p2p] = await Promise.all([

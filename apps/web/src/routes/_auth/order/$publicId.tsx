@@ -1,11 +1,11 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { buttonVariants } from "@cozi/ui/components/button";
+import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 
-import { Amount, Empty, Form, Loading, Page } from "@/components/cozi";
+import { Amount, Empty, Form, Loading, Page, copyText } from "@/components/cozi";
 import OrderPayment, { useDeadline } from "@/components/order-payment";
 import OrderSplit from "@/components/order-split";
 import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
@@ -152,6 +152,9 @@ function OrderDetail({
           )}
         </section>
       ))}
+      {order.p2pKind === "request" && incoming && !order.customer.handle && payable(status) && (
+        <ShareRequest publicId={order.publicId} />
+      )}
       <OrderPayment order={order} status={status} />
       {business && incoming && status === "paid" && (
         <Form
@@ -221,5 +224,33 @@ function OrderDetail({
         )}
       </div>
     </Page>
+  );
+}
+
+/** A Request with no assigned payer is paid by whoever opens its public link. */
+function ShareRequest({ publicId }: { publicId: string }) {
+  const url = `${window.location.origin}/cobro/${publicId}`;
+  const text = `Te mandé un cobro por Cozi. Págalo desde tu banco: ${url}`;
+
+  return (
+    <section className="panel stack">
+      <h2 className="section-title">Comparte el cobro</h2>
+      <p className="text-muted-foreground">
+        Quien abra este enlace puede pagar desde su banco, sin cuenta de Cozi.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+          target="_blank"
+          rel="noreferrer"
+          className={buttonVariants()}
+        >
+          Compartir por WhatsApp
+        </a>
+        <Button variant="secondary" onClick={() => void copyText(url, "Enlace copiado")}>
+          Copiar enlace
+        </Button>
+      </div>
+    </section>
   );
 }

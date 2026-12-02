@@ -97,7 +97,7 @@ export async function findActivePayment(
   );
 }
 
-async function getReceivingBankAccount(
+export async function getReceivingBankAccount(
   ctx: QueryCtx,
   order: Doc<"orders">,
   business: Doc<"businesses"> | null,
