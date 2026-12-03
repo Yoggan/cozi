@@ -6,7 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, expiryFromMinutes, orderDeadline } from "./lib/expiry";
-import { isPublicObligation } from "./lib/guestCheckout";
+import { isPublicObligation, isShareableRequest } from "./lib/guestCheckout";
 import { isOrderOpen, isOrderPaid } from "./lib/stateMachines";
 import {
   normalizeHistoryPaginationOpts,
@@ -15,6 +15,7 @@ import {
 } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
+import { closeUnpublishedAttempts } from "./pey/mutations";
 import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
@@ -248,6 +249,50 @@ export const createRequest = mutation({
   },
 });
 
+/**
+ * The owner opts a Request with no assigned payer in to a public link. No payer identity is
+ * needed or recorded: this only says "anyone holding the link may pay". One-way, because
+ * undoing it could drop the safeguards while an attempt may still settle.
+ */
+export const enablePublicCheckout = mutation({
+  args: { orderId: v.id("orders") },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+    const order = await ctx.db.get(args.orderId);
+
+    if (!order || order.sellerId !== viewer.user._id) {
+      throw new ConvexError("Orden no encontrada");
+    }
+
+    if (!isShareableRequest(order)) {
+      throw new ConvexError("Solo un cobro sin pagador asignado puede compartirse con un enlace");
+    }
+
+    if (order.publicCheckout) {
+      return { publicId: order.publicId };
+    }
+
+    const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());
+
+    if (!isOrderOpen(status) || order.settlementException) {
+      throw new ConvexError("Este cobro ya no está abierto");
+    }
+
+    // An attempt made before the link existed was meant for one payer in person: it must not
+    // become the public one. Same transaction as the flag, so no issuance can slip between.
+    if (await findUnresolvedPayment(ctx.db, order._id)) {
+      throw new ConvexError(
+        "Hay un cobro generado que aún podría pagarse. Espera a que se confirme antes de compartir el enlace.",
+      );
+    }
+
+    await closeUnpublishedAttempts(ctx, order._id);
+    await ctx.db.patch(order._id, { publicCheckout: true, updatedAt: Date.now() });
+
+    return { publicId: order.publicId };
+  },
+});
+
 /** Movimientos del usuario: como receptor y como pagador. */
 export const listActivity = query({
   args: { limit: v.optional(v.number()) },
@@ -474,6 +519,7 @@ export const getOrder = query({
       publicId: order.publicId,
       status: effectiveOrderStatus(order.status, deadline, Date.now()),
       canRenew: isOrderOpen(order.status) && !unresolved,
+      publicCheckout: order.publicCheckout === true,
       unresolvedPaymentId: unresolved?._id ?? null,
       expiresAt: deadline,
       amountCents: order.totalCents,

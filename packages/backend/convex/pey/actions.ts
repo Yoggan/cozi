@@ -143,7 +143,7 @@ async function issueCodiCharge(
     // se libera por el código HTTP (no hay prueba de que no se entregó): sigue sin resolver
     // y bloquea cualquier reemplazo. Un QR perdido jamás se mostró (su código solo llega en la
     // respuesta que no recibimos), así que no puede pagarse y es seguro reintentarlo.
-    const publicObligation = isPublicObligation(data.order);
+    const publicObligation = started.publicObligation;
 
     const mayBeAtBank =
       args.method === "push" &&

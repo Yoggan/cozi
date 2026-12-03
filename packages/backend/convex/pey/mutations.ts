@@ -386,6 +386,25 @@ async function reconcileOrderInventoryOnSettlement(
   }
 }
 
+/**
+ * A QR that never got a Pey reference was never shown to anyone; close it so a late publish
+ * cannot make a second code payable. Used when a Request becomes (or already is) public.
+ */
+export async function closeUnpublishedAttempts(ctx: MutationCtx, orderId: Id<"orders">) {
+  const attempts = await ctx.db
+    .query("payments")
+    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .collect();
+
+  for (const payment of attempts) {
+    if (payment.status === "pending" && !payment.peyReference) {
+      await settlePayment(ctx, payment, "failed", {
+        failureReason: "Intento sin publicar cerrado antes de reemplazarlo",
+      });
+    }
+  }
+}
+
 /** Crea (o reutiliza) el intento de cobro antes de llamar a Pey. */
 export const beginPayment = internalMutation({
   args: {
@@ -468,20 +487,7 @@ export const beginPayment = internalMutation({
         throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
       }
 
-      // A QR that never got a Pey reference was never shown; close it so a late publish
-      // cannot make a second code payable.
-      const stale = await ctx.db
-        .query("payments")
-        .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
-        .collect();
-
-      for (const payment of stale) {
-        if (payment.status === "pending" && !payment.peyReference) {
-          await settlePayment(ctx, payment, "failed", {
-            failureReason: "Intento sin publicar cerrado antes de reemplazarlo",
-          });
-        }
-      }
+      await closeUnpublishedAttempts(ctx, args.orderId);
     }
 
     const previous = order.paymentId ? await ctx.db.get(order.paymentId) : null;
@@ -531,7 +537,8 @@ export const beginPayment = internalMutation({
       throw new Error("No se pudo crear el intento de pago");
     }
 
-    return { existing: false, payment };
+    // Fresh, in this transaction: the caller's earlier read may predate the owner's opt-in.
+    return { existing: false, payment, publicObligation: isPublicObligation(order) };
   },
 });
 

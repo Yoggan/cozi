@@ -321,6 +321,9 @@ export default defineSchema({
     channel: orderChannelValidator,
     // "send" = lo inicia el pagador; "request" = lo inicia el receptor.
     p2pKind: v.optional(v.union(v.literal("send"), v.literal("request"))),
+    // Owner opt-in: anyone with the link may pay this unassigned Request. One-way, never
+    // implied by being unassigned, and says nothing about who the payer is.
+    publicCheckout: v.optional(v.boolean()),
     status: orderStatusValidator,
     items: v.array(orderItemValidator),
     subtotalCents: v.number(),

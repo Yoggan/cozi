@@ -8,6 +8,7 @@ import {
   sendSignedPeyWebhook,
 } from "../test-utils/harness";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 
 // The development stub is explicit (`PEY_MODE=mock`); tests that go live override it.
 beforeEach(() => {
@@ -19,7 +20,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function setupRequest(t: BackendTest, options: { account?: boolean; payer?: string } = {}) {
+// Sharing is the owner's explicit choice; `share: false` is a legacy unassigned Request.
+async function setupRequest(
+  t: BackendTest,
+  options: { account?: boolean; payer?: string; share?: boolean } = {},
+) {
   const requester = await createUser(t, {
     subject: "auth_guest_requester",
     name: "Mariana López",
@@ -39,6 +44,10 @@ async function setupRequest(t: BackendTest, options: { account?: boolean; payer?
     note: "Cena del viernes",
     payerHandle: options.payer,
   });
+
+  if (!options.payer && options.share !== false) {
+    await requester.client.mutation(api.p2p.enablePublicCheckout, { orderId: request.orderId });
+  }
 
   return { requester, ...request };
 }
@@ -90,6 +99,184 @@ function goLive(body: unknown) {
     ),
   );
 }
+
+// Owner issuance as the action does it: the mutation re-reads the Request, whatever the caller saw.
+const issue = (t: BackendTest, orderId: Id<"orders">, attemptId: string) =>
+  t.mutation(internal.pey.mutations.beginPayment, {
+    orderId,
+    method: "codi_qr",
+    attemptId,
+    amountCents: 75_000,
+    requireOpenDeadline: true,
+  });
+
+describe("guest checkout opt-in", () => {
+  test("an unassigned Request nobody opted in keeps the legacy owner flow and has no public checkout", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t, { share: false });
+
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
+      "No encontramos este cobro",
+    );
+
+    await requester.client.action(api.pey.actions.createCodiCharge, { orderId, method: "qr" });
+    await lapseQr(t, 60 * 60_000);
+    await expireOrder(t);
+
+    // Renewal as before: nothing is unresolved, and a new code is issued.
+    expect(await requester.client.query(api.p2p.getOrder, { publicId })).toMatchObject({
+      canRenew: true,
+      publicCheckout: false,
+      unresolvedPaymentId: null,
+    });
+
+    await requester.client.action(api.pey.actions.createCodiCharge, {
+      orderId,
+      method: "qr",
+      expiresInMinutes: 60,
+    });
+
+    expect(await payments(t)).toHaveLength(2);
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+  });
+
+  test("only the owner of an unassigned Request can opt in, and it asks for no payer info", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t, { share: false });
+
+    const stranger = await createUser(t, {
+      subject: "auth_guest_stranger",
+      name: "Rosa Díaz",
+      email: "rosa@gmail.com",
+      handle: "rosa_d",
+    });
+
+    await expect(
+      stranger.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
+    ).rejects.toThrow("Orden no encontrada");
+
+    await expect(t.mutation(api.p2p.enablePublicCheckout, { orderId })).rejects.toThrow();
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+
+    await requester.client.mutation(api.p2p.enablePublicCheckout, { orderId });
+
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toMatchObject({
+      state: "open",
+    });
+
+    const order = await t.run((ctx) => ctx.db.get(orderId));
+
+    expect(order).toMatchObject({ publicCheckout: true, customer: {} });
+    expect(order?.buyerId).toBeUndefined();
+  });
+
+  test("an assigned Request can never be opted in and stays private", async () => {
+    const t = createTestBackend();
+
+    await createUser(t, {
+      subject: "auth_guest_friend",
+      name: "Luis Pérez",
+      email: "luis@gmail.com",
+      handle: "luis_p",
+    });
+
+    const { requester, publicId, orderId } = await setupRequest(t, { payer: "@luis_p" });
+
+    await expect(
+      requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
+    ).rejects.toThrow("sin pagador asignado");
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+  });
+
+  test("opting in again is harmless and the safeguards stay on while an attempt is out", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t);
+
+    await t.action(api.pey.actions.createGuestCodiCharge, { publicId });
+    await lapseQr(t, 60 * 60_000);
+    await expireOrder(t);
+    await requester.client.mutation(api.p2p.enablePublicCheckout, { orderId });
+
+    expect(await requester.client.query(api.p2p.getOrder, { publicId })).toMatchObject({
+      publicCheckout: true,
+      canRenew: false,
+    });
+    await expect(
+      requester.client.action(api.pey.actions.createCodiCharge, {
+        orderId,
+        method: "qr",
+        expiresInMinutes: 60,
+      }),
+    ).rejects.toThrow("pago anterior por confirmar");
+    expect(await payments(t)).toHaveLength(1);
+  });
+
+  test("an attempt made before the link existed is never exposed by opting in", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t, { share: false });
+
+    await requester.client.action(api.pey.actions.createCodiCharge, { orderId, method: "qr" });
+
+    await expect(
+      requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
+    ).rejects.toThrow("aún podría pagarse");
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+
+    // A resolved attempt does not block it, and the guest still sees no old QR.
+    await qrPaid(t, 750);
+    await expect(
+      requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
+    ).rejects.toThrow("ya no está abierto");
+  });
+
+  test("an unpublished code left behind is closed when the Request goes public", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t, { share: false });
+
+    await requester.client.action(api.pey.actions.createCodiCharge, { orderId, method: "qr" });
+    await t.run(async (ctx) => {
+      const [payment] = await ctx.db.query("payments").collect();
+
+      if (payment) {
+        await ctx.db.patch(payment._id, {
+          peyReference: undefined,
+          createdAt: Date.now() - 24 * 60 * 60_000,
+        });
+      }
+    });
+
+    await requester.client.mutation(api.p2p.enablePublicCheckout, { orderId });
+
+    expect((await payments(t))[0]?.status).toBe("failed");
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toMatchObject({
+      attempt: null,
+    });
+  });
+
+  test("issuance and opt-in serialize: whichever commits first wins, never both", async () => {
+    // Issuance first: the opt-in sees the attempt and refuses.
+    const first = createTestBackend();
+    const a = await setupRequest(first, { share: false });
+    const started = await issue(first, a.orderId, "attempt_before");
+
+    expect(started).toMatchObject({ existing: false, publicObligation: false });
+    await expect(
+      a.requester.client.mutation(api.p2p.enablePublicCheckout, { orderId: a.orderId }),
+    ).rejects.toThrow("aún podría pagarse");
+
+    // Opt-in first: an issuance that read the Request earlier is judged public, in-transaction.
+    const second = createTestBackend();
+    const b = await setupRequest(second);
+
+    expect(await issue(second, b.orderId, "attempt_after")).toMatchObject({
+      publicObligation: true,
+    });
+    await expect(issue(second, b.orderId, "attempt_other")).resolves.toMatchObject({
+      existing: true,
+    });
+  });
+});
 
 describe("guest checkout for an unassigned Request", () => {
   test("a guest reads the summary without signing in and opening it creates no attempt", async () => {

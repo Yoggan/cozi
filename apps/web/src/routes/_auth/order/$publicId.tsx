@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -153,7 +154,11 @@ function OrderDetail({
         </section>
       ))}
       {order.p2pKind === "request" && incoming && !order.customer.handle && payable(status) && (
-        <ShareRequest publicId={order.publicId} />
+        <ShareRequest
+          orderId={order.orderId}
+          publicId={order.publicId}
+          enabled={order.publicCheckout}
+        />
       )}
       <OrderPayment order={order} status={status} />
       {business && incoming && status === "paid" && (
@@ -227,10 +232,42 @@ function OrderDetail({
   );
 }
 
-/** A Request with no assigned payer is paid by whoever opens its public link. */
-function ShareRequest({ publicId }: { publicId: string }) {
+/**
+ * A Request with no assigned payer is private until its owner chooses to share it. Sharing
+ * needs no payer info; once on, it stays on (an attempt may be settling).
+ */
+function ShareRequest({
+  orderId,
+  publicId,
+  enabled,
+}: {
+  orderId: Id<"orders">;
+  publicId: string;
+  enabled: boolean;
+}) {
+  const enable = useMutation(api.p2p.enablePublicCheckout);
   const url = `${window.location.origin}/cobro/${publicId}`;
   const text = `Te mandé un cobro por Cozi. Págalo desde tu banco: ${url}`;
+
+  if (!enabled) {
+    return (
+      <section className="panel stack">
+        <h2 className="section-title">Comparte el cobro</h2>
+        <p className="text-muted-foreground">
+          Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
+          datos del pagador. Una vez activo, el enlace no se puede desactivar.
+        </p>
+        <Form
+          className="stack"
+          submit="Crear enlace para compartir"
+          fallback="No pudimos crear el enlace."
+          onSubmit={async () => {
+            await enable({ orderId });
+          }}
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="panel stack">

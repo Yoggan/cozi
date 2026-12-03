@@ -2,13 +2,24 @@ import type { Doc } from "../_generated/dataModel";
 import { env } from "../_generated/server";
 import { isMockMode } from "../pey/client";
 
-/** An unassigned personal Request: whoever holds its public link can pay it. */
-export function isPublicObligation(
+/** The two checks every public-link opt-in rests on: a personal Request with no assigned payer. */
+export function isShareableRequest(
   order: Pick<Doc<"orders">, "channel" | "p2pKind" | "buyerId" | "businessId">,
 ): boolean {
   return (
     order.channel === "p2p" && order.p2pKind === "request" && !order.buyerId && !order.businessId
   );
+}
+
+/**
+ * A personal Request whose owner opted in to a public link: whoever holds it can pay it.
+ * Unassigned Requests that never opted in (all legacy ones) are not public and keep the
+ * ordinary owner semantics. The opt-in is one-way, so its safeguards never switch off.
+ */
+export function isPublicObligation(
+  order: Pick<Doc<"orders">, "channel" | "p2pKind" | "buyerId" | "businessId" | "publicCheckout">,
+): boolean {
+  return order.publicCheckout === true && isShareableRequest(order);
 }
 
 export const UNRESOLVED_ATTEMPT_MESSAGE =
