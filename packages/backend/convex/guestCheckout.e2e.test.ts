@@ -326,6 +326,7 @@ describe("guest checkout for an unassigned Request", () => {
       unresolved: false,
       reference: `Cozi P2P · ${publicId.slice(0, 8).toUpperCase()}`,
       attempt: null,
+      split: null,
     });
 
     expect(await payments(t)).toHaveLength(0);

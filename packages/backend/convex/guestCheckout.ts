@@ -10,7 +10,10 @@ import {
   guestCheckoutMock,
   isPublicObligation,
 } from "./lib/guestCheckout";
+import { phoneVerifier } from "./lib/requestSplit";
+import { availableAmounts, splitProgress } from "./lib/splitProgress";
 import { isOrderPaid } from "./lib/stateMachines";
+
 import { findActivePayment, findUnresolvedPayment, getReceivingBankAccount } from "./pey/queries";
 
 /**
@@ -23,7 +26,8 @@ async function loadGuestOrder(ctx: QueryCtx, publicId: string) {
     .withIndex("by_public_id", (q) => q.eq("publicId", publicId))
     .unique();
 
-  return order && isPublicObligation(order) ? order : null;
+  // A split Request's shares are claimed through a verified session, never via their own link.
+  return order && isPublicObligation(order) && order.splitRole !== "share" ? order : null;
 }
 
 async function latestPayment(ctx: QueryCtx, order: Doc<"orders">) {
@@ -61,6 +65,7 @@ export const getCheckout = query({
     // The requester's verified personal account; business accounts never receive a public link.
     const bankAccount = settled ? null : await getReceivingBankAccount(ctx, order, null);
     const live = guestCheckoutEnabled();
+    const progress = order.splitRole === "parent" ? await splitProgress(ctx, order) : null;
 
     const state = settled
       ? ("paid" as const)
@@ -75,7 +80,9 @@ export const getCheckout = query({
     // Only a QR that is still payable, in this checkout's window, is shown. Owner pushes,
     // lapsed QRs and anything held back by the live gate are never a guest QR.
     const active =
-      state === "open" && live ? await findActivePayment(ctx.db, order._id, now) : null;
+      state === "open" && live && !progress
+        ? await findActivePayment(ctx.db, order._id, now)
+        : null;
 
     const shown =
       active?.method === "codi_qr" && active.qrString
@@ -84,7 +91,9 @@ export const getCheckout = query({
 
     // An earlier attempt that may still settle, even if its timer lapsed or the Request has
     // since closed. The guest sees it as unresolved and non-payable; late settlement still counts.
-    const pending = settled ? null : await findUnresolvedPayment(ctx.db, order._id, now);
+    const pending =
+      settled || progress ? null : await findUnresolvedPayment(ctx.db, order._id, now);
+
     const unresolved = pending !== null && pending._id !== shown?._id;
 
     const attempt = shown
@@ -101,8 +110,19 @@ export const getCheckout = query({
       requester: { name: requester.displayName, handle: handle.handle },
       note: order.note ?? null,
       totalCents: order.totalCents,
-      confirmedCents: settled ? order.totalCents : 0,
-      outstandingCents: settled ? 0 : order.totalCents,
+      confirmedCents: progress ? progress.confirmedCents : settled ? order.totalCents : 0,
+      outstandingCents: progress ? progress.outstandingCents : settled ? 0 : order.totalCents,
+      // Shares as amounts only, before any phone is asked for. Reserved and confirming shares
+      // are counted apart from confirmed money, and nothing says who holds them.
+      split: progress
+        ? {
+            groupSize: progress.groupSize,
+            amounts: availableAmounts(progress),
+            confirmedCount: progress.confirmedCount,
+            reservedCount: progress.reservedCount,
+            verification: phoneVerifier() !== null,
+          }
+        : null,
       state,
       live,
       mock: guestCheckoutMock(),
@@ -121,6 +141,11 @@ export const getChargeContext = internalQuery({
 
     if (!order) {
       throw new ConvexError("No encontramos este cobro");
+    }
+
+    // No whole-total charge exists for a split Request: only claimed shares are payable.
+    if (order.splitRole) {
+      throw new ConvexError("Este cobro se paga por partes");
     }
 
     const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());

@@ -233,6 +233,10 @@ async function settlePayment(
       await reconcileBillSplit(ctx, order.billSplitId, options.paidAt ?? now);
     }
 
+    if (order.splitParentId) {
+      await reconcileRequestSplit(ctx, order.splitParentId, options.paidAt ?? now);
+    }
+
     return {};
   }
 
@@ -275,6 +279,35 @@ export async function returnDuplicatePayment(ctx: MutationCtx, payment: Doc<"pay
   }
 
   await settlePayment(ctx, payment, "refunded");
+}
+
+/** The split Request is paid when every share is confirmed; idempotent, so a replay is a no-op. */
+async function reconcileRequestSplit(ctx: MutationCtx, parentId: Id<"orders">, paidAt: number) {
+  const parent = await ctx.db.get(parentId);
+
+  if (!parent || isOrderPaid(parent.status)) {
+    return;
+  }
+
+  const shares = await ctx.db
+    .query("requestShares")
+    .withIndex("by_parent", (q) => q.eq("parentId", parentId))
+    .collect();
+
+  let paidCents = 0;
+
+  for (const share of shares) {
+    const claim = share.claimId ? await ctx.db.get(share.claimId) : null;
+    const order = claim ? await ctx.db.get(claim.shareOrderId) : null;
+
+    if (order && isOrderPaid(order.status)) {
+      paidCents += order.totalCents;
+    }
+  }
+
+  if (paidCents >= parent.totalCents) {
+    await ctx.db.patch(parent._id, { status: "paid", paidAt, updatedAt: Date.now() });
+  }
 }
 
 async function reconcileBillSplit(ctx: MutationCtx, billSplitId: Id<"billSplits">, now: number) {
@@ -416,12 +449,19 @@ export const beginPayment = internalMutation({
     orderExpiresAt: v.optional(v.number()),
     // Private record of where the funds are routed for this attempt.
     bankAccountId: v.optional(v.id("bankAccounts")),
+    // Set only by the verified guest-share path. A split parent, or a share reached any other
+    // way (owner, full guest checkout), can never be charged: there is no whole-total QR.
+    shareCharge: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const order = await ctx.db.get(args.orderId);
 
     if (!order) {
       throw new ConvexError("Orden no encontrada");
+    }
+
+    if (order.splitRole === "parent" || (order.splitRole === "share" && !args.shareCharge)) {
+      throw new ConvexError("Este cobro se paga por partes desde su enlace");
     }
 
     if (order.totalCents !== args.amountCents) {

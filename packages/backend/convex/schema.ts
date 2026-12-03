@@ -324,6 +324,10 @@ export default defineSchema({
     // Owner opt-in: anyone with the link may pay this unassigned Request. One-way, never
     // implied by being unassigned, and says nothing about who the payer is.
     publicCheckout: v.optional(v.boolean()),
+    // "parent" is a Request collected in shares (never payable as a whole); "share" is the
+    // fixed portion a guest claimed. Neither can use the full checkout or an owner whole-total QR.
+    splitRole: v.optional(v.union(v.literal("parent"), v.literal("share"))),
+    splitParentId: v.optional(v.id("orders")),
     status: orderStatusValidator,
     items: v.array(orderItemValidator),
     subtotalCents: v.number(),
@@ -361,6 +365,32 @@ export default defineSchema({
     .index("by_chat_session", ["chatSessionId"])
     .index("by_bill_split", ["billSplitId"])
     .index("by_status_created", ["status", "createdAt"]),
+
+  /** Fixed portions of a split Request. No payer data: a claim links it to a verified phone. */
+  requestShares: defineTable({
+    parentId: v.id("orders"),
+    ordinal: v.number(),
+    amountCents: v.number(),
+    claimId: v.optional(v.id("requestClaims")),
+  }).index("by_parent", ["parentId", "ordinal"]),
+
+  /** A verified phone's claim on one share. Only a one-way hash of the phone is kept. */
+  requestClaims: defineTable({
+    parentId: v.id("orders"),
+    shareId: v.id("requestShares"),
+    shareOrderId: v.id("orders"),
+    phoneHash: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_parent_phone", ["parentId", "phoneHash"])
+    .index("by_share_order", ["shareOrderId"]),
+
+  /** Opaque bearer token of a guest device that verified the claim's phone. */
+  requestSessions: defineTable({
+    claimId: v.id("requestClaims"),
+    token: v.string(),
+    createdAt: v.number(),
+  }).index("by_token", ["token"]),
 
   /**
    * División de una cuenta ya pagada entre varios usuarios mediante cobros P2P.

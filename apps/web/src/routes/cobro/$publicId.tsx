@@ -1,7 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { Empty, Loading, Page } from "@/components/cozi";
 import { GuestCheckout } from "@/components/guest-checkout";
@@ -18,10 +18,32 @@ function GuestCheckoutPage() {
   const checkout = useQuery(api.guestCheckout.getCheckout, { publicId });
   const start = useAction(api.pey.actions.createGuestCodiCharge);
   const refresh = useAction(api.pey.actions.refreshGuestPayment);
+  const claim = useAction(api.requestSplit.verifyAndClaim);
+  const startShare = useAction(api.pey.actions.createGuestShareCharge);
+  const refreshShare = useAction(api.pey.actions.refreshGuestSharePayment);
+
+  // The device's session for the share it claimed. It only lives in this browser; another
+  // device recovers the same share by verifying the same phone again.
+  const tokenKey = `cozi:share:${publicId}`;
+
+  const [token, setToken] = useState<string | null>(() => {
+    try {
+      return globalThis.localStorage?.getItem(tokenKey) ?? null;
+    } catch {
+      return null;
+    }
+  });
+
+  const share = useQuery(
+    api.requestSplit.getShare,
+    token ? { publicId, sessionToken: token } : "skip",
+  );
 
   // Late settlement can arrive after the page opened: keep asking Pey while an attempt is out.
   const watching = Boolean(
-    checkout && checkout.state !== "paid" && (checkout.unresolved || checkout.attempt),
+    checkout &&
+    checkout.state !== "paid" &&
+    (checkout.unresolved || checkout.attempt || share?.attempt || share?.unresolved),
   );
 
   useEffect(() => {
@@ -29,13 +51,14 @@ function GuestCheckoutPage() {
       return;
     }
 
-    const timer = window.setInterval(
-      () => void refresh({ publicId }).catch(() => undefined),
-      15_000,
-    );
+    const timer = window.setInterval(() => {
+      const check = token ? refreshShare({ publicId, sessionToken: token }) : refresh({ publicId });
+
+      void check.catch(() => undefined);
+    }, 15_000);
 
     return () => window.clearInterval(timer);
-  }, [watching, refresh, publicId]);
+  }, [watching, refresh, refreshShare, publicId, token]);
 
   if (checkout === undefined) {
     return (
@@ -62,6 +85,36 @@ function GuestCheckoutPage() {
       }}
       onRefresh={async () => {
         await refresh({ publicId });
+      }}
+      split={{
+        share,
+        onClaim: async (input) => {
+          const result = await claim({ publicId, ...input });
+
+          if (result.status === "unavailable") {
+            return "unavailable";
+          }
+
+          try {
+            window.localStorage.setItem(tokenKey, result.sessionToken);
+          } catch {
+            // Private mode: the claim still exists and this page keeps the session in memory.
+          }
+
+          setToken(result.sessionToken);
+
+          return result.status;
+        },
+        onPay: async () => {
+          if (token) {
+            await startShare({ publicId, sessionToken: token, supportsQrString: true });
+          }
+        },
+        onRefresh: async () => {
+          if (token) {
+            await refreshShare({ publicId, sessionToken: token });
+          }
+        },
       }}
     />
   );

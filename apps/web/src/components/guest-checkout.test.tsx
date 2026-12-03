@@ -3,6 +3,7 @@ import { it } from "node:test";
 
 import { GuestCheckout } from "./guest-checkout.tsx";
 import type { GuestCheckoutData } from "./guest-checkout.tsx";
+import type { SplitGuest } from "./guest-split.tsx";
 import { renderSection } from "./landing/test-utils.tsx";
 
 const base: GuestCheckoutData = {
@@ -18,16 +19,18 @@ const base: GuestCheckoutData = {
   unresolved: false,
   reference: "Cozi P2P · A1B2C3D4",
   attempt: null,
+  split: null,
 };
 
 // React separates adjacent text nodes with comment markers; strip them to assert on copy.
-const render = async (checkout: Partial<GuestCheckoutData>) =>
+const render = async (checkout: Partial<GuestCheckoutData>, split?: SplitGuest) =>
   (
     await renderSection(
       <GuestCheckout
         checkout={{ ...base, ...checkout }}
         onStart={async () => undefined}
         onRefresh={async () => undefined}
+        split={split}
       />,
     )
   ).replaceAll("<!-- -->", "");
@@ -116,4 +119,91 @@ void it("derives waiting and confirming only from the attempt, never from the ch
 
   assert.match(waiting, /Esperando tu pago/);
   assert.doesNotMatch(waiting, /Estamos confirmando tu pago/);
+});
+
+const splitData: Partial<GuestCheckoutData> = {
+  split: {
+    groupSize: 3,
+    amounts: [
+      { amountCents: 33_334, available: 2 },
+      { amountCents: 33_333, available: 1 },
+    ],
+    confirmedCount: 0,
+    reservedCount: 0,
+    verification: true,
+  },
+};
+
+const noClaim: SplitGuest = {
+  share: undefined,
+  onClaim: async () => "claimed",
+  onPay: async () => undefined,
+  onRefresh: async () => undefined,
+};
+
+void it("split: shows the available amounts before asking for any phone, with no whole-total QR", async () => {
+  const html = await render(splitData, noClaim);
+
+  assert.match(html, /Elige tu parte/);
+  assert.match(html, /\$333\.34/);
+  assert.match(html, /quedan 2/);
+  assert.match(html, /queda 1/);
+  assert.match(html, /Falta por pagar/);
+  assert.doesNotMatch(html, /type="tel"|name="phone"|Usar un código QR|Guardar QR/);
+});
+
+void it("split: fails closed when phone verification is unavailable", async () => {
+  const html = await render({ split: { ...splitData.split!, verification: false } }, noClaim);
+
+  assert.match(html, /Aún no puedes reservar tu parte/);
+  assert.doesNotMatch(html, /type="tel"|Sí, pagaré este monto/);
+});
+
+void it("split: a claimed share is shown apart from the group balance and starts its own QR", async () => {
+  const share = {
+    amountCents: 33_334,
+    state: "open" as const,
+    reference: "Cozi P2P · 0F0F0F0F",
+    unresolved: false,
+    attempt: null,
+  };
+
+  const start = await render(splitData, { ...noClaim, share });
+
+  assert.match(start, /Tu parte/);
+  assert.match(start, /Falta por pagar/);
+  assert.match(start, /Usar un código QR/);
+  assert.doesNotMatch(start, /Elige tu parte|type="tel"/);
+
+  const qr = await render(splitData, {
+    ...noClaim,
+    share: {
+      ...share,
+      attempt: { confirming: true, qrString: '{"IDC":"qr_share"}', expiresAt: null },
+    },
+  });
+
+  assert.match(qr, /Guardar QR para pagar/);
+  assert.match(qr, /Cozi P2P · 0F0F0F0F/);
+  assert.match(qr, /Estamos confirmando tu pago/);
+});
+
+void it("split: a confirmed share is paid while the group Request stays open", async () => {
+  const html = await render(
+    { ...splitData, confirmedCents: 33_334, outstandingCents: 66_667 },
+    {
+      ...noClaim,
+      share: {
+        amountCents: 33_334,
+        state: "paid",
+        reference: "Cozi P2P · 0F0F0F0F",
+        unresolved: false,
+        attempt: null,
+      },
+    },
+  );
+
+  assert.match(html, /Tu parte está pagada/);
+  assert.match(html, /Haz tu primer cobro con Cozi/);
+  assert.doesNotMatch(html, /Cobro pagado/);
 });

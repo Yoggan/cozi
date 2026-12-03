@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Amount, Empty, Form, Loading, Page, copyText } from "@/components/cozi";
 import OrderPayment, { useDeadline } from "@/components/order-payment";
 import OrderSplit from "@/components/order-split";
+import SplitRequest from "@/components/split-request";
 import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
@@ -154,13 +155,22 @@ function OrderDetail({
         </section>
       ))}
       {order.p2pKind === "request" && incoming && !order.customer.handle && payable(status) && (
-        <ShareRequest
-          orderId={order.orderId}
-          publicId={order.publicId}
-          enabled={order.publicCheckout}
-        />
+        <>
+          <ShareRequest
+            orderId={order.orderId}
+            publicId={order.publicId}
+            enabled={order.publicCheckout}
+          />
+          {order.splitRole !== "share" && (
+            <SplitRequest
+              orderId={order.orderId}
+              totalCents={order.totalCents}
+              split={order.splitRole === "parent"}
+            />
+          )}
+        </>
       )}
-      <OrderPayment order={order} status={status} />
+      {!order.splitRole && <OrderPayment order={order} status={status} />}
       {business && incoming && status === "paid" && (
         <Form
           submit="Marcar como entregado"

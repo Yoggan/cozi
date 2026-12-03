@@ -78,6 +78,7 @@ async function issueCodiCharge(
     supportsQrString?: boolean;
     payerPhone?: string;
     expiresInMinutes?: number;
+    shareCharge?: boolean;
   },
 ): Promise<PaymentHandle> {
   // Envíos y pedidos se crean sin plazo: el primer cobro lo fija (envío 30 min, pedido 24 h).
@@ -104,6 +105,7 @@ async function issueCodiCharge(
     requireOpenDeadline: args.expiresInMinutes === undefined,
     orderExpiresAt,
     bankAccountId: data.bankAccount._id,
+    shareCharge: args.shareCharge,
   });
 
   if (started.existing) {
@@ -284,6 +286,71 @@ export const createGuestCodiCharge = action({
     }
 
     return { reused: handle.reused };
+  },
+});
+
+/**
+ * CoDi QR for the share a guest claimed. The session token (issued only after the phone was
+ * verified for this Request) is the proof; the amount is the share's, never the whole total.
+ */
+export const createGuestShareCharge = action({
+  args: {
+    publicId: v.string(),
+    sessionToken: v.string(),
+    supportsQrString: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args): Promise<{ reused: boolean }> => {
+    if (!guestCheckoutEnabled()) {
+      throw new ConvexError("Los pagos desde este enlace aún no están disponibles.");
+    }
+
+    const { ok } = await rateLimiter.limit(ctx, "guestCharge", { key: args.publicId });
+
+    if (!ok) {
+      throw new ConvexError("Demasiados intentos. Espera un momento y vuelve a intentar.");
+    }
+
+    const data = await ctx.runQuery(internal.requestSplit.getChargeContext, {
+      publicId: args.publicId,
+      sessionToken: args.sessionToken,
+    });
+
+    const handle = await issueCodiCharge(ctx, data, {
+      orderId: data.order._id,
+      method: "qr",
+      supportsQrString: args.supportsQrString,
+      shareCharge: true,
+    });
+
+    if (handle.method !== "codi_qr") {
+      throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+    }
+
+    return { reused: handle.reused };
+  },
+});
+
+/** Asks Pey about the guest's own share. Returns only its status. */
+export const refreshGuestSharePayment = action({
+  args: { publicId: v.string(), sessionToken: v.string() },
+  handler: async (ctx, args): Promise<{ status: PaymentStatus | null }> => {
+    const { ok } = await rateLimiter.limit(ctx, "guestRefresh", { key: args.publicId });
+
+    if (!ok) {
+      throw new ConvexError("Demasiados intentos. Espera un momento y vuelve a intentar.");
+    }
+
+    const payment = await ctx.runQuery(internal.requestSplit.getRefreshTarget, args);
+
+    if (!payment) {
+      return { status: null };
+    }
+
+    if (isMockMode()) {
+      return { status: payment.status };
+    }
+
+    return { status: (await refreshPaymentRecord(ctx, payment, { inferExpiry: false })).status };
   },
 });
 

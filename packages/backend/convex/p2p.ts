@@ -324,7 +324,11 @@ export const listActivity = query({
       unique.set(order._id, order);
     }
 
-    const orders = [...unique.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+    // A claimed share is bookkeeping of its split Request, not a movement of its own.
+    const orders = [...unique.values()]
+      .filter((order) => order.splitRole !== "share")
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
 
     return await activityItems(ctx, orders, viewer.user._id);
   },
@@ -370,8 +374,15 @@ export const listActivityPage = query({
       // A movement that lists the viewer on both sides is incoming, as in the preview.
       .filterWith(async (order) => order.sellerId !== user._id);
 
+    const visible = (stream: typeof incoming) =>
+      stream.filterWith(async (order) => order.splitRole !== "share");
+
     const activity = mergedStream(
-      direction === "in" ? [incoming] : direction === "out" ? [outgoing] : [incoming, outgoing],
+      direction === "in"
+        ? [visible(incoming)]
+        : direction === "out"
+          ? [outgoing]
+          : [visible(incoming), outgoing],
       ["createdAt"],
     );
 
@@ -525,6 +536,7 @@ export const getOrder = query({
       status: effectiveOrderStatus(order.status, deadline, Date.now()),
       canRenew: isOrderOpen(order.status) && !unresolved,
       publicCheckout: order.publicCheckout === true,
+      splitRole: order.splitRole ?? null,
       unresolvedPaymentId: unresolved?._id ?? null,
       expiresAt: deadline,
       amountCents: order.totalCents,

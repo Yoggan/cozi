@@ -202,6 +202,10 @@ export const getOrderForCharge = internalQuery({
       throw new ConvexError("No tienes acceso a esta orden");
     }
 
+    if (order.splitRole) {
+      throw new ConvexError("Este cobro se paga por partes desde su enlace");
+    }
+
     if (isOrderPaid(order.status)) {
       throw new ConvexError("La orden ya está pagada");
     }

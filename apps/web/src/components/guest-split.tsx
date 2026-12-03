@@ -1,0 +1,235 @@
+import type { api } from "@cozi/backend/convex/_generated/api";
+import { Button, buttonVariants } from "@cozi/ui/components/button";
+import type { FunctionReturnType } from "convex/server";
+import { useState } from "react";
+
+import { Amount, Field, Form, field } from "@/components/cozi";
+import { Notice, QrPayment } from "@/components/guest-payment";
+
+type Checkout = NonNullable<FunctionReturnType<typeof api.guestCheckout.getCheckout>>;
+
+type SplitCheckout = Omit<Checkout, "split"> & { split: NonNullable<Checkout["split"]> };
+
+export type ClaimOutcome = "claimed" | "recovered" | "unavailable";
+
+/** The guest's own claim (`undefined` while loading, `null` without one) and what they can do. */
+export type SplitGuest = {
+  share: FunctionReturnType<typeof api.requestSplit.getShare> | undefined;
+  onClaim: (input: { phone: string; code: string; amountCents: number }) => Promise<ClaimOutcome>;
+  onPay: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+};
+
+/**
+ * A Request collected in shares. Amounts are shown before any phone is asked for; the guest
+ * confirms one, verifies their phone, and only then holds a share and its own QR.
+ */
+export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest: SplitGuest }) {
+  const { requester, split } = checkout;
+  const { share } = guest;
+
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [taken, setTaken] = useState(false);
+
+  if (share) {
+    if (share.state === "paid") {
+      return (
+        <section className="panel stack" role="status">
+          <h2 className="section-title">Tu parte está pagada</h2>
+          <p className="text-muted-foreground">
+            Tu pago de <Amount cents={share.amountCents} /> MXN quedó confirmado.
+          </p>
+          <a href="/#lista" className={buttonVariants({ variant: "secondary" })}>
+            Haz tu primer cobro con Cozi
+          </a>
+        </section>
+      );
+    }
+
+    if (share.state === "closed") {
+      return <Notice title="Este cobro ya no está disponible" />;
+    }
+
+    if (share.attempt) {
+      return (
+        <>
+          <ShareAmount cents={share.amountCents} />
+          <QrPayment
+            attempt={share.attempt}
+            amountCents={share.amountCents}
+            reference={share.reference}
+            requesterName={requester.name}
+            fileName={`cozi-parte-${checkout.publicId.slice(0, 8)}.png`}
+            onRefresh={guest.onRefresh}
+          />
+        </>
+      );
+    }
+
+    return (
+      <>
+        <ShareAmount cents={share.amountCents} />
+        {share.unresolved ? (
+          <section className="panel stack" role="status">
+            <h2 className="section-title">Estamos verificando un pago anterior</h2>
+            <p className="text-muted-foreground">
+              Un intento anterior de tu parte todavía podría confirmarse, así que no generamos otro
+              código ni debes pagar de nuevo.
+            </p>
+            <Form
+              className="stack"
+              submit="Revisar estado"
+              variant="secondary"
+              fallback="No pudimos revisar el pago. Intenta de nuevo."
+              onSubmit={guest.onRefresh}
+            />
+          </section>
+        ) : (
+          <section className="panel stack">
+            <h2 className="section-title">Paga tu parte</h2>
+            <p className="text-muted-foreground">
+              Pagas desde la app de tu banco con CoDi. Tu parte ya es tuya: nadie más puede tomarla.
+            </p>
+            <Form
+              className="stack"
+              submit="Usar un código QR"
+              fallback="No pudimos generar el QR. Intenta de nuevo."
+              onSubmit={guest.onPay}
+            />
+          </section>
+        )}
+      </>
+    );
+  }
+
+  if (!checkout.live || !split.verification) {
+    return (
+      <Notice
+        title="Aún no puedes reservar tu parte"
+        text="Los pagos por partes desde este enlace aún no están disponibles. Intenta más tarde."
+      />
+    );
+  }
+
+  const ready = recovering || (chosen !== null && confirmed);
+
+  return (
+    <section className="panel stack">
+      <h2 className="section-title">{recovering ? "Recupera tu parte" : "Elige tu parte"}</h2>
+      {!recovering && (
+        <>
+          <p className="text-muted-foreground">
+            Este cobro se divide en {split.groupSize} partes. Elige la que acordaste pagar; todavía
+            no te pedimos tu número.
+          </p>
+          {taken && (
+            <p role="status" className="text-sm font-semibold">
+              Esa parte ya la tomó otra persona. Elige una de las que siguen disponibles.
+            </p>
+          )}
+          {split.amounts.length === 0 ? (
+            <p role="status">Ya no hay partes disponibles.</p>
+          ) : (
+            <fieldset className="stack min-w-0">
+              <legend className="sr-only">Partes disponibles</legend>
+              {split.amounts.map((option) => (
+                <label key={option.amountCents} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="share"
+                    checked={chosen === option.amountCents}
+                    onChange={() => {
+                      setChosen(option.amountCents);
+                      setConfirmed(false);
+                      setTaken(false);
+                    }}
+                  />
+                  <Amount cents={option.amountCents} />
+                  <span className="text-sm text-muted-foreground">
+                    {option.available === 1 ? "queda 1" : `quedan ${option.available}`}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {chosen !== null && !confirmed && (
+            <div className="stack">
+              <p>
+                Vas a pagar <Amount cents={chosen} /> MXN. Confirma que es el monto que acordaste.
+              </p>
+              <Button onClick={() => setConfirmed(true)}>Sí, pagaré este monto</Button>
+            </div>
+          )}
+        </>
+      )}
+      {ready && (
+        <Form
+          className="stack"
+          submit={recovering ? "Verificar y recuperar" : "Verificar y reservar mi parte"}
+          fallback="No pudimos verificar tu número. Intenta de nuevo."
+          onSubmit={async (data) => {
+            const outcome = await guest.onClaim({
+              phone: field(data, "phone"),
+              code: field(data, "code"),
+              amountCents: recovering ? 0 : (chosen ?? 0),
+            });
+
+            if (outcome === "unavailable") {
+              setTaken(!recovering);
+              setConfirmed(false);
+              setChosen(null);
+
+              if (recovering) {
+                throw new Error("No encontramos una parte reservada con ese número.");
+              }
+            }
+          }}
+        >
+          <p className="text-sm text-muted-foreground">
+            Verificamos tu celular solo para este cobro. Nadie más lo ve y no se guarda para otros.
+          </p>
+          <Field
+            name="phone"
+            label="Tu celular"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            required
+          />
+          <Field
+            name="code"
+            label="Código de verificación"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            required
+            hint={checkout.mock ? "Modo de pruebas: el código es 000000." : undefined}
+          />
+        </Form>
+      )}
+      <Button
+        variant="ghost"
+        onClick={() => {
+          setRecovering(!recovering);
+          setConfirmed(false);
+          setChosen(null);
+        }}
+      >
+        {recovering ? "Elegir una parte" : "Ya reservé mi parte"}
+      </Button>
+    </section>
+  );
+}
+
+/** The guest's own share, kept apart from the group balance above it. */
+function ShareAmount({ cents }: { cents: number }) {
+  return (
+    <section className="panel stack">
+      <h2 className="section-title">Tu parte</h2>
+      <p>
+        <Amount cents={cents} /> MXN
+      </p>
+    </section>
+  );
+}

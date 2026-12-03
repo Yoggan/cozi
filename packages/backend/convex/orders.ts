@@ -406,6 +406,7 @@ export const getByPublicId = query({
       status: effectiveOrderStatus(order.status, deadline, Date.now()),
       canRenew: !order.settlementException && !unresolved && isOrderOpen(order.status),
       publicCheckout: order.publicCheckout === true,
+      splitRole: order.splitRole ?? null,
       unresolvedPaymentId: unresolved?._id ?? null,
       settlementException: order.settlementException ?? null,
       expiresAt: deadline,
