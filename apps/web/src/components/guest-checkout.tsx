@@ -5,7 +5,13 @@ import type { FunctionReturnType } from "convex/server";
 import { Amount, Avatar, Form } from "@/components/cozi";
 import { GuestSplit } from "@/components/guest-split";
 import type { SplitGuest } from "@/components/guest-split";
-import { Notice, QrPayment, Row } from "@/components/guest-payment";
+import {
+  Notice,
+  NotificationOptIn,
+  NotificationStatus,
+  QrPayment,
+  Row,
+} from "@/components/guest-payment";
 
 export type GuestCheckoutData = NonNullable<
   FunctionReturnType<typeof api.guestCheckout.getCheckout>
@@ -15,17 +21,28 @@ export type GuestCheckoutData = NonNullable<
 export function GuestCheckout({
   checkout,
   onStart,
+  onNotify,
   onRefresh,
   split,
 }: {
   checkout: GuestCheckoutData;
   onStart: () => Promise<void>;
+  /** Explicit opt-in to a bank notification, with the number enrolled in CoDi. */
+  onNotify: (phone: string) => Promise<void>;
   onRefresh: () => Promise<void>;
   /** Present only for a Request collected in shares: the guest's own claim and actions. */
   split?: SplitGuest;
 }) {
-  const { requester, totalCents, confirmedCents, outstandingCents, state, attempt, unresolved } =
-    checkout;
+  const {
+    requester,
+    totalCents,
+    confirmedCents,
+    outstandingCents,
+    state,
+    attempt,
+    unresolved,
+    push,
+  } = checkout;
 
   return (
     <main id="contenido" className="page-narrow">
@@ -92,9 +109,11 @@ export function GuestCheckout({
         <section className="panel stack" role="status">
           <h2 className="section-title">Estamos verificando un pago anterior</h2>
           <p className="text-muted-foreground">
-            Un intento de pago anterior todavía podría confirmarse, así que no generamos otro código
-            ni debes pagar de nuevo. Si ya pagaste, aquí aparecerá la confirmación en cuanto el
-            banco la reporte; esta página se actualiza sola.
+            {checkout.unresolvedMethod === "codi_push"
+              ? "Una notificación anterior a tu banco todavía podría aprobarse, así que no generamos otro código ni otra notificación, y no debes pagar de nuevo."
+              : "Un intento de pago anterior todavía podría confirmarse, así que no generamos otro código ni debes pagar de nuevo."}{" "}
+            Si ya pagaste, aquí aparecerá la confirmación en cuanto el banco la reporte; esta página
+            se actualiza sola.
           </p>
           <p className="text-sm text-muted-foreground">
             Si pasa mucho tiempo sin confirmación, avísale a {requester.name} y conserva el
@@ -115,25 +134,38 @@ export function GuestCheckout({
         <GuestSplit checkout={{ ...checkout, split: checkout.split }} guest={split} />
       )}
 
-      {state === "open" && !attempt && !unresolved && !checkout.split && (
+      {state === "open" && !attempt && !push && !unresolved && !checkout.split && (
         <section className="panel stack">
           <h2 className="section-title">Elige cómo pagar</h2>
           <p className="text-muted-foreground">
             Pagas desde la app de tu banco con CoDi. No necesitas cuenta de Cozi ni dar tu teléfono.
           </p>
           {checkout.live ? (
-            <Form
-              className="stack"
-              submit="Usar un código QR"
-              fallback="No pudimos generar el QR. Intenta de nuevo."
-              onSubmit={onStart}
-            />
+            <>
+              <Form
+                className="stack"
+                submit="Usar un código QR"
+                fallback="No pudimos generar el QR. Intenta de nuevo."
+                onSubmit={onStart}
+              />
+              {checkout.pushAvailable && <NotificationOptIn onSend={onNotify} />}
+            </>
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
               Los pagos desde este enlace aún no están disponibles. Intenta más tarde.
             </p>
           )}
         </section>
+      )}
+
+      {state === "open" && push && !checkout.split && (
+        <NotificationStatus
+          push={push}
+          amountCents={outstandingCents}
+          reference={checkout.reference}
+          requesterName={requester.name}
+          onRefresh={onRefresh}
+        />
       )}
 
       {state === "open" && attempt && !checkout.split && (

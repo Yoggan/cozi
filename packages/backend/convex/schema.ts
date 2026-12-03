@@ -457,6 +457,8 @@ export default defineSchema({
     // Receiving account this attempt routes to. Private: never returned to a guest.
     bankAccountId: v.optional(v.id("bankAccounts")),
     method: paymentMethodValidator,
+    // A bank notification the guest explicitly asked for (never the requester's own push).
+    guestNotification: v.optional(v.boolean()),
     status: paymentStatusValidator,
     amountCents: v.number(),
     currency: v.literal("MXN"),

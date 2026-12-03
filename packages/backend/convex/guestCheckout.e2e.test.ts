@@ -325,8 +325,11 @@ describe("guest checkout for an unassigned Request", () => {
       live: true,
       mock: true,
       unresolved: false,
+      unresolvedMethod: null,
+      pushAvailable: true,
       reference: `Cozi P2P · ${publicId.slice(0, 8).toUpperCase()}`,
       attempt: null,
+      push: null,
       split: null,
     });
 

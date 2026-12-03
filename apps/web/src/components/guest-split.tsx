@@ -4,7 +4,13 @@ import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 
 import { Amount, Field, Form, field } from "@/components/cozi";
-import { Notice, QrPayment, Row } from "@/components/guest-payment";
+import {
+  Notice,
+  NotificationOptIn,
+  NotificationStatus,
+  QrPayment,
+  Row,
+} from "@/components/guest-payment";
 
 type Checkout = NonNullable<FunctionReturnType<typeof api.guestCheckout.getCheckout>>;
 
@@ -27,6 +33,8 @@ export type SplitGuest = {
   /** Explicit "Pagar otra parte": the amounts were confirmed on screen and are re-checked server-side. */
   onPayAnother: (input: PayAnotherInput) => Promise<"claimed" | "resumed" | "unavailable">;
   onPay: () => Promise<void>;
+  /** Explicit opt-in to a bank notification. The claim keeps only a hash, so the number is typed again. */
+  onNotify: (phone: string) => Promise<void>;
   onRefresh: () => Promise<void>;
 };
 
@@ -106,6 +114,21 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
       );
     }
 
+    if (share.push) {
+      return (
+        <>
+          <ShareAmount cents={share.amountCents} />
+          <NotificationStatus
+            push={share.push}
+            amountCents={share.amountCents}
+            reference={share.reference}
+            requesterName={requester.name}
+            onRefresh={guest.onRefresh}
+          />
+        </>
+      );
+    }
+
     return (
       <>
         <ShareAmount cents={share.amountCents} />
@@ -113,8 +136,9 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
           <section className="panel stack" role="status">
             <h2 className="section-title">Estamos verificando un pago anterior</h2>
             <p className="text-muted-foreground">
-              Un intento anterior de tu parte todavía podría confirmarse, así que no generamos otro
-              código ni debes pagar de nuevo.
+              {share.unresolvedMethod === "codi_push"
+                ? "Una notificación anterior a tu banco todavía podría aprobarse, así que no generamos otro código ni otra notificación, y no debes pagar de nuevo."
+                : "Un intento anterior de tu parte todavía podría confirmarse, así que no generamos otro código ni debes pagar de nuevo."}
             </p>
             <Form
               className="stack"
@@ -136,6 +160,12 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
               fallback="No pudimos generar el QR. Intenta de nuevo."
               onSubmit={guest.onPay}
             />
+            {share.pushAvailable && (
+              <NotificationOptIn
+                onSend={guest.onNotify}
+                hint="Puede ser el mismo celular que verificaste: escríbelo de nuevo. Lo usamos solo para esta notificación y no lo guardamos."
+              />
+            )}
           </section>
         )}
       </>

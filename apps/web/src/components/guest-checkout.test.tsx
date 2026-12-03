@@ -17,9 +17,12 @@ const base: GuestCheckoutData = {
   live: true,
   mock: false,
   unresolved: false,
+  unresolvedMethod: null,
+  pushAvailable: false,
   reference: "Cozi P2P · A1B2C3D4",
   attempt: null,
   closure: null,
+  push: null,
   split: null,
 };
 
@@ -30,6 +33,7 @@ const render = async (checkout: Partial<GuestCheckoutData>, split?: SplitGuest) 
       <GuestCheckout
         checkout={{ ...base, ...checkout }}
         onStart={async () => undefined}
+        onNotify={async () => undefined}
         onRefresh={async () => undefined}
         split={split}
       />,
@@ -141,6 +145,7 @@ const noClaim: SplitGuest = {
   onClaim: async () => "claimed",
   onPayAnother: async () => "claimed",
   onPay: async () => undefined,
+  onNotify: async () => undefined,
   onRefresh: async () => undefined,
 };
 
@@ -168,6 +173,9 @@ void it("split: a claimed share is shown apart from the group balance and starts
     state: "open" as const,
     reference: "Cozi P2P · 0F0F0F0F",
     unresolved: false,
+    unresolvedMethod: null,
+    pushAvailable: false,
+    push: null,
     attempt: null,
     paidCents: 0,
     canPayAnother: false,
@@ -203,6 +211,9 @@ void it("split: a confirmed share is paid while the group Request stays open", a
         state: "paid",
         reference: "Cozi P2P · 0F0F0F0F",
         unresolved: false,
+        unresolvedMethod: null,
+        pushAvailable: false,
+        push: null,
         attempt: null,
         paidCents: 33_334,
         canPayAnother: false,
@@ -221,6 +232,9 @@ void it("split: Pagar otra parte is offered only after payment and claims nothin
     state: "paid" as const,
     reference: "Cozi P2P · 0F0F0F0F",
     unresolved: false,
+    unresolvedMethod: null,
+    pushAvailable: false,
+    push: null,
     attempt: null,
     paidCents: 33_334,
     canPayAnother: true,
@@ -334,4 +348,103 @@ void it("closure: a guest with a payment still being confirmed is told to wait, 
   assert.match(html, /ni debes pagar de nuevo/);
   assert.match(html, /Revisar estado/);
   assert.doesNotMatch(html, /Guardar QR|Usar un código QR|Tu parte está pagada/);
+});
+
+void it("offers a bank notification only as an explicit opt-in, and only when it is available", async () => {
+  const off = await render({});
+
+  assert.doesNotMatch(off, /notificación|Celular activo en CoDi|name="optIn"/);
+
+  const on = await render({ pushAvailable: true });
+
+  assert.match(on, /Usar un código QR/);
+  assert.match(on, /Pide una notificación a tu banco/);
+  assert.match(on, /type="checkbox" required="" [^>]*name="optIn"/);
+  assert.match(on, /Quiero que mi banco me envíe una notificación/);
+  assert.match(on, /Celular activo en CoDi/);
+  assert.match(on, /no los? guardamos/);
+  assert.match(on, /no podrás cambiar después/);
+
+  // Live push stays closed: the option is absent and says nothing about notifications.
+  assert.doesNotMatch(await render({ live: true, pushAvailable: false }), /Pide una notificación/);
+});
+
+void it("after a notification: what to do, no QR, no second method, and honest waiting vs confirming", async () => {
+  const waiting = await render({
+    pushAvailable: true,
+    push: { confirming: false, expiresAt: null },
+  });
+
+  assert.match(waiting, /Aprueba el pago en tu banco/);
+  assert.match(waiting, /Notificación enviada\. Esperando tu aprobación/);
+  assert.match(waiting, /Cozi P2P · A1B2C3D4/);
+  assert.match(waiting, /Ya aprobé, revisar estado/);
+  assert.match(waiting, /no generamos un QR ni otra notificación/);
+  assert.doesNotMatch(
+    waiting,
+    /Usar un código QR|Guardar QR|Celular activo|Cobro pagado|confirmando/,
+  );
+
+  const confirming = await render({ push: { confirming: true, expiresAt: null } });
+
+  assert.match(confirming, /Estamos confirmando tu pago/);
+  assert.doesNotMatch(confirming, /Cobro pagado/);
+});
+
+void it("a QR already out explains why it cannot switch to a notification", async () => {
+  const html = await render({
+    pushAvailable: true,
+    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+  });
+
+  assert.match(html, /no podemos cambiar a una notificación de tu banco/);
+  assert.doesNotMatch(html, /Celular activo en CoDi|name="optIn"/);
+});
+
+void it("a notification that may still be approved is never replaced or hidden", async () => {
+  const html = await render({
+    unresolved: true,
+    unresolvedMethod: "codi_push",
+    pushAvailable: true,
+  });
+
+  assert.match(html, /notificación anterior a tu banco todavía podría aprobarse/);
+  assert.match(html, /no debes pagar de nuevo/);
+  assert.doesNotMatch(html, /Usar un código QR|Celular activo|Pide una notificación/);
+});
+
+void it("split: the notification asks for the number again and never reuses a stored one", async () => {
+  const share = {
+    amountCents: 33_334,
+    state: "open" as const,
+    reference: "Cozi P2P · 0F0F0F0F",
+    unresolved: false,
+    unresolvedMethod: null,
+    pushAvailable: true,
+    push: null,
+    attempt: null,
+    paidCents: 0,
+    canPayAnother: false,
+  };
+
+  const opt = await render(splitData, { ...noClaim, share });
+
+  assert.match(opt, /Usar un código QR/);
+  assert.match(opt, /Pide una notificación a tu banco/);
+  assert.match(opt, /escríbelo de nuevo/);
+  assert.doesNotMatch(opt, /value="\+?52|value="\d{10}"/);
+
+  const sent = await render(splitData, {
+    ...noClaim,
+    share: { ...share, push: { confirming: false, expiresAt: null } },
+  });
+
+  assert.match(sent, /Aprueba el pago en tu banco/);
+  assert.match(sent, /Cozi P2P · 0F0F0F0F/);
+  assert.doesNotMatch(sent, /Usar un código QR|Celular activo/);
+
+  // Live: the guest keeps only the QR.
+  const live = await render(splitData, { ...noClaim, share: { ...share, pushAvailable: false } });
+
+  assert.doesNotMatch(live, /Pide una notificación/);
 });

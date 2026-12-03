@@ -8,6 +8,7 @@ import {
   chargeDescription,
   guestCheckoutEnabled,
   guestCheckoutMock,
+  guestPushEnabled,
   isPublicObligation,
 } from "./lib/guestCheckout";
 import { phoneVerifier } from "./lib/requestSplit";
@@ -91,12 +92,19 @@ export const getCheckout = query({
         ? { ...active, qrString: active.qrString }
         : null;
 
+    // The guest's own bank notification, while its window is open. Only the explicit stub
+    // serves one; an owner push is never shown as the guest's.
+    const shownPush =
+      active?.method === "codi_push" && active.guestNotification && guestPushEnabled()
+        ? { confirming: active.status === "processing", expiresAt: active.expiresAt ?? null }
+        : null;
+
     // An earlier attempt that may still settle, even if its timer lapsed or the Request has
     // since closed. The guest sees it as unresolved and non-payable; late settlement still counts.
     const pending =
       settled || progress ? null : await findUnresolvedPayment(ctx.db, order._id, now);
 
-    const unresolved = pending !== null && pending._id !== shown?._id;
+    const unresolved = pending !== null && pending._id !== shown?._id && !shownPush;
 
     const attempt = shown
       ? {
@@ -141,8 +149,12 @@ export const getCheckout = query({
       live,
       mock: guestCheckoutMock(),
       unresolved,
+      // What is out there, so the guest is told to approve a notification or use a QR.
+      unresolvedMethod: unresolved ? (pending?.method ?? null) : null,
+      pushAvailable: guestPushEnabled(),
       reference: chargeDescription(order, null),
       attempt,
+      push: shownPush,
     };
   },
 });

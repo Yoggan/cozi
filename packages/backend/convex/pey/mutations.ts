@@ -486,12 +486,18 @@ export const beginPayment = internalMutation({
     // Set only by the verified guest-share path. A split parent, or a share reached any other
     // way (owner, full guest checkout), can never be charged: there is no whole-total QR.
     shareCharge: v.optional(v.boolean()),
+    // The guest explicitly chose a bank notification (`codi_push` only).
+    guestNotification: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const order = await ctx.db.get(args.orderId);
 
     if (!order) {
       throw new ConvexError("Orden no encontrada");
+    }
+
+    if (args.guestNotification && args.method !== "codi_push") {
+      throw new ConvexError("Método inválido");
     }
 
     if (order.splitRole === "parent" || (order.splitRole === "share" && !args.shareCharge)) {
@@ -588,6 +594,7 @@ export const beginPayment = internalMutation({
       attemptId: args.attemptId,
       bankAccountId: args.bankAccountId,
       method: args.method,
+      guestNotification: args.guestNotification,
       status: "pending",
       amountCents: args.amountCents,
       currency: "MXN",

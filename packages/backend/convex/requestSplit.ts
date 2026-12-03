@@ -10,6 +10,7 @@ import {
   chargeDescription,
   guestCheckoutEnabled,
   guestCheckoutMock,
+  guestPushEnabled,
   isShareableRequest,
 } from "./lib/guestCheckout";
 import { makePublicId } from "./lib/identifiers";
@@ -682,6 +683,11 @@ export const getShare = query({
 
     const shown = active?.method === "codi_qr" && active.qrString ? active : null;
 
+    const shownPush =
+      active?.method === "codi_push" && active.guestNotification && guestPushEnabled()
+        ? { confirming: active.status === "processing", expiresAt: active.expiresAt ?? null }
+        : null;
+
     // Once the Request is stopped, "may still settle" uses the closure rule (published attempts
     // wait for the provider), so the guest is told we are confirming rather than that it is over.
     const pending = paid
@@ -689,6 +695,7 @@ export const getShare = query({
       : found.parent.closure
         ? ((await unresolvedSharePayments(ctx, found.claim, shareOrder))[0] ?? null)
         : await findUnresolvedPayment(ctx.db, shareOrder._id, now);
+    const unresolved = pending !== null && pending._id !== shown?._id && !shownPush;
 
     // What this phone has confirmed in this Request, so "Pagar otra parte" can state it exactly.
     const phoneClaims = await ctx.db
@@ -720,7 +727,10 @@ export const getShare = query({
       state: paid ? ("paid" as const) : open ? ("open" as const) : ("closed" as const),
       reference: chargeDescription(shareOrder, null),
       // An earlier attempt that may still settle: shown as non-payable, never replaced.
-      unresolved: pending !== null && pending._id !== shown?._id,
+      unresolved,
+      unresolvedMethod: unresolved ? (pending?.method ?? null) : null,
+      pushAvailable: guestPushEnabled(),
+      push: shownPush,
       attempt: shown
         ? {
             confirming: shown.status === "processing",
