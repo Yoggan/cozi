@@ -117,3 +117,28 @@ void it("derives waiting and confirming only from the attempt, never from the ch
   assert.match(waiting, /Esperando tu pago/);
   assert.doesNotMatch(waiting, /Estamos confirmando tu pago/);
 });
+
+void it("offers plain-Spanish CoDi activation help beside the saved QR and returns to the same Request", async () => {
+  const html = await render({
+    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+  });
+
+  assert.match(html, /¿No encuentras CoDi o tu banco no te deja pagar\?/);
+  assert.match(html, /busca <strong>CoDi<\/strong>/);
+  assert.match(html, /Si tu banco no ofrece CoDi/);
+  assert.match(html, /avísale a Mariana López/);
+  assert.match(html, /href="#pago-codi"[^>]*>Volver a mi cobro/);
+  assert.match(html, /id="pago-codi"/);
+  // Help keeps the existing attempt: the only start control is absent and no renewal copy appears.
+  assert.doesNotMatch(html, /Usar un código QR|Generar otro|nuevo código|enlace nuevo/);
+});
+
+void it("hides activation help before a QR exists and once the payment is being confirmed", async () => {
+  assert.doesNotMatch(await render({}), /¿No encuentras CoDi/);
+  assert.doesNotMatch(
+    await render({
+      attempt: { confirming: true, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+    }),
+    /¿No encuentras CoDi/,
+  );
+});

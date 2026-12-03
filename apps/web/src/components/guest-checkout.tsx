@@ -6,6 +6,7 @@ import qrcode from "qrcode-generator";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
+import { CodiActivationHelp } from "@/components/codi-activation-help";
 import { Amount, Avatar, Form } from "@/components/cozi";
 
 export type GuestCheckoutData = NonNullable<
@@ -130,7 +131,7 @@ export function GuestCheckout({
       )}
 
       {state === "open" && attempt && (
-        <section className="panel stack">
+        <section id="pago-codi" className="panel stack">
           <h2 className="section-title">Paga con CoDi</h2>
           {qrImage && (
             <figure className="space-y-2">
@@ -182,15 +183,9 @@ export function GuestCheckout({
             fallback="No pudimos revisar el pago. Intenta de nuevo."
             onSubmit={onRefresh}
           />
-          <details>
-            <summary className="cursor-pointer text-sm font-semibold">
-              ¿No encuentras CoDi en tu app?
-            </summary>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Busca «CoDi» en la sección de pagos o transferencias. Si tu banco lo ofrece, sigue sus
-              pasos de activación y vuelve a abrir este mismo enlace.
-            </p>
-          </details>
+          {!attempt.confirming && (
+            <CodiActivationHelp requesterName={requester.name} returnTo="#pago-codi" />
+          )}
         </section>
       )}
     </main>
