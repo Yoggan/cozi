@@ -71,7 +71,10 @@ export function GuestCheckout({
         </section>
       )}
 
-      {state === "closed" && !unresolved && <Notice title="Cobro cerrado" />}
+      {state === "closed" && !unresolved && checkout.closure && (
+        <ClosedRequest requesterName={requester.name} closure={checkout.closure} />
+      )}
+      {state === "closed" && !unresolved && !checkout.closure && <Notice title="Cobro cerrado" />}
       {state === "expired" && !unresolved && (
         <Notice
           title="Este cobro venció"
@@ -107,7 +110,8 @@ export function GuestCheckout({
         </section>
       )}
 
-      {state === "open" && checkout.split && split && (
+      {/* A stopped Request still tells a guest about their own share: paid, or being confirmed. */}
+      {(state === "open" || (state === "closed" && split?.share)) && checkout.split && split && (
         <GuestSplit checkout={{ ...checkout, split: checkout.split }} guest={split} />
       )}
 
@@ -143,5 +147,32 @@ export function GuestCheckout({
         />
       )}
     </main>
+  );
+}
+
+/**
+ * The requester stopped collecting. While payments already in progress are still being
+ * confirmed this says so (nothing else is accepted); once none can settle it reads "Cobro
+ * cerrado" with the confirmed share count.
+ */
+function ClosedRequest({
+  requesterName,
+  closure,
+}: {
+  requesterName: string;
+  closure: NonNullable<GuestCheckoutData["closure"]>;
+}) {
+  const count = `${closure.confirmedCount} de ${closure.groupSize} partes pagadas`;
+
+  return closure.final ? (
+    <Notice
+      title="Cobro cerrado"
+      text={`${count}. ${requesterName} dejó de cobrar lo que faltaba. No pagues con este enlace.`}
+    />
+  ) : (
+    <Notice
+      title={`${requesterName} dejó de cobrar`}
+      text={`${count}. Ya no se aceptan nuevas partes. Estamos confirmando los pagos que ya estaban en proceso; si ya pagaste, aquí aparecerá la confirmación.`}
+    />
   );
 }

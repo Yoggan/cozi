@@ -48,6 +48,11 @@ export default function SplitRequest({
   const unassigned = unassignedCents(totalCents, customAmounts);
   const problem = complete ? customSplitProblem(totalCents, customAmounts) : "Escribe cada monto";
 
+  // A stopped Request has its own panel (RequestClosure); shares can no longer be changed.
+  if (progress?.closure) {
+    return null;
+  }
+
   return (
     <section className="panel stack">
       <h2 className="section-title">Dividir el cobro</h2>
@@ -210,9 +215,10 @@ function Hint() {
   );
 }
 
-const shareLabels = {
+export const shareLabels = {
   available: "Disponible",
   reserved: "Reservada",
   confirming: "Confirmando pago",
   paid: "Pagada",
+  closed: "Sin cobrar",
 } as const;

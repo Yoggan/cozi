@@ -320,6 +320,7 @@ describe("guest checkout for an unassigned Request", () => {
       totalCents: 75_000,
       confirmedCents: 0,
       outstandingCents: 75_000,
+      closure: null,
       state: "open",
       live: true,
       mock: true,

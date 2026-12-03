@@ -11,6 +11,19 @@ export const SHARE_ABANDONED_MS = 30 * 60 * 1000;
 export type ReleaseEvidence = "never_issued" | "provider_closed";
 
 /**
+ * A CoDi QR that never got a Pey reference: no payer ever saw its code, and a closed attempt
+ * cannot be published later. Anything published stays unresolved, whatever its local status or
+ * timer says; only recorded provider closure can end that.
+ */
+export function neverIssued(payment: Doc<"payments">) {
+  return (
+    payment.method === "codi_qr" &&
+    !payment.peyReference &&
+    (payment.status === "pending" || payment.status === "failed" || payment.status === "expired")
+  );
+}
+
+/**
  * Affirmative evidence that a claimed, unpaid share can no longer settle, or `null` while that
  * is uncertain (the share then stays unavailable).
  *
@@ -54,12 +67,7 @@ export async function releaseEvidence(
       continue;
     }
 
-    const neverIssued =
-      payment.method === "codi_qr" &&
-      !payment.peyReference &&
-      (payment.status === "pending" || payment.status === "failed" || payment.status === "expired");
-
-    if (!neverIssued) {
+    if (!neverIssued(payment)) {
       return null;
     }
   }

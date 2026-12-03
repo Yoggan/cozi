@@ -19,6 +19,7 @@ const base: GuestCheckoutData = {
   unresolved: false,
   reference: "Cozi P2P · A1B2C3D4",
   attempt: null,
+  closure: null,
   split: null,
 };
 
@@ -265,4 +266,72 @@ void it("split: custom amounts are listed exactly, each to be confirmed before a
   assert.match(html, /\$300\.00/);
   assert.match(html, /\$100\.00/);
   assert.doesNotMatch(html, /type="tel"|name="phone"|Sí, pagaré este monto/);
+});
+
+const closedSplit = (
+  closure: NonNullable<GuestCheckoutData["closure"]>,
+): Partial<GuestCheckoutData> => ({
+  ...splitData,
+  state: "closed",
+  confirmedCents: 66_668,
+  outstandingCents: 33_333,
+  closure,
+  split: { ...splitData.split!, amounts: [], confirmedCount: closure.confirmedCount },
+});
+
+const paidShare = {
+  amountCents: 33_334,
+  state: "paid" as const,
+  reference: "Cozi P2P · 0F0F0F0F",
+  unresolved: false,
+  attempt: null,
+  paidCents: 33_334,
+  canPayAnother: false,
+};
+
+void it("closure: a finalized Request reads Cobro cerrado with the confirmed share count, and offers nothing", async () => {
+  const html = await render(closedSplit({ final: true, confirmedCount: 2, groupSize: 3 }), noClaim);
+
+  assert.match(html, /Cobro cerrado/);
+  assert.match(html, /2 de 3 partes pagadas/);
+  assert.match(html, /dejó de cobrar lo que faltaba/);
+  assert.doesNotMatch(
+    html,
+    /Elige tu parte|type="tel"|Usar un código QR|Guardar QR|Pagar otra parte|Cobro pagado/,
+  );
+});
+
+void it("closure: while payments in progress are confirmed it says so and never claims the Request is over", async () => {
+  const html = await render(
+    closedSplit({ final: false, confirmedCount: 1, groupSize: 3 }),
+    noClaim,
+  );
+
+  assert.match(html, /dejó de cobrar/);
+  assert.match(html, /1 de 3 partes pagadas/);
+  assert.match(html, /Estamos confirmando los pagos que ya estaban en proceso/);
+  assert.doesNotMatch(html, /Cobro cerrado|Elige tu parte|Usar un código QR|Pagar otra parte/);
+});
+
+void it("closure: a guest whose own share is paid keeps seeing it, without Pagar otra parte", async () => {
+  const html = await render(closedSplit({ final: true, confirmedCount: 2, groupSize: 3 }), {
+    ...noClaim,
+    share: paidShare,
+  });
+
+  assert.match(html, /Cobro cerrado/);
+  assert.match(html, /Tu parte está pagada/);
+  assert.doesNotMatch(html, /Pagar otra parte|Elige tu parte/);
+});
+
+void it("closure: a guest with a payment still being confirmed is told to wait, never to pay again", async () => {
+  const html = await render(closedSplit({ final: false, confirmedCount: 1, groupSize: 3 }), {
+    ...noClaim,
+    share: { ...paidShare, state: "closed", unresolved: true, paidCents: 0 },
+  });
+
+  assert.match(html, /Estamos confirmando tu pago/);
+  assert.match(html, /ni debes pagar de nuevo/);
+  assert.match(html, /Revisar estado/);
+  assert.doesNotMatch(html, /Guardar QR|Usar un código QR|Tu parte está pagada/);
 });

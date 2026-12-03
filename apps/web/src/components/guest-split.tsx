@@ -69,7 +69,25 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
     }
 
     if (share.state === "closed") {
-      return <Notice title="Este cobro ya no está disponible" />;
+      // An attempt that may still settle is awaited, never called over: a late payment counts.
+      return share.unresolved ? (
+        <section className="panel stack" role="status">
+          <h2 className="section-title">Estamos confirmando tu pago</h2>
+          <p className="text-muted-foreground">
+            Un pago de tu parte todavía podría confirmarse, así que no generamos otro código ni
+            debes pagar de nuevo. Esta página se actualiza sola.
+          </p>
+          <Form
+            className="stack"
+            submit="Revisar estado"
+            variant="secondary"
+            fallback="No pudimos revisar el pago. Intenta de nuevo."
+            onSubmit={guest.onRefresh}
+          />
+        </section>
+      ) : (
+        <Notice title="Este cobro ya no está disponible" />
+      );
     }
 
     if (share.attempt) {

@@ -67,9 +67,11 @@ export const getCheckout = query({
     const live = guestCheckoutEnabled();
     const progress = order.splitRole === "parent" ? await splitProgress(ctx, order) : null;
 
+    const closure = order.closure;
+
     const state = settled
       ? ("paid" as const)
-      : status === "cancelled"
+      : status === "cancelled" || closure
         ? ("closed" as const)
         : status === "expired"
           ? ("expired" as const)
@@ -125,6 +127,16 @@ export const getCheckout = query({
             verification: phoneVerifier() !== null,
           }
         : null,
+      // A stopped Request: `final` only once nothing can settle any more. Before that the guest
+      // is told we are confirming payments already in progress, never that it is over.
+      closure:
+        closure && !settled
+          ? {
+              final: closure.finalizedAt !== undefined,
+              confirmedCount: progress?.confirmedCount ?? 0,
+              groupSize: progress?.groupSize ?? 0,
+            }
+          : null,
       state,
       live,
       mock: guestCheckoutMock(),

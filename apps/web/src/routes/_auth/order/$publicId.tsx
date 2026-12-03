@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Amount, Empty, Form, Loading, Page, copyText } from "@/components/cozi";
 import OrderPayment, { useDeadline } from "@/components/order-payment";
 import OrderSplit from "@/components/order-split";
+import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
 import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
 
@@ -170,6 +171,7 @@ function OrderDetail({
           )}
         </>
       )}
+      {order.splitRole === "parent" && incoming && <RequestClosure orderId={order.orderId} />}
       {!order.splitRole && <OrderPayment order={order} status={status} />}
       {business && incoming && status === "paid" && (
         <Form

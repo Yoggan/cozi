@@ -655,6 +655,12 @@ export const cancel = mutation({
       throw new ConvexError("Este pedido tiene un pago confirmado pendiente de revisión");
     }
 
+    // A Request collected in shares is stopped with its own flow, which waits on outstanding
+    // attempts instead of cancelling over them.
+    if (order.splitRole) {
+      throw new ConvexError("Para dejar de cobrar este cobro usa Dejar de cobrar");
+    }
+
     const now = Date.now();
 
     if (order.businessId && order.paymentId) {

@@ -12,6 +12,7 @@ import {
   UNRESOLVED_ATTEMPT_MESSAGE,
 } from "../lib/guestCheckout";
 import { closeInventoryReservation, holdsInventory, reserveInventory } from "../lib/inventory";
+import { finalizeClosureIfResolved } from "../lib/requestClosure";
 import {
   BANK_ACCOUNT_TRANSITIONS,
   BILL_SPLIT_TRANSITIONS,
@@ -94,6 +95,11 @@ async function settleInvoice(
   });
 }
 
+/**
+ * A share that no longer counts toward its Request: its claim was released, or the requester
+ * stopped collecting and the closure already froze the totals. Money arriving for one is a
+ * support exception. During the wait before finalization a settlement still counts.
+ */
 async function isReleasedShare(ctx: MutationCtx, order: Doc<"orders"> | null) {
   if (order?.splitRole !== "share") {
     return false;
@@ -104,7 +110,13 @@ async function isReleasedShare(ctx: MutationCtx, order: Doc<"orders"> | null) {
     .withIndex("by_share_order", (q) => q.eq("shareOrderId", order._id))
     .unique();
 
-  return claim?.releasedAt !== undefined;
+  if (claim?.releasedAt !== undefined) {
+    return true;
+  }
+
+  const parent = order.splitParentId ? await ctx.db.get(order.splitParentId) : null;
+
+  return parent?.closure?.finalizedAt !== undefined;
 }
 
 /**
@@ -251,6 +263,7 @@ async function settlePayment(
 
     if (order.splitParentId) {
       await reconcileRequestSplit(ctx, order.splitParentId, options.paidAt ?? now);
+      await finalizeClosureIfResolved(ctx, order.splitParentId, now);
     }
 
     return {};
@@ -271,6 +284,11 @@ async function settlePayment(
         updatedAt: now,
       });
     }
+  }
+
+  // A stopped Request may have been waiting on this attempt.
+  if (order.splitParentId) {
+    await finalizeClosureIfResolved(ctx, order.splitParentId, now);
   }
 
   return {};
@@ -478,6 +496,16 @@ export const beginPayment = internalMutation({
 
     if (order.splitRole === "parent" || (order.splitRole === "share" && !args.shareCharge)) {
       throw new ConvexError("Este cobro se paga por partes desde su enlace");
+    }
+
+    // Stopping collection ends new attempts for every share, whoever asks and whatever the
+    // payer's own state. An attempt already out stays reconciling; nothing new is issued.
+    if (order.splitParentId) {
+      const parent = await ctx.db.get(order.splitParentId);
+
+      if (parent?.closure) {
+        throw new ConvexError("Quien te cobra dejó de cobrar. Ya no se generan nuevos pagos.");
+      }
     }
 
     if (order.totalCents !== args.amountCents) {

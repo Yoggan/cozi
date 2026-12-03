@@ -330,6 +330,22 @@ export default defineSchema({
     splitParentId: v.optional(v.id("orders")),
     // Bumped on every setup save; absent on Requests split before custom amounts (= 0).
     splitVersion: v.optional(v.number()),
+    // The requester stopped collecting a split Request. New claims and attempts stop at once;
+    // `finalizedAt` is set only when no attempt can still settle, which freezes the totals and
+    // allows one replacement. Absent on a Request that is still collecting.
+    closure: v.optional(
+      v.object({
+        requestedAt: v.number(),
+        finalizedAt: v.optional(v.number()),
+        confirmedCents: v.optional(v.number()),
+        confirmedCount: v.optional(v.number()),
+        shareCount: v.optional(v.number()),
+        remainingCents: v.optional(v.number()),
+        replacementOrderId: v.optional(v.id("orders")),
+      }),
+    ),
+    // Set on a Request the requester created explicitly to collect what a closed one left unpaid.
+    replacesOrderId: v.optional(v.id("orders")),
     status: orderStatusValidator,
     items: v.array(orderItemValidator),
     subtotalCents: v.number(),

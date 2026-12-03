@@ -4,7 +4,8 @@ import { isPublicObligation } from "./guestCheckout";
 import { releaseEvidence } from "./shareRelease";
 import { isOrderPaid } from "./stateMachines";
 
-type ShareStatus = "available" | "reserved" | "confirming" | "paid";
+// "closed": the requester stopped collecting, so this share is no longer offered or awaited.
+type ShareStatus = "available" | "reserved" | "confirming" | "paid" | "closed";
 
 /** A split Request that is reachable from its public link. */
 export async function loadSplitParent(ctx: QueryCtx, publicId: string) {
@@ -50,6 +51,16 @@ export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">, now = 
 
           status = latest?.status === "processing" ? "confirming" : "reserved";
         }
+      }
+
+      // Once stopped, nothing unclaimed is offered, and after finalization nothing is awaited.
+      // A claim still in flight keeps showing as reserved or confirming until it resolves.
+      if (
+        parent.closure &&
+        status !== "paid" &&
+        (parent.closure.finalizedAt !== undefined || !share.claimId)
+      ) {
+        status = "closed";
       }
 
       return { amountCents: share.amountCents, status };

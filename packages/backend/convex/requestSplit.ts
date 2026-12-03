@@ -22,6 +22,11 @@ import {
   phoneProofHash,
   phoneVerifier,
 } from "./lib/requestSplit";
+import {
+  finalizeClosureIfResolved,
+  unresolvedPaymentIds,
+  unresolvedSharePayments,
+} from "./lib/requestClosure";
 import { releaseEvidence } from "./lib/shareRelease";
 import type { ReleaseEvidence } from "./lib/shareRelease";
 import { loadSession, loadSplitParent, splitProgress } from "./lib/splitProgress";
@@ -39,7 +44,7 @@ const rateLimiter = new RateLimiter(components.rateLimiter, {
   verifyPhone: { kind: "fixed window", rate: 5, period: MINUTE },
 });
 
-async function getOwner(ctx: QueryCtx | MutationCtx) {
+export async function getOwner(ctx: QueryCtx | MutationCtx) {
   const identity = await ctx.auth.getUserIdentity();
 
   if (!identity) {
@@ -80,6 +85,10 @@ async function saveSplit(
 
   if (!isShareableRequest(order) || order.splitRole === "share") {
     throw new ConvexError("Solo un cobro sin pagador asignado puede dividirse en partes");
+  }
+
+  if (order.closure) {
+    throw new ConvexError("Este cobro ya se cerró. Crea uno nuevo para cobrar lo que falta.");
   }
 
   const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());
@@ -168,7 +177,29 @@ export const getRequesterProgress = query({
       return null;
     }
 
-    return await splitProgress(ctx, order);
+    const progress = await splitProgress(ctx, order);
+    const closure = order.closure;
+
+    if (!closure) {
+      return { ...progress, closure: null };
+    }
+
+    const final = closure.finalizedAt !== undefined;
+
+    const replacement = closure.replacementOrderId
+      ? await ctx.db.get(closure.replacementOrderId)
+      : null;
+
+    return {
+      ...progress,
+      closure: {
+        state: final ? ("closed" as const) : ("closing" as const),
+        // Payments still being confirmed: the closure waits on these, never on a clock.
+        pendingPaymentIds: final ? [] : await unresolvedPaymentIds(ctx, order),
+        remainingCents: final ? (closure.remainingCents ?? progress.outstandingCents) : null,
+        replacementPublicId: replacement?.publicId ?? null,
+      },
+    };
   },
 });
 
@@ -256,6 +287,10 @@ async function reserveShare(
   version?: number,
 ) {
   const status = effectiveOrderStatus(parent.status, orderDeadline(parent), now);
+
+  if (parent.closure) {
+    throw new ConvexError("Quien te cobra dejó de cobrar. Ya no se pueden reservar partes.");
+  }
 
   if (!isOrderOpen(status) || parent.settlementException) {
     throw new ConvexError("Este cobro ya no está disponible");
@@ -472,7 +507,8 @@ export const claimAnotherShare = mutation({
       args.operationKey,
     );
 
-    if (!claimId) {
+    // No version is sent here, so "changed" cannot happen: the amount is re-checked server-side.
+    if (!claimId || claimId === "changed") {
       return { status: "unavailable" as const };
     }
 
@@ -509,6 +545,9 @@ export const simulateProviderClosure = internalMutation({
     await ctx.db.patch(claim._id, {
       providerClosedPaymentIds: [...(claim.providerClosedPaymentIds ?? []), payment._id],
     });
+
+    // A stopped Request that was waiting only on this attempt can now close.
+    await finalizeClosureIfResolved(ctx, claim.parentId);
   },
 });
 
@@ -526,6 +565,10 @@ export const getChargeContext = internalQuery({
 
     if (isOrderPaid(status)) {
       throw new ConvexError("Tu parte ya está pagada");
+    }
+
+    if (parent.closure) {
+      throw new ConvexError("Quien te cobra dejó de cobrar. Ya no se generan nuevos pagos.");
     }
 
     if (status === "cancelled" || status === "expired" || shareOrder.settlementException) {
@@ -630,14 +673,22 @@ export const getShare = query({
     const now = Date.now();
     const paid = isOrderPaid(shareOrder.status);
     const status = effectiveOrderStatus(shareOrder.status, orderDeadline(shareOrder), now);
-    const open = !paid && isOrderOpen(status) && !shareOrder.settlementException;
+
+    const open =
+      !paid && isOrderOpen(status) && !shareOrder.settlementException && !found.parent.closure;
 
     const active =
       open && guestCheckoutEnabled() ? await findActivePayment(ctx.db, shareOrder._id, now) : null;
 
     const shown = active?.method === "codi_qr" && active.qrString ? active : null;
 
-    const pending = paid ? null : await findUnresolvedPayment(ctx.db, shareOrder._id, now);
+    // Once the Request is stopped, "may still settle" uses the closure rule (published attempts
+    // wait for the provider), so the guest is told we are confirming rather than that it is over.
+    const pending = paid
+      ? null
+      : found.parent.closure
+        ? ((await unresolvedSharePayments(ctx, found.claim, shareOrder))[0] ?? null)
+        : await findUnresolvedPayment(ctx.db, shareOrder._id, now);
 
     // What this phone has confirmed in this Request, so "Pagar otra parte" can state it exactly.
     const phoneClaims = await ctx.db
@@ -659,7 +710,8 @@ export const getShare = query({
 
     const parentOpen =
       isOrderOpen(effectiveOrderStatus(found.parent.status, orderDeadline(found.parent), now)) &&
-      !found.parent.settlementException;
+      !found.parent.settlementException &&
+      !found.parent.closure;
 
     return {
       amountCents: shareOrder.totalCents,
