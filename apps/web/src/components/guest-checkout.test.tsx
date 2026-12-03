@@ -124,6 +124,7 @@ void it("derives waiting and confirming only from the attempt, never from the ch
 const splitData: Partial<GuestCheckoutData> = {
   split: {
     groupSize: 3,
+    version: 1,
     amounts: [
       { amountCents: 33_334, available: 2 },
       { amountCents: 33_333, available: 1 },
@@ -206,4 +207,28 @@ void it("split: a confirmed share is paid while the group Request stays open", a
   assert.match(html, /Tu parte está pagada/);
   assert.match(html, /Haz tu primer cobro con Cozi/);
   assert.doesNotMatch(html, /Cobro pagado/);
+});
+
+void it("split: custom amounts are listed exactly, each to be confirmed before any phone", async () => {
+  const html = await render(
+    {
+      totalCents: 100_001,
+      outstandingCents: 100_001,
+      split: {
+        ...splitData.split!,
+        version: 2,
+        amounts: [
+          { amountCents: 60_001, available: 1 },
+          { amountCents: 30_000, available: 1 },
+          { amountCents: 10_000, available: 1 },
+        ],
+      },
+    },
+    noClaim,
+  );
+
+  assert.match(html, /\$600\.01/);
+  assert.match(html, /\$300\.00/);
+  assert.match(html, /\$100\.00/);
+  assert.doesNotMatch(html, /type="tel"|name="phone"|Sí, pagaré este monto/);
 });

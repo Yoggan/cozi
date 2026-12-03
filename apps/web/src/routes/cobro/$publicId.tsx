@@ -92,7 +92,7 @@ function GuestCheckoutPage() {
           const result = await claim({ publicId, ...input });
 
           if (result.status === "unavailable") {
-            return "unavailable";
+            return result.changed ? "changed" : "unavailable";
           }
 
           try {

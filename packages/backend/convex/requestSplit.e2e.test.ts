@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import type { Id } from "./_generated/dataModel";
 import type { BackendTest } from "../test-utils/harness";
 import {
   createTestBackend,
@@ -8,7 +9,13 @@ import {
   sendSignedPeyWebhook,
 } from "../test-utils/harness";
 import { api, internal } from "./_generated/api";
-import { allocateEqual, normalizeMxPhone, TEST_VERIFICATION_CODE } from "./lib/requestSplit";
+import {
+  allocateEqual,
+  customSplitProblem,
+  normalizeMxPhone,
+  TEST_VERIFICATION_CODE,
+  unassignedCents,
+} from "./lib/requestSplit";
 
 beforeEach(() => {
   vi.stubEnv("PEY_MODE", "mock");
@@ -472,5 +479,364 @@ describe("claimed share payment and progress", () => {
     await expect(
       t.action(api.pey.actions.createGuestShareCharge, { publicId, sessionToken: "guess" }),
     ).rejects.toThrow("Verifica tu teléfono");
+  });
+});
+
+// Custom amounts: $1,000.01 as 600.01 + 300.00 + 100.00 (all centavos, none equal).
+const CUSTOM = [60_001, 30_000, 10_000];
+
+const sharesOf = async (t: BackendTest, orderId: Id<"orders">) =>
+  (
+    await t.run((ctx) =>
+      ctx.db
+        .query("requestShares")
+        .withIndex("by_parent", (q) => q.eq("parentId", orderId))
+        .collect(),
+    )
+  ).map((share) => share.amountCents);
+
+const versionOf = async (t: BackendTest, publicId: string) =>
+  (await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.version ?? -1;
+
+const claimAt = (
+  t: BackendTest,
+  publicId: string,
+  phone: string,
+  amountCents: number,
+  version: number,
+) =>
+  t.action(api.requestSplit.verifyAndClaim, {
+    publicId,
+    phone,
+    code: TEST_VERIFICATION_CODE,
+    amountCents,
+    version,
+  });
+
+describe("custom amounts validation", () => {
+  test("adds up in centavos and reports what is still unassigned", () => {
+    expect(customSplitProblem(TOTAL, CUSTOM)).toBeNull();
+    expect(unassignedCents(TOTAL, [60_001, 30_000])).toBe(10_000);
+    expect(unassignedCents(TOTAL, [60_001, 30_000, 10_001])).toBe(-1);
+    expect(customSplitProblem(TOTAL, [60_001, 30_000])).toContain("Faltan $100.00 MXN");
+    expect(customSplitProblem(TOTAL, [60_001, 30_000, 10_001])).toContain("Te pasaste por $0.01");
+    // A single centavo short or over is never rounded away.
+    expect(customSplitProblem(TOTAL, [60_001, 30_000, 9999])).toContain("Faltan $0.01");
+  });
+
+  test("rejects unsupported counts and amounts", () => {
+    expect(customSplitProblem(TOTAL, [TOTAL])).toContain("entre 2 y 12");
+    expect(
+      customSplitProblem(
+        26_000,
+        Array.from({ length: 13 }, () => 2000),
+      ),
+    ).toContain("entre 2 y 12");
+    expect(customSplitProblem(TOTAL, [TOTAL - 999, 999])).toContain("al menos $10");
+    expect(customSplitProblem(TOTAL, [TOTAL - 1000.5, 1000.5])).toContain("centavos exactos");
+    expect(customSplitProblem(TOTAL, [Number.NaN, TOTAL])).toContain("centavos exactos");
+    expect(customSplitProblem(TOTAL, [TOTAL + 1000, -1000])).toContain("al menos $10");
+  });
+});
+
+describe("custom setup and correction on the same link", () => {
+  test("stores exact custom shares and corrects them on the same link before any claim", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
+
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: CUSTOM,
+    });
+    expect(await sharesOf(t, orderId)).toEqual(CUSTOM);
+
+    // Correct to another custom split, then back to equal: same Request, same link.
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: [50_000, 50_001],
+    });
+    expect(await sharesOf(t, orderId)).toEqual([50_000, 50_001]);
+
+    await requester.client.mutation(api.requestSplit.configureEqualSplit, {
+      orderId,
+      groupSize: 3,
+    });
+    expect(await sharesOf(t, orderId)).toEqual([33_334, 33_334, 33_333]);
+    expect((await requester.client.query(api.p2p.listActivity, {})).map((i) => i.publicId)).toEqual(
+      [publicId],
+    );
+  });
+
+  test("refuses bad sums with the unassigned amount and changes nothing", async () => {
+    const t = createTestBackend();
+    const { requester, orderId } = await setup(t, { groupSize: 0 });
+
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: CUSTOM,
+    });
+
+    await expect(
+      requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: [60_001, 30_000],
+      }),
+    ).rejects.toThrow("Faltan $100.00 MXN por asignar");
+    await expect(
+      requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: [60_001, 30_000, 10_001],
+      }),
+    ).rejects.toThrow("Te pasaste por");
+    await expect(
+      requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: [TOTAL - 999, 999],
+      }),
+    ).rejects.toThrow("al menos $10");
+
+    expect(await sharesOf(t, orderId)).toEqual(CUSTOM);
+  });
+
+  test("only the requester can set custom amounts; the guest-visible view lists amounts only", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
+
+    const stranger = await createUser(t, {
+      subject: "auth_split_stranger2",
+      name: "Pablo",
+      email: "pablo2@gmail.com",
+      handle: "pablo2",
+    });
+
+    await expect(
+      stranger.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: CUSTOM,
+      }),
+    ).rejects.toThrow("Orden no encontrada");
+
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: CUSTOM,
+    });
+
+    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.split).toMatchObject({
+      groupSize: 3,
+      amounts: [
+        { amountCents: 60_001, available: 1 },
+        { amountCents: 30_000, available: 1 },
+        { amountCents: 10_000, available: 1 },
+      ],
+    });
+  });
+
+  test("locks at the first claim and the claimed amount is exactly what was confirmed", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
+
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: CUSTOM,
+    });
+
+    const version = await versionOf(t, publicId);
+    const token = await claimAt(t, publicId, PHONE_A, 30_000, version);
+
+    expect(token.status).toBe("claimed");
+    await expect(
+      requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: [50_000, 50_001],
+      }),
+    ).rejects.toThrow("ya no se pueden cambiar");
+    await expect(
+      requester.client.mutation(api.requestSplit.configureEqualSplit, { orderId, groupSize: 2 }),
+    ).rejects.toThrow("ya no se pueden cambiar");
+    expect(await sharesOf(t, orderId)).toEqual(CUSTOM);
+
+    if (token.status !== "claimed") {
+      throw new Error("expected a claim");
+    }
+
+    expect(
+      await t.query(api.requestSplit.getShare, { publicId, sessionToken: token.sessionToken }),
+    ).toMatchObject({ amountCents: 30_000 });
+
+    await t.action(api.pey.actions.createGuestShareCharge, {
+      publicId,
+      sessionToken: token.sessionToken,
+    });
+    expect(
+      (await t.run((ctx) => ctx.db.query("payments").collect())).map((p) => p.amountCents),
+    ).toEqual([30_000]);
+
+    // A different custom amount is a separate share; the Request is paid only at the full total.
+    const rest = await Promise.all([
+      claimAt(t, publicId, PHONE_B, 60_001, version),
+      claimAt(t, publicId, "6441234569", 10_000, version),
+    ]);
+
+    expect(rest.map((result) => result.status)).toEqual(["claimed", "claimed"]);
+    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.amounts).toEqual(
+      [],
+    );
+  });
+});
+
+describe("stale choices after an edit", () => {
+  test("a choice made before an edit claims and charges nothing, even if the amount still exists", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
+
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: CUSTOM,
+    });
+
+    const seen = await versionOf(t, publicId);
+
+    // The requester corrects: 300.00 survives, but the group is no longer what the guest saw.
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: [30_000, 35_000, 35_001],
+    });
+
+    const before = await t.run((ctx) => ctx.db.query("orders").collect());
+
+    expect(await claimAt(t, publicId, PHONE_A, 30_000, seen)).toEqual({
+      status: "unavailable",
+      changed: true,
+    });
+    expect(await claimAt(t, publicId, PHONE_A, 60_001, seen)).toEqual({
+      status: "unavailable",
+      changed: true,
+    });
+
+    // Nothing was reserved, created or charged.
+    expect(await t.run((ctx) => ctx.db.query("orders").collect())).toHaveLength(before.length);
+    expect(await t.run((ctx) => ctx.db.query("requestClaims").collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("payments").collect())).toEqual([]);
+
+    // After seeing the new terms the guest confirms again and gets exactly that amount.
+    const fresh = await versionOf(t, publicId);
+
+    expect(fresh).toBeGreaterThan(seen);
+    expect(await claimAt(t, publicId, PHONE_A, 60_001, fresh)).toEqual({
+      status: "unavailable",
+    });
+    expect(await claimAt(t, publicId, PHONE_A, 35_001, fresh)).toMatchObject({ status: "claimed" });
+  });
+
+  test("an equal-split edit is also a new version", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t);
+    const seen = await versionOf(t, publicId);
+
+    await requester.client.mutation(api.requestSplit.configureEqualSplit, {
+      orderId,
+      groupSize: 3,
+    });
+
+    expect(await versionOf(t, publicId)).toBe(seen + 1);
+    expect(await claimAt(t, publicId, PHONE_A, 33_334, seen)).toMatchObject({ changed: true });
+  });
+
+  test("a guest who already holds a share recovers it after the terms locked", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
+
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: CUSTOM,
+    });
+
+    const version = await versionOf(t, publicId);
+
+    await claimAt(t, publicId, PHONE_A, 30_000, version);
+    expect(await claimAt(t, publicId, PHONE_A, 0, version + 5)).toMatchObject({
+      status: "recovered",
+    });
+  });
+});
+
+describe("editing racing a claim", () => {
+  test("whichever commits first wins; the loser never changes or charges a different amount", async () => {
+    for (const edit of [true, false]) {
+      const t = createTestBackend();
+      const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
+
+      await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: CUSTOM,
+      });
+
+      const seen = await versionOf(t, publicId);
+
+      const attempts = [
+        requester.client
+          .mutation(api.requestSplit.configureCustomSplit, {
+            orderId,
+            amountsCents: [30_000, 35_000, 35_001],
+          })
+          .then(
+            () => "edited" as const,
+            () => "locked" as const,
+          ),
+        claimAt(t, publicId, PHONE_A, 30_000, seen).then((result) => result),
+      ];
+
+      const [editResult, claimResult] = await Promise.all(edit ? attempts : attempts.toReversed());
+
+      const claim = edit ? claimResult : editResult;
+      const outcome = edit ? editResult : claimResult;
+      const shares = await sharesOf(t, orderId);
+      const claims = await t.run((ctx) => ctx.db.query("requestClaims").collect());
+
+      if (typeof claim === "string" || typeof outcome !== "string") {
+        throw new Error("unexpected shape");
+      }
+
+      if (claim.status === "claimed") {
+        // The claim committed first: terms are locked at what the guest confirmed.
+        expect(outcome).toBe("locked");
+        expect(shares).toEqual(CUSTOM);
+        expect(claims).toHaveLength(1);
+      } else {
+        // The edit committed first: the stale choice claimed nothing.
+        expect(outcome).toBe("edited");
+        expect(claim).toEqual({ status: "unavailable", changed: true });
+        expect(shares).toEqual([30_000, 35_000, 35_001]);
+        expect(claims).toHaveLength(0);
+      }
+    }
+  });
+});
+
+describe("backward compatibility", () => {
+  test("a Request split before versions existed and clients that send none still work", async () => {
+    const t = createTestBackend();
+    const { orderId, publicId } = await setup(t);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(orderId, { splitVersion: undefined });
+    });
+
+    expect(await versionOf(t, publicId)).toBe(0);
+    // An older client sends no version: the amount it confirmed is still the amount claimed.
+    expect(await claim(t, publicId, PHONE_A, 33_334)).toMatchObject({ status: "claimed" });
+    expect(await claimAt(t, publicId, PHONE_B, 33_334, 0)).toMatchObject({ status: "claimed" });
+  });
+
+  test("equal split keeps its arguments and result", async () => {
+    const t = createTestBackend();
+    const { requester, orderId } = await setup(t, { groupSize: 0 });
+
+    expect(
+      await requester.client.mutation(api.requestSplit.configureEqualSplit, {
+        orderId,
+        groupSize: 3,
+      }),
+    ).toMatchObject({ shares: [33_334, 33_334, 33_333] });
   });
 });

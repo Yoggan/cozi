@@ -328,6 +328,8 @@ export default defineSchema({
     // fixed portion a guest claimed. Neither can use the full checkout or an owner whole-total QR.
     splitRole: v.optional(v.union(v.literal("parent"), v.literal("share"))),
     splitParentId: v.optional(v.id("orders")),
+    // Bumped on every setup save; absent on Requests split before custom amounts (= 0).
+    splitVersion: v.optional(v.number()),
     status: orderStatusValidator,
     items: v.array(orderItemValidator),
     subtotalCents: v.number(),

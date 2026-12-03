@@ -31,6 +31,35 @@ export function allocateEqual(totalCents: number, groupSize: number): Array<numb
   return Array.from({ length: groupSize }, (_, index) => base + (index < remainder ? 1 : 0));
 }
 
+/** Centavos of the total no share covers yet. Negative when the shares exceed it. */
+export function unassignedCents(totalCents: number, amounts: Array<number>): number {
+  return totalCents - amounts.reduce((sum, cents) => sum + cents, 0);
+}
+
+const formatCents = (cents: number) => `$${(cents / 100).toFixed(2)} MXN`;
+
+/**
+ * Why custom amounts cannot be saved, or `null` when they can. All integer centavos: a
+ * supported group size, each share a chargeable amount, and together exactly the total.
+ */
+export function customSplitProblem(totalCents: number, amounts: Array<number>): string | null {
+  if (amounts.length < MIN_GROUP_SIZE || amounts.length > MAX_GROUP_SIZE) {
+    return `Elige entre ${MIN_GROUP_SIZE} y ${MAX_GROUP_SIZE} partes`;
+  }
+
+  if (!amounts.every((cents) => Number.isSafeInteger(cents) && cents >= MIN_SHARE_CENTS)) {
+    return "Cada parte debe ser de al menos $10 MXN, en centavos exactos";
+  }
+
+  const unassigned = unassignedCents(totalCents, amounts);
+
+  if (unassigned > 0) {
+    return `Faltan ${formatCents(unassigned)} por asignar`;
+  }
+
+  return unassigned < 0 ? `Te pasaste por ${formatCents(-unassigned)}` : null;
+}
+
 /** National Mexican mobile number as +52XXXXXXXXXX, or `null`. */
 export function normalizeMxPhone(raw: string): string | null {
   const digits = raw.replaceAll(/\D/g, "");

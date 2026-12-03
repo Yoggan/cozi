@@ -117,6 +117,8 @@ export const getCheckout = query({
       split: progress
         ? {
             groupSize: progress.groupSize,
+            // Sent back with the claim, so a choice made under older terms charges nothing.
+            version: order.splitVersion ?? 0,
             amounts: availableAmounts(progress),
             confirmedCount: progress.confirmedCount,
             reservedCount: progress.reservedCount,

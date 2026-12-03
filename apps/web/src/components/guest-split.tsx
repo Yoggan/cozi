@@ -10,12 +10,18 @@ type Checkout = NonNullable<FunctionReturnType<typeof api.guestCheckout.getCheck
 
 type SplitCheckout = Omit<Checkout, "split"> & { split: NonNullable<Checkout["split"]> };
 
-export type ClaimOutcome = "claimed" | "recovered" | "unavailable";
+// "changed": the requester corrected the amounts after this guest chose. Nothing was claimed.
+export type ClaimOutcome = "claimed" | "recovered" | "unavailable" | "changed";
 
 /** The guest's own claim (`undefined` while loading, `null` without one) and what they can do. */
 export type SplitGuest = {
   share: FunctionReturnType<typeof api.requestSplit.getShare> | undefined;
-  onClaim: (input: { phone: string; code: string; amountCents: number }) => Promise<ClaimOutcome>;
+  onClaim: (input: {
+    phone: string;
+    code: string;
+    amountCents: number;
+    version: number;
+  }) => Promise<ClaimOutcome>;
   onPay: () => Promise<void>;
   onRefresh: () => Promise<void>;
 };
@@ -32,6 +38,9 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
   const [confirmed, setConfirmed] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [taken, setTaken] = useState(false);
+  const [changed, setChanged] = useState(false);
+  // The terms the choice was made under, so a later edit is detected instead of charged.
+  const [chosenVersion, setChosenVersion] = useState(split.version);
 
   if (share) {
     if (share.state === "paid") {
@@ -113,7 +122,8 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
     );
   }
 
-  const ready = recovering || (chosen !== null && confirmed);
+  const stale = chosen !== null && chosenVersion !== split.version;
+  const ready = recovering || (chosen !== null && confirmed && !stale);
 
   return (
     <section className="panel stack">
@@ -124,9 +134,21 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
             Este cobro se divide en {split.groupSize} partes. Elige la que acordaste pagar; todavía
             no te pedimos tu número.
           </p>
+          {changed && (
+            <p role="status" className="text-sm font-semibold">
+              Quien te cobra cambió los montos. No se te cobró nada. Elige y confirma de nuevo tu
+              parte.
+            </p>
+          )}
           {taken && (
             <p role="status" className="text-sm font-semibold">
               Esa parte ya la tomó otra persona. Elige una de las que siguen disponibles.
+            </p>
+          )}
+          {/* The terms moved under a choice the guest already confirmed: they must pick again. */}
+          {stale && (
+            <p role="status" className="text-sm font-semibold">
+              Los montos cambiaron mientras elegías. Revisa las opciones y confirma de nuevo.
             </p>
           )}
           {split.amounts.length === 0 ? (
@@ -139,10 +161,12 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
                   <input
                     type="radio"
                     name="share"
-                    checked={chosen === option.amountCents}
+                    checked={chosen === option.amountCents && !stale}
                     onChange={() => {
                       setChosen(option.amountCents);
+                      setChosenVersion(split.version);
                       setConfirmed(false);
+                      setChanged(false);
                       setTaken(false);
                     }}
                   />
@@ -154,7 +178,7 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
               ))}
             </fieldset>
           )}
-          {chosen !== null && !confirmed && (
+          {chosen !== null && !confirmed && !stale && (
             <div className="stack">
               <p>
                 Vas a pagar <Amount cents={chosen} /> MXN. Confirma que es el monto que acordaste.
@@ -174,7 +198,14 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
               phone: field(data, "phone"),
               code: field(data, "code"),
               amountCents: recovering ? 0 : (chosen ?? 0),
+              version: recovering ? split.version : chosenVersion,
             });
+
+            if (outcome === "changed" && !recovering) {
+              setChanged(true);
+              setConfirmed(false);
+              setChosen(null);
+            }
 
             if (outcome === "unavailable") {
               setTaken(!recovering);
