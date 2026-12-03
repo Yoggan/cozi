@@ -4,6 +4,7 @@ import qrcode from "qrcode-generator";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
+import { CodiActivationHelp } from "@/components/codi-activation-help";
 import { Amount, Field, Form, field } from "@/components/cozi";
 
 /** The saved-QR payment steps. Shared by the full checkout and a claimed share. */
@@ -25,7 +26,7 @@ export function QrPayment({
   const qrImage = useMemo(() => codiQrImage(attempt.qrString, qrcode), [attempt.qrString]);
 
   return (
-    <section className="panel stack">
+    <section id="pago-codi" className="panel stack">
       <h2 className="section-title">Paga con CoDi</h2>
       {qrImage && (
         <figure className="space-y-2">
@@ -71,20 +72,9 @@ export function QrPayment({
         fallback="No pudimos revisar el pago. Intenta de nuevo."
         onSubmit={onRefresh}
       />
-      <details>
-        <summary className="cursor-pointer text-sm font-semibold">
-          ¿No encuentras CoDi en tu app?
-        </summary>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Busca «CoDi» en la sección de pagos o transferencias. Si tu banco lo ofrece, sigue sus
-          pasos de activación y vuelve a abrir este mismo enlace.
-        </p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Ya generamos este código, así que no podemos cambiar a una notificación de tu banco: no
-          sabemos si aún puede pagarse y podrías pagar dos veces. Usa este QR o espera su
-          confirmación.
-        </p>
-      </details>
+      {!attempt.confirming && (
+        <CodiActivationHelp requesterName={requesterName} returnTo="#pago-codi" />
+      )}
     </section>
   );
 }
