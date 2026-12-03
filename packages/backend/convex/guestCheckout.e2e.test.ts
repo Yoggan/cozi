@@ -220,7 +220,7 @@ describe("guest checkout opt-in", () => {
 
     await expect(
       requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
-    ).rejects.toThrow("aún podría pagarse");
+    ).rejects.toThrow("no podemos asegurar");
     await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
 
     // A resolved attempt does not block it, and the guest still sees no old QR.
@@ -228,6 +228,34 @@ describe("guest checkout opt-in", () => {
     await expect(
       requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
     ).rejects.toThrow("ya no está abierto");
+  });
+
+  test("a legacy code that expired only locally still blocks opt-in and settles as a private payment", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t, { share: false });
+
+    await requester.client.action(api.pey.actions.createCodiCharge, { orderId, method: "qr" });
+    await lapseQr(t, 60 * 60_000);
+    await t.run(async (ctx) => {
+      const [payment] = await ctx.db.query("payments").collect();
+
+      if (payment) {
+        await ctx.db.patch(payment._id, { status: "expired" });
+      }
+    });
+
+    // The QR was shown, and a local "expired" proves nothing about the bank: nothing to expose.
+    await expect(
+      requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
+    ).rejects.toThrow("no podemos asegurar");
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+
+    // It can still be paid late: the Request settles as the private one it always was.
+    await qrPaid(t, 750);
+
+    expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({ status: "paid" });
+    expect(await payments(t)).toHaveLength(1);
+    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
   });
 
   test("an unpublished code left behind is closed when the Request goes public", async () => {
@@ -263,7 +291,7 @@ describe("guest checkout opt-in", () => {
     expect(started).toMatchObject({ existing: false, publicObligation: false });
     await expect(
       a.requester.client.mutation(api.p2p.enablePublicCheckout, { orderId: a.orderId }),
-    ).rejects.toThrow("aún podría pagarse");
+    ).rejects.toThrow("no podemos asegurar");
 
     // Opt-in first: an issuance that read the Request earlier is judged public, in-transaction.
     const second = createTestBackend();

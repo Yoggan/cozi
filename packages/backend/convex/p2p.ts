@@ -16,7 +16,7 @@ import {
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { closeUnpublishedAttempts } from "./pey/mutations";
-import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
+import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
 
@@ -278,11 +278,16 @@ export const enablePublicCheckout = mutation({
       throw new ConvexError("Este cobro ya no está abierto");
     }
 
-    // An attempt made before the link existed was meant for one payer in person: it must not
-    // become the public one. Same transaction as the flag, so no issuance can slip between.
-    if (await findUnresolvedPayment(ctx.db, order._id)) {
+    // A code or push shown before the link existed was meant for one payer in person, and a
+    // local failed/expired is no proof it can't still be paid, so it could settle against a
+    // public attempt. Refuse unless every earlier attempt is provably unpublished (closed
+    // below). Same transaction as the flag, so no issuance can slip between.
+    if (
+      (await findUnresolvedPayment(ctx.db, order._id)) ||
+      (await findExposedAttempt(ctx.db, order._id))
+    ) {
       throw new ConvexError(
-        "Hay un cobro generado que aún podría pagarse. Espera a que se confirme antes de compartir el enlace.",
+        "Ya se generó un cobro para este pedido y no podemos asegurar que ya no se pueda pagar. Crea un cobro nuevo para compartirlo con un enlace.",
       );
     }
 
