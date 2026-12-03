@@ -170,6 +170,7 @@ export function GuestCheckout({
 
       {state === "open" && attempt && !checkout.split && (
         <QrPayment
+          pushAvailable={checkout.pushAvailable}
           attempt={attempt}
           amountCents={outstandingCents}
           reference={checkout.reference}

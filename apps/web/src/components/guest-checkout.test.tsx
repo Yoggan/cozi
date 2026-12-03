@@ -301,6 +301,9 @@ const paidShare = {
   attempt: null,
   paidCents: 33_334,
   canPayAnother: false,
+  push: null,
+  unresolvedMethod: null,
+  pushAvailable: false,
 };
 
 void it("closure: a finalized Request reads Cobro cerrado with the confirmed share count, and offers nothing", async () => {

@@ -8,7 +8,7 @@ import {
   chargeDescription,
   guestCheckoutEnabled,
   guestCheckoutMock,
-  guestPushEnabled,
+  guestPaymentView,
   isPublicObligation,
 } from "./lib/guestCheckout";
 import { phoneVerifier } from "./lib/requestSplit";
@@ -87,33 +87,10 @@ export const getCheckout = query({
         ? await findActivePayment(ctx.db, order._id, now)
         : null;
 
-    const shown =
-      active?.method === "codi_qr" && active.qrString
-        ? { ...active, qrString: active.qrString }
-        : null;
-
-    // The guest's own bank notification, while its window is open. Only the explicit stub
-    // serves one; an owner push is never shown as the guest's.
-    const shownPush =
-      active?.method === "codi_push" && active.guestNotification && guestPushEnabled()
-        ? { confirming: active.status === "processing", expiresAt: active.expiresAt ?? null }
-        : null;
-
     // An earlier attempt that may still settle, even if its timer lapsed or the Request has
     // since closed. The guest sees it as unresolved and non-payable; late settlement still counts.
     const pending =
       settled || progress ? null : await findUnresolvedPayment(ctx.db, order._id, now);
-
-    const unresolved = pending !== null && pending._id !== shown?._id && !shownPush;
-
-    const attempt = shown
-      ? {
-          // "processing" means the provider saw the payment but has not settled it yet.
-          confirming: shown.status === "processing",
-          qrString: shown.qrString,
-          expiresAt: shown.expiresAt ?? null,
-        }
-      : null;
 
     return {
       publicId: order.publicId,
@@ -148,13 +125,8 @@ export const getCheckout = query({
       state,
       live,
       mock: guestCheckoutMock(),
-      unresolved,
-      // What is out there, so the guest is told to approve a notification or use a QR.
-      unresolvedMethod: unresolved ? (pending?.method ?? null) : null,
-      pushAvailable: guestPushEnabled(),
       reference: chargeDescription(order, null),
-      attempt,
-      push: shownPush,
+      ...guestPaymentView(active, pending),
     };
   },
 });

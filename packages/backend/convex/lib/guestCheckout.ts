@@ -82,3 +82,31 @@ export function holdsPublicAttemptOpen(
     order && isPublicObligation(order) && (status === "failed" || status === "expired"),
   );
 }
+
+/** Public payment details shared by full checkout and verified split shares. */
+export function guestPaymentView(active: Doc<"payments"> | null, pending: Doc<"payments"> | null) {
+  const status = active && {
+    confirming: active.status === "processing",
+    expiresAt: active.expiresAt ?? null,
+  };
+
+  const attempt =
+    active?.method === "codi_qr" && active.qrString && status
+      ? { ...status, qrString: active.qrString }
+      : null;
+
+  const pushAvailable = guestPushEnabled();
+
+  const push =
+    active?.method === "codi_push" && active.guestNotification && pushAvailable ? status : null;
+
+  const unresolved = pending !== null && !(pending._id === active?._id && (attempt || push));
+
+  return {
+    attempt,
+    push,
+    unresolved,
+    unresolvedMethod: unresolved ? (pending?.method ?? null) : null,
+    pushAvailable,
+  };
+}

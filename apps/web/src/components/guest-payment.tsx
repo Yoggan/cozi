@@ -14,6 +14,7 @@ export function QrPayment({
   reference,
   requesterName,
   fileName,
+  pushAvailable,
   onRefresh,
 }: {
   attempt: { confirming: boolean; qrString: string };
@@ -21,6 +22,7 @@ export function QrPayment({
   reference: string;
   requesterName: string;
   fileName: string;
+  pushAvailable: boolean;
   onRefresh: () => Promise<void>;
 }) {
   const qrImage = useMemo(() => codiQrImage(attempt.qrString, qrcode), [attempt.qrString]);
@@ -72,6 +74,12 @@ export function QrPayment({
         fallback="No pudimos revisar el pago. Intenta de nuevo."
         onSubmit={onRefresh}
       />
+      {!attempt.confirming && pushAvailable && (
+        <p className="text-sm text-muted-foreground">
+          Ya generamos este código y no podemos cambiar a una notificación de tu banco mientras
+          todavía pueda pagarse. Usa este QR o espera la confirmación.
+        </p>
+      )}
       {!attempt.confirming && (
         <CodiActivationHelp requesterName={requesterName} returnTo="#pago-codi" />
       )}

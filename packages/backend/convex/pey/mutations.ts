@@ -12,7 +12,11 @@ import {
   UNRESOLVED_ATTEMPT_MESSAGE,
 } from "../lib/guestCheckout";
 import { closeInventoryReservation, holdsInventory, reserveInventory } from "../lib/inventory";
-import { finalizeClosureIfResolved } from "../lib/requestClosure";
+import {
+  finalizeClosureIfResolved,
+  isReleasedShare,
+  settleRequestShare,
+} from "../lib/requestClosure";
 import {
   BANK_ACCOUNT_TRANSITIONS,
   BILL_SPLIT_TRANSITIONS,
@@ -93,30 +97,6 @@ async function settleInvoice(
     lastChargeError: undefined,
     updatedAt: now,
   });
-}
-
-/**
- * A share that no longer counts toward its Request: its claim was released, or the requester
- * stopped collecting and the closure already froze the totals. Money arriving for one is a
- * support exception. During the wait before finalization a settlement still counts.
- */
-async function isReleasedShare(ctx: MutationCtx, order: Doc<"orders"> | null) {
-  if (order?.splitRole !== "share") {
-    return false;
-  }
-
-  const claim = await ctx.db
-    .query("requestClaims")
-    .withIndex("by_share_order", (q) => q.eq("shareOrderId", order._id))
-    .unique();
-
-  if (claim?.releasedAt !== undefined) {
-    return true;
-  }
-
-  const parent = order.splitParentId ? await ctx.db.get(order.splitParentId) : null;
-
-  return parent?.closure?.finalizedAt !== undefined;
 }
 
 /**
@@ -262,8 +242,7 @@ async function settlePayment(
     }
 
     if (order.splitParentId) {
-      await reconcileRequestSplit(ctx, order.splitParentId, options.paidAt ?? now);
-      await finalizeClosureIfResolved(ctx, order.splitParentId, now);
+      await settleRequestShare(ctx, order.splitParentId, options.paidAt ?? now, now);
     }
 
     return {};
@@ -316,34 +295,6 @@ export async function returnDuplicatePayment(ctx: MutationCtx, payment: Doc<"pay
 }
 
 /** The split Request is paid when every share is confirmed; idempotent, so a replay is a no-op. */
-async function reconcileRequestSplit(ctx: MutationCtx, parentId: Id<"orders">, paidAt: number) {
-  const parent = await ctx.db.get(parentId);
-
-  if (!parent || isOrderPaid(parent.status)) {
-    return;
-  }
-
-  const shares = await ctx.db
-    .query("requestShares")
-    .withIndex("by_parent", (q) => q.eq("parentId", parentId))
-    .collect();
-
-  let paidCents = 0;
-
-  for (const share of shares) {
-    const claim = share.claimId ? await ctx.db.get(share.claimId) : null;
-    const order = claim ? await ctx.db.get(claim.shareOrderId) : null;
-
-    if (order && isOrderPaid(order.status)) {
-      paidCents += order.totalCents;
-    }
-  }
-
-  if (paidCents >= parent.totalCents) {
-    await ctx.db.patch(parent._id, { status: "paid", paidAt, updatedAt: Date.now() });
-  }
-}
-
 async function reconcileBillSplit(ctx: MutationCtx, billSplitId: Id<"billSplits">, now: number) {
   const split = await ctx.db.get(billSplitId);
 

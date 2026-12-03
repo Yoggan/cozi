@@ -103,6 +103,7 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
         <>
           <ShareAmount cents={share.amountCents} />
           <QrPayment
+            pushAvailable={share.pushAvailable}
             attempt={share.attempt}
             amountCents={share.amountCents}
             reference={share.reference}

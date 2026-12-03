@@ -100,3 +100,66 @@ export async function finalizeClosureIfResolved(
 
   return true;
 }
+
+/**
+ * A share that no longer counts toward its Request: its claim was released, or the requester
+ * stopped collecting and the closure already froze the totals. Money arriving for one is a
+ * support exception. During the wait before finalization a settlement still counts.
+ */
+export async function isReleasedShare(ctx: MutationCtx, order: Doc<"orders"> | null) {
+  if (order?.splitRole !== "share") {
+    return false;
+  }
+
+  const claim = await ctx.db
+    .query("requestClaims")
+    .withIndex("by_share_order", (q) => q.eq("shareOrderId", order._id))
+    .unique();
+
+  if (claim?.releasedAt !== undefined) {
+    return true;
+  }
+
+  const parent = order.splitParentId ? await ctx.db.get(order.splitParentId) : null;
+
+  return parent?.closure?.finalizedAt !== undefined;
+}
+
+async function reconcileRequestSplit(ctx: MutationCtx, parentId: Id<"orders">, paidAt: number) {
+  const parent = await ctx.db.get(parentId);
+
+  if (!parent || isOrderPaid(parent.status)) {
+    return;
+  }
+
+  const shares = await ctx.db
+    .query("requestShares")
+    .withIndex("by_parent", (q) => q.eq("parentId", parentId))
+    .collect();
+
+  let paidCents = 0;
+
+  for (const share of shares) {
+    const claim = share.claimId ? await ctx.db.get(share.claimId) : null;
+    const order = claim ? await ctx.db.get(claim.shareOrderId) : null;
+
+    if (order && isOrderPaid(order.status)) {
+      paidCents += order.totalCents;
+    }
+  }
+
+  if (paidCents >= parent.totalCents) {
+    await ctx.db.patch(parent._id, { status: "paid", paidAt, updatedAt: Date.now() });
+  }
+}
+
+/** Applies the confirmed share to its parent, then advances any pending closure. */
+export async function settleRequestShare(
+  ctx: MutationCtx,
+  parentId: Id<"orders">,
+  paidAt: number,
+  now: number,
+) {
+  await reconcileRequestSplit(ctx, parentId, paidAt);
+  await finalizeClosureIfResolved(ctx, parentId, now);
+}
