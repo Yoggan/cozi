@@ -14,6 +14,7 @@ const base: GuestCheckoutData = {
   outstandingCents: 75_000,
   state: "open",
   live: true,
+  mock: false,
   unresolved: false,
   reference: "Cozi P2P · A1B2C3D4",
   attempt: null,
@@ -88,12 +89,24 @@ void it("never shows a QR or a start button while an earlier attempt may still s
   assert.match(html, /Revisar estado/);
   assert.doesNotMatch(html, /Usar un código QR|Guardar QR|Cobro pagado/);
 
-  // A closed or expired Request with a possibly payable earlier attempt says so too.
-  const expired = await render({ state: "expired", unresolved: true });
+  // A closed or expired Request with a possibly payable earlier attempt waits, never renews.
+  for (const state of ["expired", "closed", "unavailable"] as const) {
+    const waiting = await render({ state, unresolved: true });
 
-  assert.match(expired, /Este cobro venció/);
-  assert.match(expired, /Estamos verificando un pago anterior/);
-  assert.doesNotMatch(expired, /Cobro pagado/);
+    assert.match(waiting, /Estamos verificando un pago anterior/);
+    assert.match(waiting, /ni debes pagar de nuevo/);
+    assert.match(waiting, /avísale a Mariana López/);
+    assert.doesNotMatch(
+      waiting,
+      /enlace nuevo|cobro nuevo|nuevo cobro|venció|Cobro cerrado|Cobro pagado/,
+    );
+  }
+});
+
+void it("labels the explicit development stub so nobody mistakes it for a real charge", async () => {
+  assert.match(await render({ mock: true }), /Modo de pruebas/);
+  assert.doesNotMatch(await render({}), /Modo de pruebas/);
+  assert.doesNotMatch(await render({ mock: true, state: "paid" }), /Modo de pruebas/);
 });
 
 void it("derives waiting and confirming only from the attempt, never from the checkout click", async () => {

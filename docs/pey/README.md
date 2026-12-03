@@ -89,6 +89,21 @@ In the Convex dashboard, run the internal query `pey/queries:listReconciliationI
 
 Use the payment and order IDs to investigate the existing attempt before taking action. A terminal provider update clears the issue, including when a signed webhook arrives late. Attaching provider references also clears the issue and makes the attempt eligible for reconciliation again.
 
+## Guest Checkout: Live Pilot Gaps
+
+A public Request (an unassigned personal Request anyone with the `/cobro/<id>` link can pay) allows one payable attempt at a time. While an attempt may still settle, Cozi issues no replacement, renewal or second charge, for the guest or the owner, and tells both to wait instead of renewing or paying again. Only a confirmed payment moves it. Cozi's own never-published QR (no Pey reference, so its code was never shown to anyone) is the one thing it closes itself, and a QR whose creation response never arrived can be retried.
+
+Collections stay off against the real provider until `COZI_GUEST_CHECKOUT_LIVE=true`. `PEY_MODE=mock` is the only mock: a missing `PEY_API_KEY` never turns the flag into a stub.
+
+These Pey behaviors are undocumented and must be answered before the pilot trusts them. Until then an attempt that never pays stays unresolved and surfaces as a reconciliation issue (`pey/queries:listReconciliationIssues`) for support, with no timer that releases it:
+
+- Whether CoDi QR or push sends failed or expired events, and what they mean. Cozi ignores them for public Requests, whatever identifier matched (including the Request reference alone).
+- Whether the QR transaction history can say a QR is no longer payable. An empty history means unpaid, not closed.
+- Whether a 4xx from `POST /codi/pn` or `/codi/qr` guarantees nothing was sent to the payer's bank. Cozi never treats it as proof for a public push.
+- How long the bank accepts a payment after a QR's stated expiry and after a push's window, and whether a late payment is still deposited.
+- A supported way to cancel or void an outstanding QR or push, which would let support close an attempt safely.
+- What support should do with a payment that arrives after the Request was cancelled or expired.
+
 ## Changelog Highlights
 
 - **Bank Accounts API**: Added `POST /bank-account`, `GET /bank-account/:id`, the `bank.account.updated` webhook, and optional `bankAccountId` on `POST /codi/qr` and `POST /codi/pn`.
@@ -103,6 +118,6 @@ Use the payment and order IDs to investigate the existing attempt before taking 
 - **Reservation at checkout:** When a business order becomes payable (`beginPayment`), tracked products (`stock !== undefined`) increment `products.reservedStock` atomically and record `payments.reservedItems`. Untracked products (`stock === undefined`) are omitted and remain unlimited.
 - **Consumption & release via canonical reconciliation:** All inventory transitions run inside the shared transactional `settlePayment` path (`closeInventoryReservation` stamps `payments.reservationClosedAt` so each reservation is closed at most once).
   - Expiring CoDi QRs are reconciled by the canonical `reconciliation.ts` / `paymentLookup.ts` / `reconcilePayments` / `applyProviderStatus` pipeline with no separate per-payment polling loop.
-  - Unpublished QR/link attempts expire after 2 minutes; unpublished `codi_push` attempts with ambiguous provider errors (network/429/5xx) release after 15 minutes (`UNPUBLISHED_PUSH_PAYMENT_MS`), while definitive 4xx rejections release immediately.
+  - Unpublished QR/link attempts expire after 2 minutes; unpublished `codi_push` attempts with ambiguous provider errors (network/429/5xx) release after 15 minutes (`UNPUBLISHED_PUSH_PAYMENT_MS`), while definitive 4xx rejections release immediately (business orders only; a public Request never releases on an HTTP code).
 - **Late confirmation after release (`succeeded_after_release`):** If Pey confirms `succeeded` after a tracked reservation was already released and the order is still unpaid, `settlePayment` preserves the confirmed payment (`status: "succeeded"`) and records `settlementException: "succeeded_after_release"` on both `payments` and `orders`. New checkout attempts and cancellation are blocked until reviewed (or cleared if Pey later reports `refunded`).
 - **Legacy in-flight holds:** Payments created before reservations deployed have `reservedItems === undefined`. On settlement, `reconcileOrderInventoryOnSettlement` consumes any active reservations held by newer attempts on the same order first, then deducts any remaining unreserved tracked quantities (including products that enabled stock tracking mid-checkout) clamped to `reservedStock` so unrelated orders' holds are never violated.

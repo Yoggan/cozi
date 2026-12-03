@@ -10,7 +10,7 @@ import type { ActionCtx } from "../_generated/server";
 import { expiryFromMinutes } from "../lib/expiry";
 import {
   chargeDescription,
-  guestCheckoutLive,
+  guestCheckoutEnabled,
   isPublicObligation,
   UNRESOLVED_ATTEMPT_MESSAGE,
 } from "../lib/guestCheckout";
@@ -138,15 +138,18 @@ async function issueCodiCharge(
     console.error("Error creando cobro CoDi", error);
 
     // Si se perdió la respuesta de un push (timeout/429/5xx), Pey pudo haberlo enviado
-    // al banco; la reserva se libera al vencer su ventana en expireUnpublished. En un cobro
-    // público el intento ambiguo sigue sin resolver y bloquea cualquier reemplazo.
-    // Ante un rechazo definitivo 4xx de Pey, la liberamos de inmediato. Un QR perdido nunca
-    // llegó a nadie, así que no puede pagarse.
+    // al banco; la reserva se libera al vencer su ventana en expireUnpublished. Ante un
+    // rechazo 4xx de un cobro de negocio la liberamos de inmediato. Un cobro público nunca
+    // se libera por el código HTTP (no hay prueba de que no se entregó): sigue sin resolver
+    // y bloquea cualquier reemplazo. Un QR perdido jamás se mostró (su código solo llega en la
+    // respuesta que no recibimos), así que no puede pagarse y es seguro reintentarlo.
+    const publicObligation = isPublicObligation(data.order);
+
     const mayBeAtBank =
       args.method === "push" &&
-      (isPublicObligation(data.order) || Boolean(started.payment.reservedItems?.length));
+      (publicObligation || Boolean(started.payment.reservedItems?.length));
 
-    if (!mayBeAtBank || isDefinitiveProvisioningFailure(error)) {
+    if (!mayBeAtBank || (!publicObligation && isDefinitiveProvisioningFailure(error))) {
       await ctx.runMutation(internal.pey.mutations.failPayment, {
         paymentId: started.payment._id,
         reason: "No se pudo generar el cobro CoDi",
@@ -255,7 +258,7 @@ export const refreshPayment = action({
 export const createGuestCodiCharge = action({
   args: { publicId: v.string(), supportsQrString: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<{ reused: boolean }> => {
-    if (!guestCheckoutLive()) {
+    if (!guestCheckoutEnabled()) {
       throw new ConvexError("Los pagos desde este enlace aún no están disponibles.");
     }
 

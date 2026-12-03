@@ -1,6 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
+import { useEffect } from "react";
 
 import { Empty, Loading, Page } from "@/components/cozi";
 import { GuestCheckout } from "@/components/guest-checkout";
@@ -17,6 +18,24 @@ function GuestCheckoutPage() {
   const checkout = useQuery(api.guestCheckout.getCheckout, { publicId });
   const start = useAction(api.pey.actions.createGuestCodiCharge);
   const refresh = useAction(api.pey.actions.refreshGuestPayment);
+
+  // Late settlement can arrive after the page opened: keep asking Pey while an attempt is out.
+  const watching = Boolean(
+    checkout && checkout.state !== "paid" && (checkout.unresolved || checkout.attempt),
+  );
+
+  useEffect(() => {
+    if (!watching) {
+      return;
+    }
+
+    const timer = window.setInterval(
+      () => void refresh({ publicId }).catch(() => undefined),
+      15_000,
+    );
+
+    return () => window.clearInterval(timer);
+  }, [watching, refresh, publicId]);
 
   if (checkout === undefined) {
     return (

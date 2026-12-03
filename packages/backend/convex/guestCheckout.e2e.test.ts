@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { BackendTest } from "../test-utils/harness";
 import {
@@ -8,6 +8,11 @@ import {
   sendSignedPeyWebhook,
 } from "../test-utils/harness";
 import { api, internal } from "./_generated/api";
+
+// The development stub is explicit (`PEY_MODE=mock`); tests that go live override it.
+beforeEach(() => {
+  vi.stubEnv("PEY_MODE", "mock");
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -102,6 +107,7 @@ describe("guest checkout for an unassigned Request", () => {
       outstandingCents: 75_000,
       state: "open",
       live: true,
+      mock: true,
       unresolved: false,
       reference: `Cozi P2P · ${publicId.slice(0, 8).toUpperCase()}`,
       attempt: null,
@@ -244,7 +250,7 @@ describe("guest checkout for an unassigned Request", () => {
     expect(batch[0]?.expiresAt).toBeUndefined();
   });
 
-  test("a replacement is allowed only after the provider itself closes the attempt", async () => {
+  test("no provider failed or expired report closes a public attempt, by any identifier", async () => {
     const t = createTestBackend();
     const { publicId } = await setupRequest(t);
 
@@ -254,18 +260,48 @@ describe("guest checkout for an unassigned Request", () => {
 
     const [first] = await payments(t);
 
-    // A signed provider event reporting the QR closed is the evidence a replacement needs.
-    const closed = await sendSignedPeyWebhook(t, {
-      type: "codi.qr.expired",
-      data: { codiQrId: first?.peyCodiId ?? "", status: "expired" },
+    // CoDi failed/expired events are undocumented: matched by QR id or by the Request
+    // reference alone, none of them proves the code can no longer be paid.
+    const reports = [
+      { type: "codi.qr.expired", data: { codiQrId: first?.peyCodiId ?? "", status: "expired" } },
+      { type: "codi.qr.failed", data: { codiQrId: first?.peyCodiId ?? "", status: "failed" } },
+      { type: "payment.failed", data: { reference: publicId, status: "failed" } },
+      { type: "payment.expired", data: { reference: publicId, status: "expired" } },
+    ];
+
+    for (const report of reports) {
+      const result = await sendSignedPeyWebhook(t, report);
+
+      expect(result.body).toMatchObject({ ok: true, outcome: "ignored" });
+    }
+
+    // A provider lookup reporting the same is equally inconclusive.
+    await t.mutation(internal.pey.mutations.applyProviderStatus, {
+      paymentId: first!._id,
+      status: "expired",
     });
 
-    expect(closed.body).toMatchObject({ ok: true });
+    expect((await payments(t)).map((payment) => payment.status)).toEqual(["pending"]);
 
-    const replacement = await t.action(api.pey.actions.createGuestCodiCharge, { publicId });
+    await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
+      "pago anterior por confirmar",
+    );
 
-    expect(replacement.reused).toBe(false);
-    expect(await payments(t)).toHaveLength(2);
+    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+      unresolved: true,
+      attempt: null,
+    });
+
+    // The confirmed payment still settles it, matched by either identifier.
+    const paid = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: { codiQrId: first?.peyCodiId ?? "", amount: 750, currency: "MXN" },
+    });
+
+    expect(paid.body).toEqual({ ok: true, outcome: "processed" });
+    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+      state: "paid",
+    });
   });
 
   test("an owner push for the same Request is never shown to a guest as a QR", async () => {
@@ -375,7 +411,7 @@ describe("guest checkout for an unassigned Request", () => {
     expect(await payments(t)).toHaveLength(1);
   });
 
-  test("a definitive Pey rejection of an owner push frees the Request for the guest", async () => {
+  test("a Pey 4xx on an owner push is not proof it never reached the bank", async () => {
     const t = createTestBackend();
     const { requester, publicId, orderId } = await setupRequest(t);
 
@@ -399,12 +435,90 @@ describe("guest checkout for an unassigned Request", () => {
       }),
     ).rejects.toThrow("No se pudo generar el cobro CoDi");
 
-    const view = await t.query(api.guestCheckout.getCheckout, { publicId });
+    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+      unresolved: true,
+      attempt: null,
+    });
 
-    expect(view?.unresolved).toBe(false);
+    await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
+      "pago anterior por confirmar",
+    );
+
+    expect(await payments(t)).toHaveLength(1);
+  });
+
+  test("a QR whose creation response never arrived was never shown, so it can be retried", async () => {
+    const t = createTestBackend();
+    const { publicId } = await setupRequest(t);
+    let calls = 0;
+
+    vi.stubEnv("PEY_MODE", "live");
+    vi.stubEnv("PEY_API_KEY", "test_key");
+    vi.stubEnv("COZI_GUEST_CHECKOUT_LIVE", "true");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+
+        return calls === 1
+          ? new Response("upstream down", { status: 503 })
+          : Response.json({ id: "qr_retry", qrString: '{"IDC":"qr_retry"}' }, { status: 201 });
+      }),
+    );
+
+    await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
+      "No se pudo generar el cobro CoDi",
+    );
+
+    expect((await payments(t)).map((payment) => payment.status)).toEqual(["failed"]);
+    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+      unresolved: false,
+    });
 
     await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).resolves.toEqual({
       reused: false,
+    });
+  });
+
+  test("the owner is told to wait, never to renew, while an attempt may still settle", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t);
+
+    await t.action(api.pey.actions.createGuestCodiCharge, { publicId });
+    await lapseQr(t, 60 * 60_000);
+    await expireOrder(t);
+
+    const [payment] = await payments(t);
+
+    for (const view of [
+      await requester.client.query(api.orders.getByPublicId, { publicId }),
+      await requester.client.query(api.p2p.getOrder, { publicId }),
+    ]) {
+      expect(view).toMatchObject({
+        canRenew: false,
+        unresolvedPaymentId: payment?._id,
+        payment: null,
+      });
+    }
+
+    // Enforced in the action, not only hidden in the UI: no "venció, pide otro enlace".
+    for (const expiresInMinutes of [undefined, 60]) {
+      await expect(
+        requester.client.action(api.pey.actions.createCodiCharge, {
+          orderId,
+          method: "qr",
+          expiresInMinutes,
+        }),
+      ).rejects.toThrow("pago anterior por confirmar");
+    }
+
+    expect(await payments(t)).toHaveLength(1);
+
+    // Once paid, nothing is left to wait for.
+    await qrPaid(t, 750);
+
+    expect(await requester.client.query(api.p2p.getOrder, { publicId })).toMatchObject({
+      unresolvedPaymentId: null,
     });
   });
 
@@ -534,7 +648,7 @@ describe("guest checkout for an unassigned Request", () => {
 
     const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
 
-    expect(checkout?.live).toBe(false);
+    expect(checkout).toMatchObject({ live: false, mock: false });
 
     await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
       "aún no están disponibles",
@@ -542,6 +656,24 @@ describe("guest checkout for an unassigned Request", () => {
 
     expect(fetchPey).not.toHaveBeenCalled();
     expect(await payments(t)).toHaveLength(0);
+  });
+
+  test("a missing Pey key is a misconfiguration, never an implicit mock for guests", async () => {
+    const t = createTestBackend();
+    const { publicId } = await setupRequest(t);
+
+    vi.stubEnv("PEY_MODE", "");
+    vi.stubEnv("PEY_API_KEY", "");
+    vi.stubEnv("COZI_GUEST_CHECKOUT_LIVE", "true");
+
+    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+      live: false,
+      mock: false,
+    });
+
+    await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
+      "aún no están disponibles",
+    );
   });
 
   test("guest charge creation is rate limited per Request", async () => {

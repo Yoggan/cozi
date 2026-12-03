@@ -24,10 +24,31 @@ export function chargeDescription(
   return business ? `${business.name} · ${reference}` : `Cozi P2P · ${reference}`;
 }
 
+/** Explicit development stub: `PEY_MODE=mock`. A missing API key is a misconfiguration, not a mock. */
+export function guestCheckoutMock(): boolean {
+  return process.env.PEY_MODE?.trim().toLowerCase() === "mock";
+}
+
 /**
- * Guest charges stay off against the real provider until the pilot validates attempt
- * finality with real banks. The provider stub (mock mode) is always allowed.
+ * Guest charges are served only by the explicit stub or, once the pilot enables the flag,
+ * by a real Pey client. The flag never turns an unconfigured provider into a mock.
  */
-export function guestCheckoutLive(): boolean {
-  return isMockMode() || env.COZI_GUEST_CHECKOUT_LIVE?.trim().toLowerCase() === "true";
+export function guestCheckoutEnabled(): boolean {
+  return (
+    guestCheckoutMock() ||
+    (!isMockMode() && env.COZI_GUEST_CHECKOUT_LIVE?.trim().toLowerCase() === "true")
+  );
+}
+
+/**
+ * A provider failed/expired report (undocumented for CoDi) or a lapsed clock is not proof a
+ * QR or push can no longer be paid: only a confirmed payment moves a public obligation.
+ */
+export function holdsPublicAttemptOpen(
+  order: Parameters<typeof isPublicObligation>[0] | null,
+  status: string,
+): boolean {
+  return Boolean(
+    order && isPublicObligation(order) && (status === "failed" || status === "expired"),
+  );
 }

@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, expiryFromMinutes, orderDeadline } from "./lib/expiry";
+import { isPublicObligation } from "./lib/guestCheckout";
 import { isOrderOpen, isOrderPaid } from "./lib/stateMachines";
 import {
   normalizeHistoryPaginationOpts,
@@ -14,7 +15,7 @@ import {
 } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
-import { findActivePayment } from "./pey/queries";
+import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
 
@@ -461,11 +462,19 @@ export const getOrder = query({
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id);
     const deadline = orderDeadline(order);
 
+    // An attempt that may still settle on a public obligation: never offer to renew or issue
+    // another charge for it, only wait and keep checking with Pey.
+    const unresolved =
+      isPublicObligation(order) && !isOrderPaid(order.status)
+        ? await findUnresolvedPayment(ctx.db, order._id)
+        : null;
+
     return {
       orderId: order._id,
       publicId: order.publicId,
       status: effectiveOrderStatus(order.status, deadline, Date.now()),
-      canRenew: isOrderOpen(order.status),
+      canRenew: isOrderOpen(order.status) && !unresolved,
+      unresolvedPaymentId: unresolved?._id ?? null,
       expiresAt: deadline,
       amountCents: order.totalCents,
       note: order.note ?? order.items[0]?.name ?? "Pago Cozi",

@@ -4,7 +4,12 @@ import type { Doc } from "./_generated/dataModel";
 import { internalQuery, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
-import { chargeDescription, guestCheckoutLive, isPublicObligation } from "./lib/guestCheckout";
+import {
+  chargeDescription,
+  guestCheckoutEnabled,
+  guestCheckoutMock,
+  isPublicObligation,
+} from "./lib/guestCheckout";
 import { isOrderPaid } from "./lib/stateMachines";
 import { findActivePayment, findUnresolvedPayment, getReceivingBankAccount } from "./pey/queries";
 
@@ -55,7 +60,7 @@ export const getCheckout = query({
     const settled = isOrderPaid(status);
     // The requester's verified personal account; business accounts never receive a public link.
     const bankAccount = settled ? null : await getReceivingBankAccount(ctx, order, null);
-    const live = guestCheckoutLive();
+    const live = guestCheckoutEnabled();
 
     const state = settled
       ? ("paid" as const)
@@ -100,6 +105,7 @@ export const getCheckout = query({
       outstandingCents: settled ? 0 : order.totalCents,
       state,
       live,
+      mock: guestCheckoutMock(),
       unresolved,
       reference: chargeDescription(order, null),
       attempt,
@@ -144,6 +150,14 @@ export const getRefreshTarget = internalQuery({
   handler: async (ctx, args) => {
     const order = await loadGuestOrder(ctx, args.publicId);
 
-    return order ? await latestPayment(ctx, order) : null;
+    if (!order) {
+      return null;
+    }
+
+    // The attempt that may still settle is the one to ask Pey about, not merely the newest.
+    return (
+      (await findUnresolvedPayment(ctx.db, order._id, Date.now())) ??
+      (await latestPayment(ctx, order))
+    );
   },
 });

@@ -54,6 +54,12 @@ export function GuestCheckout({
         </div>
       </section>
 
+      {checkout.mock && state !== "paid" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Modo de pruebas: este cobro es de práctica y ningún banco puede pagarlo.
+        </p>
+      )}
+
       {state === "paid" && (
         <section className="panel stack" role="status">
           <h2 className="section-title">Cobro pagado</h2>
@@ -66,14 +72,14 @@ export function GuestCheckout({
         </section>
       )}
 
-      {state === "closed" && <Notice title="Cobro cerrado" />}
-      {state === "expired" && (
+      {state === "closed" && !unresolved && <Notice title="Cobro cerrado" />}
+      {state === "expired" && !unresolved && (
         <Notice
           title="Este cobro venció"
           text={`Pídele a ${requester.name} un enlace nuevo para pagar.`}
         />
       )}
-      {state === "unavailable" && (
+      {state === "unavailable" && !unresolved && (
         <Notice
           title="Este cobro aún no puede recibir pagos"
           text={`Avísale a ${requester.name} que no pudiste pagar.`}
@@ -84,9 +90,13 @@ export function GuestCheckout({
         <section className="panel stack" role="status">
           <h2 className="section-title">Estamos verificando un pago anterior</h2>
           <p className="text-muted-foreground">
-            Un intento de pago anterior todavía podría confirmarse, así que no generamos otro
-            código. Si ya pagaste, aquí aparecerá la confirmación. Si no pagaste, pídele a{" "}
-            {requester.name} un cobro nuevo.
+            Un intento de pago anterior todavía podría confirmarse, así que no generamos otro código
+            ni debes pagar de nuevo. Si ya pagaste, aquí aparecerá la confirmación en cuanto el
+            banco la reporte; esta página se actualiza sola.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Si pasa mucho tiempo sin confirmación, avísale a {requester.name} y conserva el
+            comprobante de tu banco con la referencia {checkout.reference}.
           </p>
           <Form
             className="stack"

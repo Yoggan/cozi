@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
+import { isPublicObligation } from "./lib/guestCheckout";
 import {
   canTransition,
   isOrderOpen,
@@ -18,7 +19,7 @@ import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers
 import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
-import { findActivePayment } from "./pey/queries";
+import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 
@@ -381,6 +382,13 @@ export const getByPublicId = query({
     const businessSummary = await readOrderBusiness(ctx, order.businessId);
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id, businessSummary);
 
+    // An attempt that may still settle on a public obligation: never offer to renew or issue
+    // another charge for it, only wait and keep checking with Pey.
+    const unresolved =
+      isPublicObligation(order) && !isOrderPaid(order.status)
+        ? await findUnresolvedPayment(ctx.db, order._id)
+        : null;
+
     const splits = await ctx.db
       .query("billSplits")
       .withIndex("by_source_order", (q) => q.eq("sourceOrderId", order._id))
@@ -396,7 +404,8 @@ export const getByPublicId = query({
       p2pKind: order.p2pKind ?? null,
       direction: isSeller ? ("in" as const) : ("out" as const),
       status: effectiveOrderStatus(order.status, deadline, Date.now()),
-      canRenew: !order.settlementException && isOrderOpen(order.status),
+      canRenew: !order.settlementException && !unresolved && isOrderOpen(order.status),
+      unresolvedPaymentId: unresolved?._id ?? null,
       settlementException: order.settlementException ?? null,
       expiresAt: deadline,
       items: order.items,

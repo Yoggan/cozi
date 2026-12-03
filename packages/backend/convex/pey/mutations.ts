@@ -6,7 +6,11 @@ import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
 import { orderDeadline } from "../lib/expiry";
-import { isPublicObligation, UNRESOLVED_ATTEMPT_MESSAGE } from "../lib/guestCheckout";
+import {
+  holdsPublicAttemptOpen,
+  isPublicObligation,
+  UNRESOLVED_ATTEMPT_MESSAGE,
+} from "../lib/guestCheckout";
 import { closeInventoryReservation, holdsInventory, reserveInventory } from "../lib/inventory";
 import {
   BANK_ACCOUNT_TRANSITIONS,
@@ -423,7 +427,12 @@ export const beginPayment = internalMutation({
     const deadline = orderDeadline(order);
 
     if (args.requireOpenDeadline && deadline > 0 && deadline <= now) {
-      throw new ConvexError("Este cobro venció. Pide un enlace nuevo.");
+      // Never send anyone to ask for a new link while an earlier attempt may still settle.
+      throw new ConvexError(
+        isPublicObligation(order) && (await findUnresolvedPayment(ctx.db, args.orderId, now))
+          ? UNRESOLVED_ATTEMPT_MESSAGE
+          : "Este cobro venció. Pide un enlace nuevo.",
+      );
     }
 
     const byAttempt = await ctx.db
@@ -555,10 +564,14 @@ export const attachProvider = internalMutation({
       return payment;
     }
 
+    const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    // A failed/expired creation response never closes a QR or push of a public obligation.
+    const status = holdsPublicAttemptOpen(order, args.status) ? "pending" : args.status;
+
     await ctx.db.patch(payment._id, {
       ...clearReconciliation,
-      status:
-        payment.status === "pending" && args.status === "processing" ? args.status : payment.status,
+      status: payment.status === "pending" && status === "processing" ? status : payment.status,
       peyReference: args.peyReference,
       peyPaymentId: args.peyPaymentId,
       peyCodiId: args.peyCodiId,
@@ -580,8 +593,8 @@ export const attachProvider = internalMutation({
       await writeOrderExpiry(ctx, payment.orderId, args.orderExpiresAt);
     }
 
-    if (args.status !== "pending" && args.status !== "processing") {
-      await settlePayment(ctx, updated, args.status);
+    if (status !== "pending" && status !== "processing") {
+      await settlePayment(ctx, updated, status);
       const settled = await ctx.db.get(payment._id);
 
       if (!settled) {
@@ -692,10 +705,16 @@ export const applyProviderStatus = internalMutation({
       throw new ConvexError("El monto del pago no coincide con la orden");
     }
 
-    await settlePayment(ctx, payment, args.status, {
-      paidAt: args.paidAt,
-      failureReason: args.failureReason,
-    });
+    const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    // Only a confirmed payment moves a public obligation: a provider failed/expired report
+    // or a lookup that found nothing is not proof the QR or push can no longer be paid.
+    if (!holdsPublicAttemptOpen(order, args.status)) {
+      await settlePayment(ctx, payment, args.status, {
+        paidAt: args.paidAt,
+        failureReason: args.failureReason,
+      });
+    }
 
     const updated = await ctx.db.get(payment._id);
     const status = updated?.status ?? args.status;
@@ -1043,6 +1062,20 @@ export const ingestWebhookEvent = internalMutation({
       });
 
       return { outcome: "mismatch" as const };
+    }
+
+    // Same rule for signed events, whichever identifier matched (a Request reference alone
+    // included): a failed/expired report never closes a public attempt or lets one replace it.
+    const paymentOrder = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    if (holdsPublicAttemptOpen(paymentOrder, args.status)) {
+      await ctx.db.patch(eventDocumentId, {
+        status: "ignored",
+        error: "public_attempt_not_closed_by_provider",
+        processedAt: now,
+      });
+
+      return { outcome: "ignored" as const };
     }
 
     // El fallo de una transacción individual no cierra su link de pago.

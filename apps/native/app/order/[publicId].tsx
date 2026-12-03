@@ -682,7 +682,13 @@ export default function OrderScreen() {
         </View>
       ) : (
         <View className="mt-6 gap-3">
-          {isExpired ? (
+          {isExpired && current.unresolvedPaymentId ? (
+            <CodiPayment
+              orderId={current.orderId}
+              payment={current.payment}
+              unresolvedPaymentId={current.unresolvedPaymentId}
+            />
+          ) : isExpired ? (
             <>
               <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
                 <Text className="text-center text-sm text-muted">
@@ -702,6 +708,7 @@ export default function OrderScreen() {
               orderId={current.orderId}
               payment={current.payment}
               isPayer={!isIncoming}
+              unresolvedPaymentId={current.unresolvedPaymentId}
             />
           ) : (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
