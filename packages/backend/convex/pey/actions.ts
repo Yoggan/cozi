@@ -11,10 +11,14 @@ import { expiryFromMinutes } from "../lib/expiry";
 import {
   chargeDescription,
   guestCheckoutEnabled,
+  guestPushEnabled,
   isPublicObligation,
+  PUSH_UNAVAILABLE_MESSAGE,
+  QR_ALREADY_ISSUED_MESSAGE,
   UNRESOLVED_ATTEMPT_MESSAGE,
 } from "../lib/guestCheckout";
 import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
+import { normalizeMxPhone, phoneProofHash } from "../lib/requestSplit";
 import type { BankAccountStatus, PaymentStatus, SettlementExceptionKind } from "../schema";
 import { getPaymentStatus, isMockMode, pey } from "./client";
 import { getPaymentLookup } from "./paymentLookup";
@@ -26,6 +30,8 @@ const RECONCILIATION_CONCURRENCY = 4;
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   guestCharge: { kind: "fixed window", rate: 6, period: MINUTE },
   guestRefresh: { kind: "fixed window", rate: 12, period: MINUTE },
+  // A bank notification interrupts a person's phone: few per number, whoever holds the link.
+  guestPush: { kind: "fixed window", rate: 3, period: 10 * MINUTE },
 });
 
 async function getAuthUserId(ctx: ActionCtx): Promise<string> {
@@ -59,6 +65,7 @@ function toHandle(
     qrImageUrl: legacyQrImageUrl(payment, supportsQrString),
     deepLink: payment.deepLink,
     expiresAt: payment.expiresAt,
+    guestNotification: payment.guestNotification,
     reused,
   };
 }
@@ -79,6 +86,7 @@ async function issueCodiCharge(
     payerPhone?: string;
     expiresInMinutes?: number;
     shareCharge?: boolean;
+    guestNotification?: boolean;
   },
 ): Promise<PaymentHandle> {
   // Envíos y pedidos se crean sin plazo: el primer cobro lo fija (envío 30 min, pedido 24 h).
@@ -106,6 +114,7 @@ async function issueCodiCharge(
     orderExpiresAt,
     bankAccountId: data.bankAccount._id,
     shareCharge: args.shareCharge,
+    guestNotification: args.guestNotification,
   });
 
   if (started.existing) {
@@ -252,6 +261,67 @@ export const refreshPayment = action({
 });
 
 /**
+ * Issues (or reuses) the one payable attempt of a public obligation in the method the guest
+ * chose. If another method is already out, nothing new is charged: it is explained instead.
+ */
+async function issueGuestCharge(
+  ctx: ActionCtx,
+  data: ChargeContext,
+  method: "qr" | "push",
+  options: { supportsQrString?: boolean; payerPhone?: string; shareCharge?: boolean },
+): Promise<{ reused: boolean }> {
+  const handle = await issueCodiCharge(ctx, data, {
+    orderId: data.order._id,
+    method,
+    guestNotification: method === "push" || undefined,
+    ...options,
+  });
+
+  // A notification the guest did not ask for (the requester's own push) is never theirs to reuse.
+  if (
+    handle.method !== (method === "qr" ? "codi_qr" : "codi_push") ||
+    (method === "push" && !handle.guestNotification)
+  ) {
+    throw new ConvexError(
+      method === "push" && handle.method === "codi_qr"
+        ? QR_ALREADY_ISSUED_MESSAGE
+        : UNRESOLVED_ATTEMPT_MESSAGE,
+    );
+  }
+
+  return { reused: handle.reused };
+}
+
+/**
+ * Opt-in checks for a guest bank notification. The number is used for this one request to the
+ * provider and never stored; the Request-scoped hash only rate limits per number.
+ */
+async function guestPushNumber(
+  ctx: ActionCtx,
+  args: { publicId: string; phone: string; optIn: true },
+): Promise<string> {
+  if (!guestPushEnabled()) {
+    throw new ConvexError(PUSH_UNAVAILABLE_MESSAGE);
+  }
+
+  const phone = normalizeMxPhone(args.phone);
+
+  if (!phone) {
+    throw new ConvexError("Escribe el celular de 10 dígitos que tienes activo en CoDi");
+  }
+
+  const { ok } = await rateLimiter.limit(ctx, "guestPush", {
+    key: await phoneProofHash(args.publicId, phone),
+  });
+
+  if (!ok) {
+    throw new ConvexError("Ya enviamos varias notificaciones a este número. Espera unos minutos.");
+  }
+
+  return phone.slice(3);
+}
+
+/**
  * Cobro CoDi QR para un invitado sin cuenta, desde el enlace de un cobro sin asignar.
  * No pide teléfono. Reutiliza el QR vigente; si hay un intento anterior que aún podría
  * liquidarse (QR vencido, push del dueño, resultado ambiguo) no emite otro: solo Pey puede
@@ -274,18 +344,32 @@ export const createGuestCodiCharge = action({
       publicId: args.publicId,
     });
 
-    const handle = await issueCodiCharge(ctx, data, {
-      orderId: data.order._id,
-      method: "qr",
-      supportsQrString: args.supportsQrString,
-    });
+    // The vigente attempt may be a push: never hand it to a guest as a QR.
+    return await issueGuestCharge(ctx, data, "qr", { supportsQrString: args.supportsQrString });
+  },
+});
 
-    // The vigente attempt may be the owner's push: never hand it to a guest as a QR.
-    if (handle.method !== "codi_qr") {
-      throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+/**
+ * CoDi bank notification for a full payment, only when the guest explicitly opts in and gives
+ * the number enrolled in CoDi. Fail-closed outside the mock stub. Reuses the active attempt
+ * and never switches method, so a QR already out can never be paid alongside a push.
+ */
+export const createGuestPushCharge = action({
+  args: { publicId: v.string(), phone: v.string(), optIn: v.literal(true) },
+  handler: async (ctx, args): Promise<{ reused: boolean }> => {
+    const payerPhone = await guestPushNumber(ctx, args);
+
+    const { ok } = await rateLimiter.limit(ctx, "guestCharge", { key: args.publicId });
+
+    if (!ok) {
+      throw new ConvexError("Demasiados intentos. Espera un momento y vuelve a intentar.");
     }
 
-    return { reused: handle.reused };
+    const data = await ctx.runQuery(internal.guestCheckout.getChargeContext, {
+      publicId: args.publicId,
+    });
+
+    return await issueGuestCharge(ctx, data, "push", { payerPhone });
   },
 });
 
@@ -315,18 +399,40 @@ export const createGuestShareCharge = action({
       sessionToken: args.sessionToken,
     });
 
-    const handle = await issueCodiCharge(ctx, data, {
-      orderId: data.order._id,
-      method: "qr",
+    return await issueGuestCharge(ctx, data, "qr", {
       supportsQrString: args.supportsQrString,
       shareCharge: true,
     });
+  },
+});
 
-    if (handle.method !== "codi_qr") {
-      throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+/**
+ * Bank notification for the share a guest claimed. The claim only keeps a Request-scoped hash
+ * of the verified phone, so the number is typed again (it may differ: it is the one enrolled
+ * in CoDi) and discarded after the call.
+ */
+export const createGuestSharePushCharge = action({
+  args: {
+    publicId: v.string(),
+    sessionToken: v.string(),
+    phone: v.string(),
+    optIn: v.literal(true),
+  },
+  handler: async (ctx, args): Promise<{ reused: boolean }> => {
+    const payerPhone = await guestPushNumber(ctx, args);
+
+    const { ok } = await rateLimiter.limit(ctx, "guestCharge", { key: args.publicId });
+
+    if (!ok) {
+      throw new ConvexError("Demasiados intentos. Espera un momento y vuelve a intentar.");
     }
 
-    return { reused: handle.reused };
+    const data = await ctx.runQuery(internal.requestSplit.getChargeContext, {
+      publicId: args.publicId,
+      sessionToken: args.sessionToken,
+    });
+
+    return await issueGuestCharge(ctx, data, "push", { payerPhone, shareCharge: true });
   },
 });
 

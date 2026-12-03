@@ -52,6 +52,25 @@ export function guestCheckoutEnabled(): boolean {
 }
 
 /**
+ * Guest CoDi bank notifications (#60) stay fail-closed: only the explicit `PEY_MODE=mock` stub
+ * serves them. No flag turns them on against the real provider; that needs real-bank
+ * delivery, approval, expiry and settlement validated first, so a lone env var cannot do it.
+ */
+export function guestPushEnabled(): boolean {
+  return guestCheckoutMock();
+}
+
+export const PUSH_UNAVAILABLE_MESSAGE =
+  "Las notificaciones de tu banco aún no están disponibles. Usa el código QR.";
+
+/**
+ * A public Request allows one payable attempt, and nothing proves an earlier QR can no longer
+ * be paid, so a guest cannot switch to a notification: a second charge could be paid twice.
+ */
+export const QR_ALREADY_ISSUED_MESSAGE =
+  "Ya generamos un código QR para este cobro. No enviamos una notificación para no cobrarte dos veces: usa ese código o espera su confirmación.";
+
+/**
  * A provider failed/expired report (undocumented for CoDi) or a lapsed clock is not proof a
  * QR or push can no longer be paid: only a confirmed payment moves a public obligation.
  */
