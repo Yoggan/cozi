@@ -97,6 +97,34 @@ export async function findActivePayment(
   );
 }
 
+/**
+ * An attempt that may still settle. Only the provider can close one: a lapsed local deadline,
+ * an expired-looking QR or an empty QR lookup prove nothing. A QR with no Pey reference was
+ * never shown to anyone, so it stops counting once its in-flight window ends; a push may
+ * already be at the payer's bank.
+ */
+export async function findUnresolvedPayment(
+  db: DatabaseReader,
+  orderId: Id<"orders">,
+  now = Date.now(),
+) {
+  const payments = await db
+    .query("payments")
+    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .order("desc")
+    .collect();
+
+  return (
+    payments.find(
+      (payment) =>
+        (payment.status === "pending" || payment.status === "processing") &&
+        (payment.peyReference ||
+          payment.method !== "codi_qr" ||
+          payment.createdAt > now - UNPUBLISHED_PAYMENT_MS),
+    ) ?? null
+  );
+}
+
 export async function getReceivingBankAccount(
   ctx: QueryCtx,
   order: Doc<"orders">,

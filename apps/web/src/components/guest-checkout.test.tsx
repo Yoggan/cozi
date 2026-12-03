@@ -14,6 +14,7 @@ const base: GuestCheckoutData = {
   outstandingCents: 75_000,
   state: "open",
   live: true,
+  unresolved: false,
   reference: "Cozi P2P · A1B2C3D4",
   attempt: null,
 };
@@ -78,4 +79,28 @@ void it("keeps live guest payments gated and explains closed Requests", async ()
 
   assert.match(await render({ state: "closed" }), /Cobro cerrado/);
   assert.match(await render({ state: "expired" }), /Este cobro venció/);
+});
+
+void it("never shows a QR or a start button while an earlier attempt may still settle", async () => {
+  const html = await render({ unresolved: true });
+
+  assert.match(html, /Estamos verificando un pago anterior/);
+  assert.match(html, /Revisar estado/);
+  assert.doesNotMatch(html, /Usar un código QR|Guardar QR|Cobro pagado/);
+
+  // A closed or expired Request with a possibly payable earlier attempt says so too.
+  const expired = await render({ state: "expired", unresolved: true });
+
+  assert.match(expired, /Este cobro venció/);
+  assert.match(expired, /Estamos verificando un pago anterior/);
+  assert.doesNotMatch(expired, /Cobro pagado/);
+});
+
+void it("derives waiting and confirming only from the attempt, never from the checkout click", async () => {
+  const waiting = await render({
+    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+  });
+
+  assert.match(waiting, /Esperando tu pago/);
+  assert.doesNotMatch(waiting, /Estamos confirmando tu pago/);
 });

@@ -394,6 +394,8 @@ export default defineSchema({
     invoiceId: v.optional(v.id("businessInvoices")),
     businessId: v.optional(v.id("businesses")),
     attemptId: v.string(),
+    // Receiving account this attempt routes to. Private: never returned to a guest.
+    bankAccountId: v.optional(v.id("bankAccounts")),
     method: paymentMethodValidator,
     status: paymentStatusValidator,
     amountCents: v.number(),

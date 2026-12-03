@@ -6,6 +6,7 @@ import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
 import { orderDeadline } from "../lib/expiry";
+import { isPublicObligation, UNRESOLVED_ATTEMPT_MESSAGE } from "../lib/guestCheckout";
 import { closeInventoryReservation, holdsInventory, reserveInventory } from "../lib/inventory";
 import {
   BANK_ACCOUNT_TRANSITIONS,
@@ -26,7 +27,12 @@ import {
   paymentStatusValidator,
 } from "../schema";
 import type { PaymentStatus, SettlementExceptionKind } from "../schema";
-import { findActivePayment, UNPUBLISHED_PAYMENT_MS, UNPUBLISHED_PUSH_PAYMENT_MS } from "./queries";
+import {
+  findActivePayment,
+  findUnresolvedPayment,
+  UNPUBLISHED_PAYMENT_MS,
+  UNPUBLISHED_PUSH_PAYMENT_MS,
+} from "./queries";
 
 const clearReconciliation = {
   reconciliationAttempts: undefined,
@@ -385,6 +391,8 @@ export const beginPayment = internalMutation({
     amountCents: v.number(),
     requireOpenDeadline: v.optional(v.boolean()),
     orderExpiresAt: v.optional(v.number()),
+    // Private record of where the funds are routed for this attempt.
+    bankAccountId: v.optional(v.id("bankAccounts")),
   },
   handler: async (ctx, args) => {
     const order = await ctx.db.get(args.orderId);
@@ -444,6 +452,29 @@ export const beginPayment = internalMutation({
       return { existing: true, payment: active };
     }
 
+    // One payable attempt per public obligation, whoever asks (guest or owner). An older
+    // attempt that may still settle blocks a replacement; a lapsed timer cannot release it.
+    if (isPublicObligation(order)) {
+      if (await findUnresolvedPayment(ctx.db, args.orderId, now)) {
+        throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+      }
+
+      // A QR that never got a Pey reference was never shown; close it so a late publish
+      // cannot make a second code payable.
+      const stale = await ctx.db
+        .query("payments")
+        .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
+        .collect();
+
+      for (const payment of stale) {
+        if (payment.status === "pending" && !payment.peyReference) {
+          await settlePayment(ctx, payment, "failed", {
+            failureReason: "Intento sin publicar cerrado antes de reemplazarlo",
+          });
+        }
+      }
+    }
+
     const previous = order.paymentId ? await ctx.db.get(order.paymentId) : null;
 
     if (previous && holdsInventory(previous)) {
@@ -456,6 +487,7 @@ export const beginPayment = internalMutation({
       orderId: args.orderId,
       businessId: order.businessId,
       attemptId: args.attemptId,
+      bankAccountId: args.bankAccountId,
       method: args.method,
       status: "pending",
       amountCents: args.amountCents,

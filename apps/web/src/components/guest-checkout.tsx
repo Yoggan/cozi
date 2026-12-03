@@ -3,7 +3,7 @@ import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
 import type { FunctionReturnType } from "convex/server";
 import qrcode from "qrcode-generator";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 
 import { Amount, Avatar, Form } from "@/components/cozi";
@@ -22,8 +22,9 @@ export function GuestCheckout({
   onStart: () => Promise<void>;
   onRefresh: () => Promise<void>;
 }) {
-  const { requester, totalCents, confirmedCents, outstandingCents, state, attempt } = checkout;
-  const [checked, setChecked] = useState(false);
+  const { requester, totalCents, confirmedCents, outstandingCents, state, attempt, unresolved } =
+    checkout;
+
   const qrString = attempt?.qrString;
   const qrImage = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
 
@@ -79,7 +80,25 @@ export function GuestCheckout({
         />
       )}
 
-      {state === "open" && !attempt && (
+      {state !== "paid" && unresolved && (
+        <section className="panel stack" role="status">
+          <h2 className="section-title">Estamos verificando un pago anterior</h2>
+          <p className="text-muted-foreground">
+            Un intento de pago anterior todavía podría confirmarse, así que no generamos otro
+            código. Si ya pagaste, aquí aparecerá la confirmación. Si no pagaste, pídele a{" "}
+            {requester.name} un cobro nuevo.
+          </p>
+          <Form
+            className="stack"
+            submit="Revisar estado"
+            variant="secondary"
+            fallback="No pudimos revisar el pago. Intenta de nuevo."
+            onSubmit={onRefresh}
+          />
+        </section>
+      )}
+
+      {state === "open" && !attempt && !unresolved && (
         <section className="panel stack">
           <h2 className="section-title">Elige cómo pagar</h2>
           <p className="text-muted-foreground">
@@ -137,7 +156,7 @@ export function GuestCheckout({
             Si el nombre del beneficiario no te suena, confirma directamente con {requester.name}{" "}
             antes de pagar.
           </p>
-          {attempt.confirming || checked ? (
+          {attempt.confirming ? (
             <p role="status" className="font-semibold">
               Estamos confirmando tu pago
             </p>
@@ -151,10 +170,7 @@ export function GuestCheckout({
             submit="Ya pagué, revisar estado"
             variant="secondary"
             fallback="No pudimos revisar el pago. Intenta de nuevo."
-            onSubmit={async () => {
-              setChecked(true);
-              await onRefresh();
-            }}
+            onSubmit={onRefresh}
           />
           <details>
             <summary className="cursor-pointer text-sm font-semibold">

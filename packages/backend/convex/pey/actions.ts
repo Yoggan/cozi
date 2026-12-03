@@ -8,7 +8,12 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalAction } from "../_generated/server";
 import type { ActionCtx } from "../_generated/server";
 import { expiryFromMinutes } from "../lib/expiry";
-import { chargeDescription, guestCheckoutLive } from "../lib/guestCheckout";
+import {
+  chargeDescription,
+  guestCheckoutLive,
+  isPublicObligation,
+  UNRESOLVED_ATTEMPT_MESSAGE,
+} from "../lib/guestCheckout";
 import { isDefinitiveProvisioningFailure } from "../lib/peyFailure";
 import type { BankAccountStatus, PaymentStatus, SettlementExceptionKind } from "../schema";
 import { getPaymentStatus, isMockMode, pey } from "./client";
@@ -98,6 +103,7 @@ async function issueCodiCharge(
     amountCents: data.order.totalCents,
     requireOpenDeadline: args.expiresInMinutes === undefined,
     orderExpiresAt,
+    bankAccountId: data.bankAccount._id,
   });
 
   if (started.existing) {
@@ -132,13 +138,15 @@ async function issueCodiCharge(
     console.error("Error creando cobro CoDi", error);
 
     // Si se perdió la respuesta de un push (timeout/429/5xx), Pey pudo haberlo enviado
-    // al banco; la reserva se libera al vencer su ventana en expireUnpublished.
-    // Ante un rechazo definitivo 4xx de Pey, la liberamos de inmediato.
-    if (
-      args.method === "qr" ||
-      !started.payment.reservedItems?.length ||
-      isDefinitiveProvisioningFailure(error)
-    ) {
+    // al banco; la reserva se libera al vencer su ventana en expireUnpublished. En un cobro
+    // público el intento ambiguo sigue sin resolver y bloquea cualquier reemplazo.
+    // Ante un rechazo definitivo 4xx de Pey, la liberamos de inmediato. Un QR perdido nunca
+    // llegó a nadie, así que no puede pagarse.
+    const mayBeAtBank =
+      args.method === "push" &&
+      (isPublicObligation(data.order) || Boolean(started.payment.reservedItems?.length));
+
+    if (!mayBeAtBank || isDefinitiveProvisioningFailure(error)) {
       await ctx.runMutation(internal.pey.mutations.failPayment, {
         paymentId: started.payment._id,
         reason: "No se pudo generar el cobro CoDi",
@@ -173,10 +181,15 @@ export const createCodiCharge = action({
 
 type RefreshResult = { status: PaymentStatus; settlementException?: SettlementExceptionKind };
 
-/** Pregunta a Pey por el estado real de un intento y lo aplica. */
+/**
+ * Pregunta a Pey por el estado real de un intento y lo aplica. El historial de un QR solo
+ * dice pagado o pendiente: en un cobro público no se infiere vencimiento con el reloj
+ * (`inferExpiry: false`), solo Pey puede cerrar el intento.
+ */
 async function refreshPaymentRecord(
   ctx: ActionCtx,
   payment: Doc<"payments">,
+  { inferExpiry = true }: { inferExpiry?: boolean } = {},
 ): Promise<RefreshResult> {
   if (payment.status === "succeeded" || payment.status === "refunded") {
     if (payment.settlementException) {
@@ -191,7 +204,7 @@ async function refreshPaymentRecord(
 
   const remote = await getPaymentStatus(getPaymentLookup(payment), {
     expectedAmountCents: payment.amountCents,
-    expiresAt: payment.method === "codi_qr" ? payment.expiresAt : undefined,
+    expiresAt: inferExpiry && payment.method === "codi_qr" ? payment.expiresAt : undefined,
   }).catch((error: unknown) => {
     console.error("Error consultando pago en Pey", error);
     throw new ConvexError("No se pudo consultar el pago con Pey");
@@ -222,19 +235,22 @@ async function refreshPaymentRecord(
 export const refreshPayment = action({
   args: { paymentId: v.id("payments") },
   handler: async (ctx, args): Promise<RefreshResult> => {
-    const { payment } = await ctx.runQuery(internal.pey.queries.getPaymentForRefresh, {
+    const { payment, order } = await ctx.runQuery(internal.pey.queries.getPaymentForRefresh, {
       paymentId: args.paymentId,
       authUserId: await getAuthUserId(ctx),
     });
 
-    return await refreshPaymentRecord(ctx, payment);
+    return await refreshPaymentRecord(ctx, payment, {
+      inferExpiry: !order || !isPublicObligation(order),
+    });
   },
 });
 
 /**
  * Cobro CoDi QR para un invitado sin cuenta, desde el enlace de un cobro sin asignar.
- * No pide teléfono. Reutiliza el intento vigente y, si el QR anterior venció localmente,
- * solo emite otro cuando Pey confirma que ya no puede liquidarse.
+ * No pide teléfono. Reutiliza el QR vigente; si hay un intento anterior que aún podría
+ * liquidarse (QR vencido, push del dueño, resultado ambiguo) no emite otro: solo Pey puede
+ * cerrarlo, no el reloj local.
  */
 export const createGuestCodiCharge = action({
   args: { publicId: v.string(), supportsQrString: v.optional(v.boolean()) },
@@ -253,25 +269,16 @@ export const createGuestCodiCharge = action({
       publicId: args.publicId,
     });
 
-    if (data.lapsedAttempt) {
-      const refreshed = await refreshPaymentRecord(ctx, data.lapsedAttempt);
-
-      if (refreshed.status === "succeeded") {
-        throw new ConvexError("Tu pago ya fue confirmado.");
-      }
-
-      if (refreshed.status === "pending" || refreshed.status === "processing") {
-        throw new ConvexError(
-          "Estamos confirmando tu pago anterior. Espera un momento antes de generar otro QR.",
-        );
-      }
-    }
-
     const handle = await issueCodiCharge(ctx, data, {
       orderId: data.order._id,
       method: "qr",
       supportsQrString: args.supportsQrString,
     });
+
+    // The vigente attempt may be the owner's push: never hand it to a guest as a QR.
+    if (handle.method !== "codi_qr") {
+      throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+    }
 
     return { reused: handle.reused };
   },
@@ -295,7 +302,12 @@ export const refreshGuestPayment = action({
       return { status: null };
     }
 
-    return { status: (await refreshPaymentRecord(ctx, payment)).status };
+    // The development stub has no bank behind it: only a signed event may settle it.
+    if (isMockMode()) {
+      return { status: payment.status };
+    }
+
+    return { status: (await refreshPaymentRecord(ctx, payment, { inferExpiry: false })).status };
   },
 });
 

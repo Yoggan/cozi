@@ -1,5 +1,18 @@
+import type { Doc } from "../_generated/dataModel";
 import { env } from "../_generated/server";
 import { isMockMode } from "../pey/client";
+
+/** An unassigned personal Request: whoever holds its public link can pay it. */
+export function isPublicObligation(
+  order: Pick<Doc<"orders">, "channel" | "p2pKind" | "buyerId" | "businessId">,
+): boolean {
+  return (
+    order.channel === "p2p" && order.p2pKind === "request" && !order.buyerId && !order.businessId
+  );
+}
+
+export const UNRESOLVED_ATTEMPT_MESSAGE =
+  "Hay un pago anterior por confirmar. No se puede generar otro cobro hasta que se resuelva.";
 
 /** Bank-facing reference the payer sees in their bank app (also the Pey charge description). */
 export function chargeDescription(

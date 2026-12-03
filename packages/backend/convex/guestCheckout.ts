@@ -4,9 +4,9 @@ import type { Doc } from "./_generated/dataModel";
 import { internalQuery, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
-import { chargeDescription, guestCheckoutLive } from "./lib/guestCheckout";
+import { chargeDescription, guestCheckoutLive, isPublicObligation } from "./lib/guestCheckout";
 import { isOrderPaid } from "./lib/stateMachines";
-import { getReceivingBankAccount } from "./pey/queries";
+import { findActivePayment, findUnresolvedPayment, getReceivingBankAccount } from "./pey/queries";
 
 /**
  * Only an unassigned personal Request is a guest checkout. Everything else (assigned to a
@@ -18,17 +18,7 @@ async function loadGuestOrder(ctx: QueryCtx, publicId: string) {
     .withIndex("by_public_id", (q) => q.eq("publicId", publicId))
     .unique();
 
-  if (
-    !order ||
-    order.channel !== "p2p" ||
-    order.p2pKind !== "request" ||
-    order.buyerId ||
-    order.businessId
-  ) {
-    return null;
-  }
-
-  return order;
+  return order && isPublicObligation(order) ? order : null;
 }
 
 async function latestPayment(ctx: QueryCtx, order: Doc<"orders">) {
@@ -60,10 +50,12 @@ export const getCheckout = query({
       return null;
     }
 
-    const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());
+    const now = Date.now();
+    const status = effectiveOrderStatus(order.status, orderDeadline(order), now);
     const settled = isOrderPaid(status);
+    // The requester's verified personal account; business accounts never receive a public link.
     const bankAccount = settled ? null : await getReceivingBankAccount(ctx, order, null);
-    const payment = await latestPayment(ctx, order);
+    const live = guestCheckoutLive();
 
     const state = settled
       ? ("paid" as const)
@@ -75,15 +67,29 @@ export const getCheckout = query({
             ? ("open" as const)
             : ("unavailable" as const);
 
-    const attempt =
-      state === "open" && (payment?.status === "pending" || payment?.status === "processing")
-        ? {
-            // "processing" means the provider saw the payment but has not settled it yet.
-            confirming: payment.status === "processing",
-            qrString: payment.method === "codi_qr" ? (payment.qrString ?? null) : null,
-            expiresAt: payment.expiresAt ?? null,
-          }
+    // Only a QR that is still payable, in this checkout's window, is shown. Owner pushes,
+    // lapsed QRs and anything held back by the live gate are never a guest QR.
+    const active =
+      state === "open" && live ? await findActivePayment(ctx.db, order._id, now) : null;
+
+    const shown =
+      active?.method === "codi_qr" && active.qrString
+        ? { ...active, qrString: active.qrString }
         : null;
+
+    // An earlier attempt that may still settle, even if its timer lapsed or the Request has
+    // since closed. The guest sees it as unresolved and non-payable; late settlement still counts.
+    const pending = settled ? null : await findUnresolvedPayment(ctx.db, order._id, now);
+    const unresolved = pending !== null && pending._id !== shown?._id;
+
+    const attempt = shown
+      ? {
+          // "processing" means the provider saw the payment but has not settled it yet.
+          confirming: shown.status === "processing",
+          qrString: shown.qrString,
+          expiresAt: shown.expiresAt ?? null,
+        }
+      : null;
 
     return {
       publicId: order.publicId,
@@ -93,7 +99,8 @@ export const getCheckout = query({
       confirmedCents: settled ? order.totalCents : 0,
       outstandingCents: settled ? 0 : order.totalCents,
       state,
-      live: guestCheckoutLive(),
+      live,
+      unresolved,
       reference: chargeDescription(order, null),
       attempt,
     };
@@ -126,18 +133,9 @@ export const getChargeContext = internalQuery({
       throw new ConvexError("Este cobro aún no puede recibir pagos");
     }
 
-    const payment = await latestPayment(ctx, order);
-
-    // A QR the provider has not closed may still settle even after its local window lapsed.
-    const lapsedAttempt =
-      payment &&
-      (payment.status === "pending" || payment.status === "processing") &&
-      payment.expiresAt !== undefined &&
-      payment.expiresAt <= Date.now()
-        ? payment
-        : null;
-
-    return { order, business: null, bankAccount, lapsedAttempt };
+    // A previous attempt that may still settle is resolved at issuance (`beginPayment`), where
+    // it is atomic with creating the new one. Nothing here releases it.
+    return { order, business: null, bankAccount };
   },
 });
 
