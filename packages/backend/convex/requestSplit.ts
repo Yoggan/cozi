@@ -15,6 +15,7 @@ import {
 import { makePublicId } from "./lib/identifiers";
 import {
   allocateEqual,
+  customSplitProblem,
   MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
   normalizeMxPhone,
@@ -58,77 +59,102 @@ async function getOwner(ctx: QueryCtx | MutationCtx) {
 }
 
 /**
- * The requester splits an unassigned Request into equal shares and, in the same step, makes
- * it shareable. Terms can be corrected until the first claim. Needs no payer data. Like the
- * public opt-in, refused while any earlier attempt could still be paid, so a whole-total
- * code already out there can never settle against a split.
+ * The requester splits an unassigned Request and, in the same step, makes it shareable.
+ * `plan` turns the total into the exact shares, or into a message saying why it cannot.
+ * Terms can be corrected until the first claim. Needs no payer data. Like the public opt-in,
+ * refused while any earlier attempt could still be paid, so a whole-total code already out
+ * there can never settle against a split. Every save bumps `splitVersion`, so a choice made
+ * under older terms is caught at claim time instead of charging a different amount.
  */
+async function saveSplit(
+  ctx: MutationCtx,
+  orderId: Id<"orders">,
+  plan: (totalCents: number) => Array<number> | string,
+) {
+  const owner = await getOwner(ctx);
+  const order = await ctx.db.get(orderId);
+
+  if (!order || order.sellerId !== owner._id) {
+    throw new ConvexError("Orden no encontrada");
+  }
+
+  if (!isShareableRequest(order) || order.splitRole === "share") {
+    throw new ConvexError("Solo un cobro sin pagador asignado puede dividirse en partes");
+  }
+
+  const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());
+
+  if (!isOrderOpen(status) || order.settlementException) {
+    throw new ConvexError("Este cobro ya no está abierto");
+  }
+
+  const amounts = plan(order.totalCents);
+
+  if (typeof amounts === "string") {
+    throw new ConvexError(amounts);
+  }
+
+  const existing = await ctx.db
+    .query("requestShares")
+    .withIndex("by_parent", (q) => q.eq("parentId", order._id))
+    .collect();
+
+  if (existing.some((share) => share.claimId)) {
+    throw new ConvexError("Alguien ya reservó una parte, así que ya no se pueden cambiar");
+  }
+
+  // The whole total may have been shown to a payer, whatever its local status says.
+  if (
+    order.splitRole !== "parent" &&
+    ((await findUnresolvedPayment(ctx.db, order._id)) ||
+      (await findExposedAttempt(ctx.db, order._id)))
+  ) {
+    throw new ConvexError(
+      "Ya se generó un cobro por el total y no podemos asegurar que ya no se pueda pagar. Revisa el estado del pago antes de dividirlo.",
+    );
+  }
+
+  await closeUnpublishedAttempts(ctx, order._id);
+
+  for (const share of existing) {
+    await ctx.db.delete(share._id);
+  }
+
+  for (const [ordinal, amountCents] of amounts.entries()) {
+    await ctx.db.insert("requestShares", { parentId: order._id, ordinal, amountCents });
+  }
+
+  await ctx.db.patch(order._id, {
+    publicCheckout: true,
+    splitRole: "parent",
+    splitVersion: (order.splitVersion ?? 0) + 1,
+    updatedAt: Date.now(),
+  });
+
+  return { publicId: order.publicId, shares: amounts };
+}
+
 export const configureEqualSplit = mutation({
   args: { orderId: v.id("orders"), groupSize: v.number() },
-  handler: async (ctx, args) => {
-    const owner = await getOwner(ctx);
-    const order = await ctx.db.get(args.orderId);
-
-    if (!order || order.sellerId !== owner._id) {
-      throw new ConvexError("Orden no encontrada");
-    }
-
-    if (!isShareableRequest(order) || order.splitRole === "share") {
-      throw new ConvexError("Solo un cobro sin pagador asignado puede dividirse en partes");
-    }
-
-    const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());
-
-    if (!isOrderOpen(status) || order.settlementException) {
-      throw new ConvexError("Este cobro ya no está abierto");
-    }
-
-    const amounts = allocateEqual(order.totalCents, args.groupSize);
-
-    if (!amounts) {
-      throw new ConvexError(
+  handler: async (ctx, args) =>
+    await saveSplit(
+      ctx,
+      args.orderId,
+      (total) =>
+        allocateEqual(total, args.groupSize) ??
         `Elige entre ${MIN_GROUP_SIZE} y ${MAX_GROUP_SIZE} personas, con al menos $10 MXN por parte`,
-      );
-    }
+    ),
+});
 
-    const existing = await ctx.db
-      .query("requestShares")
-      .withIndex("by_parent", (q) => q.eq("parentId", order._id))
-      .collect();
-
-    if (existing.some((share) => share.claimId)) {
-      throw new ConvexError("Alguien ya reservó una parte, así que ya no se pueden cambiar");
-    }
-
-    // The whole total may have been shown to a payer, whatever its local status says.
-    if (
-      order.splitRole !== "parent" &&
-      ((await findUnresolvedPayment(ctx.db, order._id)) ||
-        (await findExposedAttempt(ctx.db, order._id)))
-    ) {
-      throw new ConvexError(
-        "Ya se generó un cobro por el total y no podemos asegurar que ya no se pueda pagar. Revisa el estado del pago antes de dividirlo.",
-      );
-    }
-
-    await closeUnpublishedAttempts(ctx, order._id);
-
-    for (const share of existing) {
-      await ctx.db.delete(share._id);
-    }
-
-    for (const [ordinal, amountCents] of amounts.entries()) {
-      await ctx.db.insert("requestShares", { parentId: order._id, ordinal, amountCents });
-    }
-
-    await ctx.db.patch(order._id, {
-      publicCheckout: true,
-      splitRole: "parent",
-      updatedAt: Date.now(),
-    });
-
-    return { publicId: order.publicId, shares: amounts };
-  },
+/** Exact custom amounts in centavos: each chargeable, and together exactly the total. */
+export const configureCustomSplit = mutation({
+  args: { orderId: v.id("orders"), amountsCents: v.array(v.number()) },
+  handler: async (ctx, args) =>
+    await saveSplit(
+      ctx,
+      args.orderId,
+      (total) => customSplitProblem(total, args.amountsCents) ?? args.amountsCents,
+    ),
 });
 
 /** Requester progress: counts and confirmed amounts, never who is paying. */
@@ -148,14 +174,17 @@ export const getRequesterProgress = query({
 
 type ClaimResult =
   | { status: "claimed" | "recovered"; sessionToken: string }
-  | { status: "unavailable" };
+  | { status: "unavailable"; changed?: boolean };
 
+// `changed`: the requester corrected the terms after the guest chose. Nothing was claimed or
+// charged; the guest sees the current amounts and confirms again. Clients that predate the
+// field still see plain `unavailable`.
 const claimResult = v.union(
   v.object({
     status: v.union(v.literal("claimed"), v.literal("recovered")),
     sessionToken: v.string(),
   }),
-  v.object({ status: v.literal("unavailable") }),
+  v.object({ status: v.literal("unavailable"), changed: v.optional(v.boolean()) }),
 );
 
 /** Gives a share back once its claim provably cannot settle. Paid claims are never released. */
@@ -224,6 +253,7 @@ async function reserveShare(
   amountCents: number,
   now: number,
   operationKey?: string,
+  version?: number,
 ) {
   const status = effectiveOrderStatus(parent.status, orderDeadline(parent), now);
 
@@ -234,6 +264,12 @@ async function reserveShare(
   // The same eligibility rule as every other charge: the requester's verified personal account.
   if (!(await getReceivingBankAccount(ctx, parent, null))) {
     throw new ConvexError("Este cobro aún no puede recibir pagos");
+  }
+
+  // The guest chose under older terms: claim nothing, so the amount can never differ from
+  // what they saw. Read in the same transaction as the claim, so an edit cannot slip between.
+  if (version !== undefined && version !== (parent.splitVersion ?? 0)) {
+    return "changed" as const;
   }
 
   await releaseAbandoned(ctx, parent._id, now);
@@ -307,7 +343,12 @@ async function newSession(ctx: MutationCtx, claimId: Id<"requestClaims">, now: n
  * with a fresh session and never a second one. Abandoned claims are released first.
  */
 export const claimShare = internalMutation({
-  args: { publicId: v.string(), phoneHash: v.string(), amountCents: v.number() },
+  args: {
+    publicId: v.string(),
+    phoneHash: v.string(),
+    amountCents: v.number(),
+    version: v.optional(v.number()),
+  },
   returns: claimResult,
   handler: async (ctx, args) => {
     const parent = await loadSplitParent(ctx, args.publicId);
@@ -326,7 +367,19 @@ export const claimShare = internalMutation({
       };
     }
 
-    const claimId = await reserveShare(ctx, parent, args.phoneHash, args.amountCents, now);
+    const claimId = await reserveShare(
+      ctx,
+      parent,
+      args.phoneHash,
+      args.amountCents,
+      now,
+      undefined,
+      args.version,
+    );
+
+    if (claimId === "changed") {
+      return { status: "unavailable" as const, changed: true };
+    }
 
     if (!claimId) {
       return { status: "unavailable" as const };
@@ -516,6 +569,7 @@ export const verifyAndClaim = action({
     phone: v.string(),
     code: v.string(),
     amountCents: v.number(),
+    version: v.optional(v.number()),
   },
   returns: claimResult,
   handler: async (ctx, args): Promise<ClaimResult> => {
@@ -552,6 +606,7 @@ export const verifyAndClaim = action({
       publicId: args.publicId,
       phoneHash,
       amountCents: args.amountCents,
+      version: args.version,
     });
 
     return result;
