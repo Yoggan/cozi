@@ -287,7 +287,7 @@ export const enablePublicCheckout = mutation({
       (await findExposedAttempt(ctx.db, order._id))
     ) {
       throw new ConvexError(
-        "Ya se generó un cobro para este pedido y no podemos asegurar que ya no se pueda pagar. Crea un cobro nuevo para compartirlo con un enlace.",
+        "Ya se generó un cobro para este pedido y no podemos asegurar que ya no se pueda pagar. Revisa el estado del pago o contacta a soporte antes de volver a cobrar el mismo importe.",
       );
     }
 

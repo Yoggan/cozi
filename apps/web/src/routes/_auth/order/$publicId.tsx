@@ -256,8 +256,8 @@ function ShareRequest({
         <p className="text-muted-foreground">
           Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
           datos del pagador. Una vez activo, el enlace no se puede desactivar. Si ya mostraste un
-          código o enviaste una solicitud de pago para este cobro, no se puede compartir: crea un
-          cobro nuevo.
+          código o enviaste una solicitud de pago para este cobro, no puedes crear un enlace. Revisa
+          el estado del pago antes de volver a cobrar el mismo importe.
         </p>
         <Form
           className="stack"
