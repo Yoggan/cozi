@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 
 import { Amount, Field, Form, field } from "@/components/cozi";
-import { Notice, QrPayment } from "@/components/guest-payment";
+import { Notice, QrPayment, Row } from "@/components/guest-payment";
 
 type Checkout = NonNullable<FunctionReturnType<typeof api.guestCheckout.getCheckout>>;
 
@@ -12,10 +12,14 @@ type SplitCheckout = Omit<Checkout, "split"> & { split: NonNullable<Checkout["sp
 
 export type ClaimOutcome = "claimed" | "recovered" | "unavailable";
 
+export type PayAnotherInput = { amountCents: number; confirmedPaidCents: number };
+
 /** The guest's own claim (`undefined` while loading, `null` without one) and what they can do. */
 export type SplitGuest = {
   share: FunctionReturnType<typeof api.requestSplit.getShare> | undefined;
   onClaim: (input: { phone: string; code: string; amountCents: number }) => Promise<ClaimOutcome>;
+  /** Explicit "Pagar otra parte": the amounts were confirmed on screen and are re-checked server-side. */
+  onPayAnother: (input: PayAnotherInput) => Promise<"claimed" | "resumed" | "unavailable">;
   onPay: () => Promise<void>;
   onRefresh: () => Promise<void>;
 };
@@ -41,6 +45,13 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
           <p className="text-muted-foreground">
             Tu pago de <Amount cents={share.amountCents} /> MXN quedó confirmado.
           </p>
+          {share.canPayAnother && (
+            <PayAnother
+              paidCents={share.paidCents}
+              amounts={split.amounts}
+              onConfirm={guest.onPayAnother}
+            />
+          )}
           <a href="/#lista" className={buttonVariants({ variant: "secondary" })}>
             Haz tu primer cobro con Cozi
           </a>
@@ -219,6 +230,83 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
         {recovering ? "Elegir una parte" : "Ya reservé mi parte"}
       </Button>
     </section>
+  );
+}
+
+/**
+ * "Pagar otra parte": covering one more share is never implied. The guest picks an amount and
+ * confirms what they already paid and what they will add before any new share is claimed.
+ */
+function PayAnother({
+  paidCents,
+  amounts,
+  onConfirm,
+}: {
+  paidCents: number;
+  amounts: Array<{ amountCents: number; available: number }>;
+  onConfirm: SplitGuest["onPayAnother"];
+}) {
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [taken, setTaken] = useState(false);
+
+  if (amounts.length === 0) {
+    return null;
+  }
+
+  if (!open) {
+    return <Button onClick={() => setOpen(true)}>Pagar otra parte</Button>;
+  }
+
+  return (
+    <div className="stack">
+      <h3 className="font-semibold">Pagar otra parte</h3>
+      {taken && (
+        <p role="status" className="text-sm font-semibold">
+          Esa parte ya no está disponible. Elige una de las que siguen disponibles.
+        </p>
+      )}
+      <fieldset className="stack min-w-0">
+        <legend className="sr-only">Partes disponibles</legend>
+        {amounts.map((option) => (
+          <label key={option.amountCents} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="another-share"
+              checked={chosen === option.amountCents}
+              onChange={() => {
+                setChosen(option.amountCents);
+                setTaken(false);
+              }}
+            />
+            <Amount cents={option.amountCents} />
+          </label>
+        ))}
+      </fieldset>
+      {chosen !== null && (
+        <dl className="grid gap-1 border-t border-dashed pt-3">
+          <Row label="Ya pagaste" cents={paidCents} />
+          <Row label="Pagarás adicionalmente" cents={chosen} strong />
+          <Row label="Total que habrás pagado" cents={paidCents + chosen} />
+        </dl>
+      )}
+      {chosen !== null && (
+        <Form
+          className="stack"
+          submit="Sí, pagaré esta parte adicional"
+          fallback="No pudimos reservar la parte. Intenta de nuevo."
+          onSubmit={async () => {
+            if (
+              (await onConfirm({ amountCents: chosen, confirmedPaidCents: paidCents })) ===
+              "unavailable"
+            ) {
+              setTaken(true);
+              setChosen(null);
+            }
+          }}
+        />
+      )}
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 
 import { Empty, Loading, Page } from "@/components/cozi";
@@ -19,6 +19,7 @@ function GuestCheckoutPage() {
   const start = useAction(api.pey.actions.createGuestCodiCharge);
   const refresh = useAction(api.pey.actions.refreshGuestPayment);
   const claim = useAction(api.requestSplit.verifyAndClaim);
+  const payAnother = useMutation(api.requestSplit.claimAnotherShare);
   const startShare = useAction(api.pey.actions.createGuestShareCharge);
   const refreshShare = useAction(api.pey.actions.refreshGuestSharePayment);
 
@@ -99,6 +100,51 @@ function GuestCheckoutPage() {
             window.localStorage.setItem(tokenKey, result.sessionToken);
           } catch {
             // Private mode: the claim still exists and this page keeps the session in memory.
+          }
+
+          setToken(result.sessionToken);
+
+          return result.status;
+        },
+        onPayAnother: async (input) => {
+          if (!token) {
+            return "unavailable";
+          }
+
+          // One key per confirmation: a retry or reload resumes it instead of taking another share.
+          const keyName = `cozi:another:${publicId}`;
+          let operationKey: string | null = null;
+
+          try {
+            operationKey = window.localStorage.getItem(keyName);
+          } catch {
+            // Without storage the server still resumes the unpaid claim of this phone.
+          }
+
+          operationKey ??= crypto.randomUUID();
+
+          try {
+            window.localStorage.setItem(keyName, operationKey);
+          } catch {
+            // Same as above.
+          }
+
+          const result = await payAnother({
+            publicId,
+            sessionToken: token,
+            operationKey,
+            ...input,
+          });
+
+          if (result.status === "unavailable") {
+            return "unavailable";
+          }
+
+          try {
+            window.localStorage.setItem(tokenKey, result.sessionToken);
+            window.localStorage.removeItem(keyName);
+          } catch {
+            // Private mode: this page keeps the new session in memory.
           }
 
           setToken(result.sessionToken);

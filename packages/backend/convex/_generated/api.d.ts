@@ -26,6 +26,7 @@ import type * as lib_email from "../lib/email.js";
 import type * as lib_expiry from "../lib/expiry.js";
 import type * as lib_guestCheckout from "../lib/guestCheckout.js";
 import type * as lib_requestSplit from "../lib/requestSplit.js";
+import type * as lib_shareRelease from "../lib/shareRelease.js";
 import type * as lib_splitProgress from "../lib/splitProgress.js";
 import type * as lib_handles from "../lib/handles.js";
 import type * as lib_historyPagination from "../lib/historyPagination.js";
@@ -82,6 +83,7 @@ declare const fullApi: ApiFromModules<{
   "lib/expiry": typeof lib_expiry;
   "lib/guestCheckout": typeof lib_guestCheckout;
   "lib/requestSplit": typeof lib_requestSplit;
+  "lib/shareRelease": typeof lib_shareRelease;
   "lib/splitProgress": typeof lib_splitProgress;
   "lib/handles": typeof lib_handles;
   "lib/historyPagination": typeof lib_historyPagination;

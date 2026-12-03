@@ -1,6 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { isPublicObligation } from "./guestCheckout";
+import { releaseEvidence } from "./shareRelease";
 import { isOrderPaid } from "./stateMachines";
 
 type ShareStatus = "available" | "reserved" | "confirming" | "paid";
@@ -18,8 +19,9 @@ export async function loadSplitParent(ctx: QueryCtx, publicId: string) {
 /**
  * Aggregate view of a split. Confirmed money counts only provider-confirmed shares;
  * reserved and confirming shares are reported separately. Never says who claimed what.
+ * A claim with affirmative release evidence shows as available: the next claim releases it.
  */
-export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">) {
+export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">, now = Date.now()) {
   const shares = await ctx.db
     .query("requestShares")
     .withIndex("by_parent", (q) => q.eq("parentId", parent._id))
@@ -35,6 +37,8 @@ export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">) {
 
         if (order && isOrderPaid(order.status)) {
           status = "paid";
+        } else if (claim && order && (await releaseEvidence(ctx.db, claim, order, now))) {
+          status = "available";
         } else {
           const latest = order
             ? await ctx.db
@@ -91,7 +95,8 @@ export async function loadSession(ctx: QueryCtx, publicId: string, token: string
   const claim = session ? await ctx.db.get(session.claimId) : null;
   const parent = claim ? await ctx.db.get(claim.parentId) : null;
 
-  if (!claim || !parent || parent.publicId !== publicId) {
+  // A released claim no longer holds a share: its sessions read nothing and open no payment.
+  if (!claim || claim.releasedAt !== undefined || !parent || parent.publicId !== publicId) {
     return null;
   }
 

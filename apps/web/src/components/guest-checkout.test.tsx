@@ -137,6 +137,7 @@ const splitData: Partial<GuestCheckoutData> = {
 const noClaim: SplitGuest = {
   share: undefined,
   onClaim: async () => "claimed",
+  onPayAnother: async () => "claimed",
   onPay: async () => undefined,
   onRefresh: async () => undefined,
 };
@@ -166,6 +167,8 @@ void it("split: a claimed share is shown apart from the group balance and starts
     reference: "Cozi P2P · 0F0F0F0F",
     unresolved: false,
     attempt: null,
+    paidCents: 0,
+    canPayAnother: false,
   };
 
   const start = await render(splitData, { ...noClaim, share });
@@ -199,11 +202,42 @@ void it("split: a confirmed share is paid while the group Request stays open", a
         reference: "Cozi P2P · 0F0F0F0F",
         unresolved: false,
         attempt: null,
+        paidCents: 33_334,
+        canPayAnother: false,
       },
     },
   );
 
   assert.match(html, /Tu parte está pagada/);
   assert.match(html, /Haz tu primer cobro con Cozi/);
-  assert.doesNotMatch(html, /Cobro pagado/);
+  assert.doesNotMatch(html, /Cobro pagado|Pagar otra parte/);
+});
+
+void it("split: Pagar otra parte is offered only after payment and claims nothing until confirmed", async () => {
+  const paid = {
+    amountCents: 33_334,
+    state: "paid" as const,
+    reference: "Cozi P2P · 0F0F0F0F",
+    unresolved: false,
+    attempt: null,
+    paidCents: 33_334,
+    canPayAnother: true,
+  };
+
+  const html = await render(splitData, { ...noClaim, share: paid });
+
+  assert.match(html, /Tu parte está pagada/);
+  assert.match(html, /Pagar otra parte/);
+  // The amount choice and the previous/additional confirmation come only after the click.
+  assert.doesNotMatch(
+    html,
+    /Pagarás adicionalmente|Sí, pagaré esta parte adicional|name="another-share"/,
+  );
+
+  const none = await render(
+    { ...splitData, split: { ...splitData.split!, amounts: [] } },
+    { ...noClaim, share: paid },
+  );
+
+  assert.doesNotMatch(none, /Pagar otra parte/);
 });

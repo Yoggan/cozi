@@ -380,6 +380,13 @@ export default defineSchema({
     shareId: v.id("requestShares"),
     shareOrderId: v.id("orders"),
     phoneHash: v.string(),
+    // Client key of a "Pagar otra parte" confirmation: a retry or reload resumes this claim.
+    operationKey: v.optional(v.string()),
+    // Payments of this claim's share the provider is known to have closed (mock-mode proof only).
+    providerClosedPaymentIds: v.optional(v.array(v.id("payments"))),
+    // A released claim keeps its history but no longer holds the share or opens its payment.
+    releasedAt: v.optional(v.number()),
+    releaseReason: v.optional(v.union(v.literal("never_issued"), v.literal("provider_closed"))),
     createdAt: v.number(),
   })
     .index("by_parent_phone", ["parentId", "phoneHash"])
@@ -390,7 +397,9 @@ export default defineSchema({
     claimId: v.id("requestClaims"),
     token: v.string(),
     createdAt: v.number(),
-  }).index("by_token", ["token"]),
+  })
+    .index("by_token", ["token"])
+    .index("by_claim", ["claimId"]),
 
   /**
    * División de una cuenta ya pagada entre varios usuarios mediante cobros P2P.

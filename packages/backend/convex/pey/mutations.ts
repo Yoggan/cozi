@@ -94,6 +94,19 @@ async function settleInvoice(
   });
 }
 
+async function isReleasedShare(ctx: MutationCtx, order: Doc<"orders"> | null) {
+  if (order?.splitRole !== "share") {
+    return false;
+  }
+
+  const claim = await ctx.db
+    .query("requestClaims")
+    .withIndex("by_share_order", (q) => q.eq("shareOrderId", order._id))
+    .unique();
+
+  return claim?.releasedAt !== undefined;
+}
+
 /**
  * Efecto único de un pago conciliado. Es idempotente:
  * - un pago `succeeded` no se vuelve a descontar;
@@ -135,11 +148,14 @@ async function settlePayment(
   const heldInventory = holdsInventory(payment);
   const alreadyPaid = order ? isOrderPaid(order.status) : invoice?.status === "paid";
 
+  // A released share no longer counts toward its Request: money arriving for it is for support.
+  const releasedShare =
+    status === "succeeded" && !alreadyPaid && (await isReleasedShare(ctx, order));
+
   const isLateSuccessAfterRelease =
     status === "succeeded" &&
     !alreadyPaid &&
-    Boolean(payment.reservedItems?.length) &&
-    !heldInventory;
+    (releasedShare || (Boolean(payment.reservedItems?.length) && !heldInventory));
 
   // Another payment already paid this order: the money arrived twice.
   const isDuplicate = status === "succeeded" && alreadyPaid;
