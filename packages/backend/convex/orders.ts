@@ -2,8 +2,9 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { ConvexError, v } from "convex/values";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
 import { isPublicObligation } from "./lib/guestCheckout";
@@ -28,6 +29,14 @@ const MAX_ORDER_CENTS = 10_000_000;
 const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;
 const MAX_DUPLICATE_PAYMENTS = 10;
+const MAX_REFUND_EVIDENCE_FILES = 3;
+const MAX_REFUND_EVIDENCE_BYTES = 1024 * 1024;
+
+const refundRequestFields = {
+  publicId: v.string(),
+  reason: v.string(),
+  notes: v.string(),
+};
 
 const businessChannelValidator = v.union(
   v.literal("pos"),
@@ -333,6 +342,114 @@ export const createBusinessOrder = mutation({
 });
 
 /** Detalle completo de una orden; accesible solo por el vendedor o el comprador. */
+export const requestRefund = action({
+  args: {
+    ...refundRequestFields,
+    evidence: v.array(
+      v.object({
+        contentType: v.union(
+          v.literal("image/png"),
+          v.literal("image/jpeg"),
+          v.literal("image/webp"),
+        ),
+        bytes: v.bytes(),
+      }),
+    ),
+  },
+  handler: async (ctx, { publicId, reason, notes, evidence }): Promise<void> => {
+    // Keep intake in the test flow until the private provider route is ready.
+    if (process.env.PEY_MODE !== "mock") {
+      throw new ConvexError("Las solicitudes de reembolso aún no están disponibles");
+    }
+
+    if (!(await ctx.auth.getUserIdentity())) {
+      throw new ConvexError("Inicia sesión para continuar");
+    }
+
+    const cleanReason = reason.trim();
+    const cleanNotes = notes.trim();
+
+    if (!cleanReason || cleanReason.length > 120 || !cleanNotes || cleanNotes.length > 2000) {
+      throw new ConvexError("Ingresa un motivo de hasta 120 caracteres y notas de hasta 2000");
+    }
+
+    if (
+      evidence.length === 0 ||
+      evidence.length > MAX_REFUND_EVIDENCE_FILES ||
+      evidence.some(
+        ({ bytes }) => bytes.byteLength === 0 || bytes.byteLength > MAX_REFUND_EVIDENCE_BYTES,
+      )
+    ) {
+      throw new ConvexError("Adjunta entre 1 y 3 imágenes de hasta 1 MB cada una");
+    }
+
+    const storageIds: Array<Id<"_storage">> = [];
+
+    try {
+      for (const { bytes, contentType } of evidence) {
+        storageIds.push(await ctx.storage.store(new Blob([bytes], { type: contentType })));
+      }
+
+      await ctx.runMutation(internal.orders.saveRefundRequest, {
+        publicId,
+        reason: cleanReason,
+        notes: cleanNotes,
+        evidence: storageIds,
+      });
+    } catch (error) {
+      await Promise.allSettled(storageIds.map((storageId) => ctx.storage.delete(storageId)));
+      throw error;
+    }
+  },
+});
+
+export const saveRefundRequest = internalMutation({
+  args: { ...refundRequestFields, evidence: v.array(v.id("_storage")) },
+  handler: async (ctx, { publicId, reason, notes, evidence }) => {
+    const { user } = await getViewer(ctx);
+
+    const order = await ctx.db
+      .query("orders")
+      .withIndex("by_public_id", (q) => q.eq("publicId", publicId))
+      .unique();
+
+    if (
+      !order?.businessId ||
+      order.buyerId !== user._id ||
+      !isOrderPaid(order.status) ||
+      !order.paymentId
+    ) {
+      throw new ConvexError("Esta orden no admite solicitudes de reembolso");
+    }
+
+    const payment = await ctx.db.get(order.paymentId);
+
+    if (payment?.orderId !== order._id || payment.status !== "succeeded") {
+      throw new ConvexError("La orden no tiene un pago confirmado");
+    }
+
+    const existing = await ctx.db
+      .query("refundRequests")
+      .withIndex("by_order", (q) => q.eq("orderId", order._id))
+      .unique();
+
+    if (existing) {
+      throw new ConvexError("Ya hay una solicitud de reembolso para esta orden");
+    }
+
+    await ctx.db.insert("refundRequests", {
+      orderId: order._id,
+      paymentId: payment._id,
+      status: "awaiting_seller",
+      amountCents: payment.amountCents,
+      reason,
+      notes,
+      evidence,
+      createdAt: Date.now(),
+    });
+  },
+});
+
 export const getByPublicId = query({
   args: { publicId: v.string(), supportsQrString: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
@@ -397,6 +514,14 @@ export const getByPublicId = query({
     const activeSplit = splits.find((split) => split.status !== "cancelled") ?? null;
     const deadline = orderDeadline(order);
 
+    const refundRequest =
+      order.businessId && process.env.PEY_MODE === "mock"
+        ? await ctx.db
+            .query("refundRequests")
+            .withIndex("by_order", (q) => q.eq("orderId", order._id))
+            .unique()
+        : null;
+
     return {
       orderId: order._id,
       publicId: order.publicId,
@@ -436,6 +561,24 @@ export const getByPublicId = query({
       paidAt: order.paidAt ?? null,
       fulfilledAt: order.fulfilledAt ?? null,
       cancelledAt: order.cancelledAt ?? null,
+      refundRequest: refundRequest
+        ? {
+            status: refundRequest.status,
+            amountCents: refundRequest.amountCents,
+            reason: refundRequest.reason,
+            notes: refundRequest.notes,
+            evidence: await Promise.all(
+              refundRequest.evidence.map(async (storageId) => {
+                const file = await ctx.db.system.get("_storage", storageId);
+
+                return {
+                  url: await ctx.storage.getUrl(storageId),
+                  contentType: file?.contentType ?? null,
+                };
+              }),
+            ),
+          }
+        : null,
       duplicatePayments: duplicatePayments.map((item) => ({
         paymentId: item._id,
         amountCents: item.amountCents,

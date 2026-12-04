@@ -384,6 +384,17 @@ export default defineSchema({
     .index("by_bill_split", ["billSplitId"])
     .index("by_status_created", ["status", "createdAt"]),
 
+  refundRequests: defineTable({
+    orderId: v.id("orders"),
+    paymentId: v.id("payments"),
+    status: v.literal("awaiting_seller"),
+    amountCents: v.number(),
+    reason: v.string(),
+    notes: v.string(),
+    evidence: v.array(v.id("_storage")),
+    createdAt: v.number(),
+  }).index("by_order", ["orderId"]),
+
   /** Fixed portions of a split Request. No payer data: a claim links it to a verified phone. */
   requestShares: defineTable({
     parentId: v.id("orders"),
