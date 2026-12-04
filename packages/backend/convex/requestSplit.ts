@@ -181,7 +181,7 @@ export const getRequesterProgress = query({
     const progress = await splitProgress(ctx, order, args.displayNow);
     const closure = order.closure;
 
-    if (!closure) {
+    if (!closure || isOrderPaid(order.status)) {
       return { ...progress, closure: null };
     }
 
