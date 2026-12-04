@@ -60,8 +60,16 @@ const CLABE_BANKS = new Map([
   ["722", "Mercado Pago"],
 ]);
 
+function peyMode() {
+  return process.env.PEY_MODE?.trim().toLowerCase();
+}
+
+export function isExplicitMockMode(): boolean {
+  return peyMode() === "mock";
+}
+
 export function isMockMode(): boolean {
-  const mode = process.env.PEY_MODE?.trim().toLowerCase();
+  const mode = peyMode();
 
   if (mode === "mock") {
     return true;

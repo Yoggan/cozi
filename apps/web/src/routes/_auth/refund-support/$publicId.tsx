@@ -102,7 +102,7 @@ function SupportCaseDetail({ publicId }: { publicId: string }) {
               ? "Asignado"
               : "Sin asignar"}
         </p>
-        {entry.open && !entry.assignedReviewerId && (
+        {entry.canClaim && (
           <RefundAction label="Asignarme el caso" onSubmit={() => claim({ publicId })} />
         )}
         {entry.assignedToMe && (
@@ -266,6 +266,13 @@ function SupportCaseDetail({ publicId }: { publicId: string }) {
           <div className="stack border-t pt-3">
             <h3 className="font-semibold">Nota del vendedor</h3>
             <EvidenceReview entry={entry} source={{ kind: "seller_note" }} />
+          </div>
+        )}
+        {request?.sellerLinkNote && (
+          <div className="stack border-t pt-3">
+            <h3 className="font-semibold">Nota del reembolso vinculado</h3>
+            <p className="whitespace-pre-wrap break-words">{request.sellerLinkNote}</p>
+            <EvidenceReview entry={entry} source={{ kind: "seller_link_note" }} />
           </div>
         )}
         {entry.submissions.map((item) => (

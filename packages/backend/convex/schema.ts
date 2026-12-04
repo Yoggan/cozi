@@ -59,6 +59,7 @@ export const refundDeclineReasonValidator = v.union(
 export const refundEvidenceSourceValidator = v.union(
   v.object({ kind: v.literal("buyer_intake") }),
   v.object({ kind: v.literal("seller_note") }),
+  v.object({ kind: v.literal("seller_link_note") }),
   v.object({ kind: v.literal("submission"), evidenceId: v.id("refundEvidence") }),
 );
 
@@ -450,6 +451,7 @@ export default defineSchema({
       ),
     ),
     sellerNote: v.optional(v.string()),
+    sellerLinkNote: v.optional(v.string()),
     supportDecision: v.optional(
       v.object({
         decision: refundSupportDecisionValidator,
@@ -494,7 +496,7 @@ export default defineSchema({
   })
     .index("by_order", ["orderId"])
     .index("by_status_createdAt", ["status", "createdAt"])
-    .index("by_status_supportCaseId", ["status", "supportCaseId"])
+    .index("by_status_and_supportCaseId", ["status", "supportCaseId"])
     .index("by_status_buyerResponseDueAt", ["status", "buyerResponseDueAt"])
     .index("by_status_alternativeReminderDueAt", ["status", "alternativeReminderDueAt"]),
 
@@ -549,7 +551,7 @@ export default defineSchema({
       }),
     ),
   })
-    .index("by_order", ["orderId"])
+    .index("by_orderId", ["orderId"])
     .index("by_nextDeadlineAt", ["nextDeadlineAt"]),
 
   refundSupportReviewers: defineTable({
@@ -564,7 +566,7 @@ export default defineSchema({
     sellerEvidenceRequestedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
-    .index("by_order", ["orderId"])
+    .index("by_orderId", ["orderId"])
     .index("by_open", ["open"]),
 
   refundEvidence: defineTable({
@@ -575,8 +577,8 @@ export default defineSchema({
     files: v.array(v.id("_storage")),
     createdAt: v.number(),
   })
-    .index("by_order", ["orderId"])
-    .index("by_order_role_uploadKey", ["orderId", "role", "uploadKey"]),
+    .index("by_orderId", ["orderId"])
+    .index("by_orderId_and_role_and_uploadKey", ["orderId", "role", "uploadKey"]),
 
   refundEvidenceReviews: defineTable({
     orderId: v.id("orders"),
@@ -587,7 +589,7 @@ export default defineSchema({
     redactedImage: v.optional(v.id("_storage")),
     reviewerId: v.id("refundSupportReviewers"),
     reviewedAt: v.number(),
-  }).index("by_order_sourceKey", ["orderId", "sourceKey"]),
+  }).index("by_orderId_and_sourceKey", ["orderId", "sourceKey"]),
 
   /** Fixed portions of a split Request. No payer data: a claim links it to a verified phone. */
   requestShares: defineTable({
@@ -858,8 +860,11 @@ export default defineSchema({
           v.literal("request_outcome"),
           v.literal("refund_started"),
           v.literal("seller_action"),
+          v.literal("refund_sent"),
           v.literal("receipt_requested"),
           v.literal("receipt_reminder"),
+          v.literal("receipt_deadline_elapsed"),
+          v.literal("buyer_reported_nonreceipt"),
           v.literal("receipt_confirmed"),
           v.literal("evidence_requested"),
         ),

@@ -1,6 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import { env } from "../_generated/server";
-import { isMockMode } from "../pey/client";
+import { isExplicitMockMode, isMockMode } from "../pey/client";
 
 /** The two checks every public-link opt-in rests on: a personal Request with no assigned payer. */
 export function isShareableRequest(
@@ -37,7 +37,7 @@ export function chargeDescription(
 
 /** Explicit development stub: `PEY_MODE=mock`. A missing API key is a misconfiguration, not a mock. */
 export function guestCheckoutMock(): boolean {
-  return process.env.PEY_MODE?.trim().toLowerCase() === "mock";
+  return isExplicitMockMode();
 }
 
 /**

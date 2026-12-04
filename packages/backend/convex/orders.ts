@@ -19,8 +19,10 @@ import { normalizeHistoryPaginationOpts } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
+import { refundAuthUserId, refundViewer } from "./lib/refundIdentity";
 import {
   advanceSellerResponseDeadline,
+  canLinkSellerRefund,
   closeUnansweredAlternative,
   createOrderRefund,
   openRefundSupportCase,
@@ -73,7 +75,7 @@ async function requireParticipantRefundRequest(
   role: "buyer" | "seller",
 ) {
   requireRefundWorkflow();
-  const { user } = await getViewer(ctx);
+  const user = await refundViewer(ctx);
 
   const order = await ctx.db
     .query("orders")
@@ -81,7 +83,7 @@ async function requireParticipantRefundRequest(
     .unique();
 
   const request =
-    order?.businessId && order[role === "buyer" ? "buyerId" : "sellerId"] === user._id
+    user && order?.businessId && order[role === "buyer" ? "buyerId" : "sellerId"] === user._id
       ? await orderRefundRequest(ctx, order._id)
       : null;
 
@@ -128,7 +130,11 @@ async function getViewer(ctx: QueryCtx | MutationCtx) {
     .withIndex("by_user", (q) => q.eq("userId", user._id))
     .first();
 
-  return { user, handle: handle?.handle ?? null };
+  return {
+    user,
+    handle: handle?.handle ?? null,
+    refundIdentity: refundAuthUserId(identity) !== null,
+  };
 }
 
 async function resolveUserByHandle(ctx: MutationCtx, rawHandle: string) {
@@ -399,14 +405,14 @@ type RequestRefundResult = { requestId: Id<"refundRequests">; created: boolean }
 
 async function requireBuyerRefundOrder(ctx: QueryCtx, publicId: string) {
   requireRefundWorkflow();
-  const { user } = await getViewer(ctx);
+  const user = await refundViewer(ctx);
 
   const order = await ctx.db
     .query("orders")
     .withIndex("by_public_id", (q) => q.eq("publicId", publicId))
     .unique();
 
-  if (!order?.businessId || order.buyerId !== user._id) {
+  if (!user || !order?.businessId || order.buyerId !== user._id) {
     throw new ConvexError("Esta orden no admite solicitudes de reembolso");
   }
 
@@ -648,7 +654,7 @@ export const respondToRefundRequest = mutation({
       supportCaseId: await openRefundSupportCase(ctx, order._id, now),
       escalationReason: "seller_declined",
       sellerNote: note,
-      sellerDeclineReason: decision.reason,
+      sellerDeclineReason: decision.reason ?? "other",
       timeline: [...refundTimeline(request), { kind: "seller_declined", at: now }],
     });
     await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_declined");
@@ -879,12 +885,14 @@ export const getByPublicId = query({
     const activeSplit = splits.find((split) => split.status !== "cancelled") ?? null;
     const deadline = orderDeadline(order);
 
-    const workflow = await readOrderRefundWorkflow(ctx, order);
+    const workflow = await readOrderRefundWorkflow(ctx, order, viewer.refundIdentity);
     const { request: refundRequest, refund, supportCase } = workflow;
-    const refundablePayment = refundWorkflowEnabled() ? await refundSettlement(ctx, order) : null;
+
+    const refundablePayment =
+      viewer.refundIdentity && refundWorkflowEnabled() ? await refundSettlement(ctx, order) : null;
+
     const reviews = supportCase ? await refundEvidenceReviews(ctx, order._id) : [];
-    const intakeReview = reviews.find((review) => review.source.kind === "buyer_intake");
-    const sellerNoteReview = reviews.find((review) => review.source.kind === "seller_note");
+    const intakeReviewed = reviews.some((review) => review.source.kind === "buyer_intake");
 
     const releasedEvidence = await Promise.all(
       reviews
@@ -896,6 +904,9 @@ export const getByPublicId = query({
           imageUrl: review.redactedImage ? await ctx.storage.getUrl(review.redactedImage) : null,
         })),
     );
+
+    const releasedSummary = (source: Doc<"refundEvidenceReviews">["source"]["kind"]) =>
+      releasedEvidence.find((entry) => entry.source === source)?.summary ?? null;
 
     return {
       orderId: order._id,
@@ -940,6 +951,9 @@ export const getByPublicId = query({
       financialStatus: workflow.financialStatus,
       refundActionNeeded: isSeller ? workflow.sellerActionNeeded : workflow.buyerActionNeeded,
       refundEvidence: releasedEvidence,
+      canLinkRefund: Boolean(
+        isSeller && refundRequest && refund && canLinkSellerRefund(refundRequest, refund, order),
+      ),
       refundEvidenceCanSubmit: supportCase?.open === true,
       refundEvidenceRequestedAt: isSeller
         ? workflow.sellerEvidenceRequestedAt
@@ -973,14 +987,17 @@ export const getByPublicId = query({
             // Unreviewed case material may contain bank details. Never mint a download URL here.
             reasonCode: refundRequest.reasonCode ?? null,
             reason: isBuyer ? refundRequest.reason : null,
-            notes: isBuyer ? refundRequest.notes : null,
+            notes: isBuyer ? refundRequest.notes : releasedSummary("buyer_intake"),
             sellerDeclineReason: refundRequest.sellerDeclineReason ?? null,
             supportDecision: refundRequest.supportDecision ?? null,
             sellerNote: isSeller
               ? (refundRequest.sellerNote ?? null)
-              : (sellerNoteReview?.summary ?? null),
+              : releasedSummary("seller_note"),
+            sellerLinkNote: isSeller
+              ? (refundRequest.sellerLinkNote ?? null)
+              : releasedSummary("seller_link_note"),
             evidence: releasedEvidence,
-            evidencePendingReview: refundRequest.evidence.length > 0 && !intakeReview,
+            evidencePendingReview: !intakeReviewed,
           }
         : null,
       duplicatePayments: duplicatePayments.map((item) => ({
@@ -1013,7 +1030,7 @@ export const listBusinessOrders = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const businessId = await requireOwnedBusiness(ctx, args.businessId);
+    const { businessId, refundIdentity } = await requireOwnedBusiness(ctx, args.businessId);
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 20), 1), 50);
     const statusFilter = args.status;
 
@@ -1042,7 +1059,7 @@ export const listBusinessOrders = query({
       )
       .slice(0, limit);
 
-    return Promise.all(matching.map((order) => businessOrderItem(ctx, order, now)));
+    return Promise.all(matching.map((order) => businessOrderItem(ctx, order, now, refundIdentity)));
   },
 });
 
@@ -1078,7 +1095,7 @@ export const listBusinessOrdersPage = query({
     }),
   ),
   handler: async (ctx, args) => {
-    const businessId = await requireOwnedBusiness(ctx, args.businessId);
+    const { businessId, refundIdentity } = await requireOwnedBusiness(ctx, args.businessId);
     const orders = stream(ctx.db, schema).query("orders");
     const { status, asOf, paginationOpts, refundActionNeeded } = args;
 
@@ -1112,7 +1129,8 @@ export const listBusinessOrdersPage = query({
 
     const visible = refundActionNeeded
       ? matches.filterWith(
-          async (order) => (await readOrderRefundWorkflow(ctx, order)).sellerActionNeeded,
+          async (order) =>
+            (await readOrderRefundWorkflow(ctx, order, refundIdentity)).sellerActionNeeded,
         )
       : matches;
 
@@ -1120,7 +1138,9 @@ export const listBusinessOrdersPage = query({
 
     return {
       ...result,
-      page: await Promise.all(result.page.map((order) => businessOrderItem(ctx, order, asOf))),
+      page: await Promise.all(
+        result.page.map((order) => businessOrderItem(ctx, order, asOf, refundIdentity)),
+      ),
     };
   },
 });
@@ -1133,12 +1153,17 @@ async function requireOwnedBusiness(ctx: QueryCtx, businessId: Id<"businesses">)
     throw new ConvexError("Negocio no encontrado");
   }
 
-  return business._id;
+  return { businessId: business._id, refundIdentity: viewer.refundIdentity };
 }
 
-async function businessOrderItem(ctx: QueryCtx, order: Doc<"orders">, now: number) {
+async function businessOrderItem(
+  ctx: QueryCtx,
+  order: Doc<"orders">,
+  now: number,
+  refundIdentity: boolean,
+) {
   const deadline = orderDeadline(order);
-  const workflow = await readOrderRefundWorkflow(ctx, order);
+  const workflow = await readOrderRefundWorkflow(ctx, order, refundIdentity);
 
   return {
     orderId: order._id,

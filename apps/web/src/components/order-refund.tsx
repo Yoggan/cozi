@@ -280,7 +280,14 @@ export function OrderRefund({ order }: { order: Order }) {
               Respuesta del vendedor · {request.sellerNote}
             </p>
           )}
-          {request.sellerDeclineReason && <p>{declineReasons[request.sellerDeclineReason]}</p>}
+          {seller && request.sellerLinkNote && (
+            <p className="whitespace-pre-wrap break-words">
+              Nota del reembolso vinculado · {request.sellerLinkNote}
+            </p>
+          )}
+          {request.sellerDeclineReason && (
+            <p>Motivo del rechazo · {declineReasons[request.sellerDeclineReason]}</p>
+          )}
           {request.escalationReason && <p>{events[request.escalationReason]}</p>}
           {request.supportDecision && <DecisionSummary value={request.supportDecision} />}
           {request.status === "awaiting_seller" &&
@@ -436,20 +443,14 @@ export function OrderRefund({ order }: { order: Order }) {
           </p>
         </RefundAction>
       )}
-      {seller &&
-        refund &&
-        !refund.requestId &&
-        request &&
-        (request.status === "awaiting_seller" ||
-          request.status === "awaiting_buyer" ||
-          request.status === "support_review") && (
-          <EvidenceUpload
-            publicId={publicId}
-            label="Vincular este reembolso a la solicitud"
-            visibility="shareable"
-            refundId={refund.refundId}
-          />
-        )}
+      {order.canLinkRefund && refund && (
+        <EvidenceUpload
+          publicId={publicId}
+          label="Vincular este reembolso a la solicitud"
+          visibility="shareable"
+          refundId={refund.refundId}
+        />
+      )}
       {seller && refund?.instruction && (
         <RefundAction
           label="Autorizar devolución"

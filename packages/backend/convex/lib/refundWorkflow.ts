@@ -2,11 +2,12 @@ import { ConvexError } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { isExplicitMockMode } from "../pey/client";
 import { isOrderPaid } from "./stateMachines";
 
 export function refundWorkflowEnabled() {
   // Real settlement remains disabled until the bank/provider route is verified.
-  return process.env.PEY_MODE === "mock";
+  return isExplicitMockMode();
 }
 
 export function requireRefundWorkflow() {
@@ -33,6 +34,24 @@ export function refundTimeline(request: RefundRequest): Array<RefundEvent> {
 
 export function sellerResponseDeadline(request: RefundRequest) {
   return request.createdAt + SELLER_RESPONSE_MS;
+}
+
+export function canLinkSellerRefund(
+  request: RefundRequest,
+  refund: Doc<"refunds">,
+  order: Doc<"orders">,
+) {
+  return (
+    !refund.requestId &&
+    refund.orderId === order._id &&
+    refund.paymentId === request.paymentId &&
+    refund.amountCents === request.amountCents &&
+    order.paymentId === refund.paymentId &&
+    (request.status === "awaiting_seller" ||
+      request.status === "awaiting_buyer" ||
+      (request.status === "support_review" &&
+        request.escalationReason !== "seller_deadline_elapsed"))
+  );
 }
 
 export async function advanceSellerResponseDeadline(
@@ -64,14 +83,14 @@ export async function orderRefundRequest(ctx: QueryCtx, orderId: Id<"orders">) {
 export function orderRefund(ctx: QueryCtx, orderId: Id<"orders">) {
   return ctx.db
     .query("refunds")
-    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
     .unique();
 }
 
 export function orderRefundSupportCase(ctx: QueryCtx, orderId: Id<"orders">) {
   return ctx.db
     .query("refundSupportCases")
-    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
     .unique();
 }
 
@@ -210,13 +229,17 @@ export async function refreshRefundCase(ctx: MutationCtx, orderId: Id<"orders">)
 export function refundEvidenceReviews(ctx: QueryCtx, orderId: Id<"orders">) {
   return ctx.db
     .query("refundEvidenceReviews")
-    .withIndex("by_order_sourceKey", (q) => q.eq("orderId", orderId))
-    .take(MAX_CASE_EVIDENCE_SUBMISSIONS + 2);
+    .withIndex("by_orderId_and_sourceKey", (q) => q.eq("orderId", orderId))
+    .take(MAX_CASE_EVIDENCE_SUBMISSIONS + 3);
 }
 
-export async function readOrderRefundWorkflow(ctx: QueryCtx, order: Doc<"orders">) {
+export async function readOrderRefundWorkflow(
+  ctx: QueryCtx,
+  order: Doc<"orders">,
+  refundIdentity: boolean,
+) {
   const [request, refund, supportCase] =
-    order.businessId && refundWorkflowEnabled()
+    refundIdentity && order.businessId && refundWorkflowEnabled()
       ? await Promise.all([
           orderRefundRequest(ctx, order._id),
           orderRefund(ctx, order._id),
@@ -295,7 +318,11 @@ export async function closeUnansweredAlternative(
   request: RefundRequest,
   now: number,
 ) {
-  if (request.buyerResponseDueAt === undefined || request.buyerResponseDueAt > now) {
+  if (
+    request.status !== "awaiting_buyer" ||
+    request.buyerResponseDueAt === undefined ||
+    request.buyerResponseDueAt > now
+  ) {
     return false;
   }
 

@@ -449,8 +449,12 @@ export const claimDelivery = internalMutation({
               request_outcome: "Hay una actualización en tu solicitud de reembolso.",
               refund_started: "El vendedor inició un reembolso para tu pedido.",
               seller_action: "Completa el paso pendiente para enviar el reembolso.",
+              refund_sent: "Se envió el reembolso de tu pedido.",
               receipt_requested: "Confirma si recibiste tu reembolso.",
               receipt_reminder: "Recuerda confirmar si recibiste tu reembolso.",
+              receipt_deadline_elapsed:
+                "Soporte está revisando un reembolso sin confirmación de recepción.",
+              buyer_reported_nonreceipt: "El comprador reportó que no recibió el reembolso.",
               receipt_confirmed: "Se confirmó la recepción del reembolso.",
               evidence_requested: "Soporte necesita evidencia sobre tu reembolso.",
             }[event.source.update]

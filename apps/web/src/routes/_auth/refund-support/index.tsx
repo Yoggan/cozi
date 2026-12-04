@@ -84,6 +84,9 @@ function SupportQueue() {
                   {entry.refund?.followUp && (
                     <p className="text-sm font-semibold">{events[entry.refund.followUp]}</p>
                   )}
+                  {entry.evidencePendingReview && (
+                    <p className="text-sm">Evidencia pendiente de revisión</p>
+                  )}
                 </div>
                 <div className="space-y-1 text-sm text-muted-foreground">
                   <p>

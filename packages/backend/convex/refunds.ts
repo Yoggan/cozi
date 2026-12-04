@@ -1,4 +1,4 @@
-import { paginationOptsValidator } from "convex/server";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import type { Infer } from "convex/values";
 import { ConvexError, v } from "convex/values";
 
@@ -6,7 +6,11 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { refundAuthUserId, refundViewer } from "./lib/refundIdentity";
 import {
+  advanceSellerResponseDeadline,
+  canLinkSellerRefund,
+  closeUnansweredAlternative,
   createOrderRefund,
   MAX_CASE_EVIDENCE_SUBMISSIONS,
   openRefundSupportCase,
@@ -27,7 +31,7 @@ import {
   SELLER_REFUND_ACTION_MS,
 } from "./lib/refundWorkflow";
 import { notifyRefundUpdate } from "./mobileNotifications";
-import { refundEvidenceSourceValidator, refundSupportDecisionValidator } from "./schema";
+import schema, { refundEvidenceSourceValidator, refundSupportDecisionValidator } from "./schema";
 
 function findRefundReviewer(ctx: QueryCtx, tokenIdentifier: string) {
   return ctx.db
@@ -54,10 +58,12 @@ export const getViewerAccess = query({
   handler: async (ctx) => {
     const identity = refundWorkflowEnabled() ? await ctx.auth.getUserIdentity() : null;
 
+    const canReview =
+      identity !== null && Boolean(await findRefundReviewer(ctx, identity.tokenIdentifier));
+
     return {
-      enabled: identity !== null,
-      canReview:
-        identity !== null && Boolean(await findRefundReviewer(ctx, identity.tokenIdentifier)),
+      enabled: canReview || refundAuthUserId(identity) !== null,
+      canReview,
     };
   },
 });
@@ -90,18 +96,6 @@ async function assignedSupportCase(ctx: QueryCtx, publicId: string) {
   }
 
   return details;
-}
-
-async function refundViewer(ctx: QueryCtx) {
-  const identity = await ctx.auth.getUserIdentity();
-
-  return (
-    identity &&
-    ctx.db
-      .query("users")
-      .withIndex("by_auth_user", (q) => q.eq("authUserId", identity.subject))
-      .unique()
-  );
 }
 
 async function participant(ctx: QueryCtx, publicId: string) {
@@ -149,16 +143,25 @@ async function linkSellerRefund(
   }
 
   if (refund.requestId === request._id) {
-    return { applied: false, status: request.status };
+    return { applied: false, linked: true, status: request.status };
   }
 
-  if (
-    refund.requestId ||
-    (request.status !== "awaiting_seller" &&
-      request.status !== "awaiting_buyer" &&
-      request.status !== "support_review")
-  ) {
-    throw new ConvexError("Esta solicitud ya no acepta una respuesta del vendedor");
+  const now = Date.now();
+
+  if (await advanceSellerResponseDeadline(ctx, request, now)) {
+    await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_deadline_elapsed");
+
+    return { applied: false, linked: false, status: "support_review" as const };
+  }
+
+  if (await closeUnansweredAlternative(ctx, request, now)) {
+    await notifyRefundUpdate(ctx, order._id, "both", "request_outcome", "alternative_closed");
+
+    return { applied: false, linked: false, status: "closed_without_confirmation" as const };
+  }
+
+  if (!canLinkSellerRefund(request, refund, order)) {
+    return { applied: false, linked: false, status: request.status };
   }
 
   const cleanNote = note.trim();
@@ -167,36 +170,20 @@ async function linkSellerRefund(
     throw new ConvexError("Ingresa una nota de hasta 2000 caracteres");
   }
 
-  const now = Date.now();
   const supportCaseId = await openRefundSupportCase(ctx, order._id, now);
-
-  const previousNoteReview = await ctx.db
-    .query("refundEvidenceReviews")
-    .withIndex("by_order_sourceKey", (q) =>
-      q.eq("orderId", order._id).eq("sourceKey", "seller_note"),
-    )
-    .unique();
-
-  if (previousNoteReview) {
-    if (previousNoteReview.redactedImage) {
-      await ctx.storage.delete(previousNoteReview.redactedImage);
-    }
-
-    await ctx.db.delete("refundEvidenceReviews", previousNoteReview._id);
-  }
 
   await ctx.db.patch("refunds", refundId, { requestId: request._id });
   await ctx.db.patch("refundRequests", request._id, {
     status: "support_review",
     supportCaseId,
     escalationReason: "seller_linked_refund",
-    sellerNote: cleanNote,
+    sellerLinkNote: cleanNote,
     alternativeReminderDueAt: undefined,
     timeline: [...refundTimeline(request), { kind: "seller_linked_refund", at: now }],
   });
   await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_linked_refund");
 
-  return { applied: true, status: "support_review" as const };
+  return { applied: true, linked: true, status: "support_review" as const };
 }
 
 export const startRefund = mutation({
@@ -225,8 +212,34 @@ const linkFields = { publicId: v.string(), refundId: v.id("refunds"), note: v.st
 
 export const linkRefund = mutation({
   args: linkFields,
-  handler: linkSellerRefund,
+  handler: async (ctx, args) => {
+    const { applied, status } = await linkSellerRefund(ctx, args);
+
+    return { applied, status };
+  },
 });
+
+function caseEvidenceSubmissions(ctx: QueryCtx, orderId: Id<"orders">) {
+  return ctx.db
+    .query("refundEvidence")
+    .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
+    .take(MAX_CASE_EVIDENCE_SUBMISSIONS);
+}
+
+function hasPendingEvidence(
+  request: Doc<"refundRequests"> | null,
+  submissions: Array<Doc<"refundEvidence">>,
+  reviews: Array<Doc<"refundEvidenceReviews">>,
+) {
+  const reviewed = new Set(reviews.map((review) => review.sourceKey));
+
+  return Boolean(
+    (request && !reviewed.has("buyer_intake")) ||
+    (request?.sellerNote && !reviewed.has("seller_note")) ||
+    (request?.sellerLinkNote && !reviewed.has("seller_link_note")) ||
+    submissions.some((entry) => entry.visibility === "shareable" && !reviewed.has(entry._id)),
+  );
+}
 
 export const getSupportCase = query({
   args: { publicId: v.string() },
@@ -242,15 +255,18 @@ export const getSupportCase = query({
     const [request, refund, submissions, reviews] = await Promise.all([
       orderRefundRequest(ctx, order._id),
       orderRefund(ctx, order._id),
-      ctx.db
-        .query("refundEvidence")
-        .withIndex("by_order", (q) => q.eq("orderId", order._id))
-        .take(MAX_CASE_EVIDENCE_SUBMISSIONS),
+      caseEvidenceSubmissions(ctx, order._id),
       refundEvidenceReviews(ctx, order._id),
     ]);
 
     const evidenceLinks = (files: Array<Id<"_storage">>) =>
       Promise.all(files.map(async (id) => ({ url: await ctx.storage.getUrl(id) })));
+
+    const evidencePendingReview = hasPendingEvidence(request, submissions, reviews);
+
+    const assignedReviewer = supportCase.assignedReviewerId
+      ? await ctx.db.get("refundSupportReviewers", supportCase.assignedReviewerId)
+      : null;
 
     return {
       publicId,
@@ -258,6 +274,8 @@ export const getSupportCase = query({
       open: supportCase.open,
       assignedReviewerId: supportCase.assignedReviewerId ?? null,
       assignedToMe: supportCase.assignedReviewerId === reviewer._id,
+      canClaim: (supportCase.open || evidencePendingReview) && !assignedReviewer,
+      evidencePendingReview,
       buyerEvidenceRequestedAt: supportCase.buyerEvidenceRequestedAt ?? null,
       sellerEvidenceRequestedAt: supportCase.sellerEvidenceRequestedAt ?? null,
       request: request
@@ -271,6 +289,7 @@ export const getSupportCase = query({
             reason: request.reason,
             notes: request.notes,
             sellerNote: request.sellerNote ?? null,
+            sellerLinkNote: request.sellerLinkNote ?? null,
             sellerDeclineReason: request.sellerDeclineReason ?? null,
             alternativeResolution: request.alternativeResolution ?? null,
             supportDecision: request.supportDecision ?? null,
@@ -303,8 +322,49 @@ export const getSupportCase = query({
   },
 });
 
+const requestFields = schema.doc("refundRequests").fields;
+const refundFields = schema.doc("refunds").fields;
+
+const supportQueueRefundValidator = schema
+  .doc("refunds")
+  .pick("paymentId", "status", "amountCents", "currency", "timeline")
+  .extend({
+    refundId: v.id("refunds"),
+    requestId: v.union(v.id("refundRequests"), v.null()),
+    sellerActionDueAt: v.union(v.number(), v.null()),
+    sellerActionCompletedAt: v.union(v.number(), v.null()),
+    receiptDueAt: v.union(v.number(), v.null()),
+    receiptReminderAt: v.union(v.number(), v.null()),
+    followUp: v.union(...refundFields.followUp.members, v.null()),
+    instruction: v.null(),
+    receipt: v.union(
+      v.object({
+        amountCents: v.number(),
+        currency: v.string(),
+        sentAt: v.number(),
+        receivedAt: v.union(v.number(), v.null()),
+        confirmedBy: v.union(...refundFields.confirmedBy.members, v.null()),
+      }),
+      v.null(),
+    ),
+  });
+
 export const listSupportCases = query({
   args: { paginationOpts: paginationOptsValidator, open: v.optional(v.boolean()) },
+  returns: paginationResultValidator(
+    v.object({
+      caseId: v.id("refundSupportCases"),
+      publicId: v.string(),
+      orderId: v.id("orders"),
+      createdAt: v.number(),
+      assignedReviewerId: v.union(v.id("refundSupportReviewers"), v.null()),
+      assignedToMe: v.boolean(),
+      evidencePendingReview: v.boolean(),
+      requestStatus: v.union(requestFields.status, v.null()),
+      escalationReason: v.union(...requestFields.escalationReason.members, v.null()),
+      refund: v.union(supportQueueRefundValidator, v.null()),
+    }),
+  ),
   handler: async (ctx, { paginationOpts, open = true }) => {
     const reviewer = await requireRefundReviewer(ctx);
     const viewer = await refundViewer(ctx);
@@ -322,9 +382,11 @@ export const listSupportCases = query({
           return null;
         }
 
-        const [request, refund] = await Promise.all([
+        const [request, refund, submissions, reviews] = await Promise.all([
           orderRefundRequest(ctx, order._id),
           orderRefund(ctx, order._id),
+          caseEvidenceSubmissions(ctx, order._id),
+          refundEvidenceReviews(ctx, order._id),
         ]);
 
         return {
@@ -334,9 +396,10 @@ export const listSupportCases = query({
           createdAt: supportCase.createdAt,
           assignedReviewerId: supportCase.assignedReviewerId ?? null,
           assignedToMe: supportCase.assignedReviewerId === reviewer._id,
+          evidencePendingReview: hasPendingEvidence(request, submissions, reviews),
           requestStatus: request?.status ?? null,
           escalationReason: request?.escalationReason ?? null,
-          refund: refund ? refundView(refund) : null,
+          refund: refund ? { ...refundView(refund), instruction: null } : null,
         };
       }),
     );
@@ -350,11 +413,11 @@ export const claimSupportCase = mutation({
   handler: async (ctx, { publicId }) => {
     const details = await supportCaseForOrder(ctx, publicId);
 
-    if (!details?.supportCase.open) {
-      throw new ConvexError("Este caso ya no está en la cola de soporte");
+    if (!details) {
+      throw new ConvexError("Caso de soporte no encontrado");
     }
 
-    const { supportCase, reviewer } = details;
+    const { order, supportCase, reviewer } = details;
 
     if (
       supportCase.assignedReviewerId &&
@@ -365,6 +428,18 @@ export const claimSupportCase = mutation({
     }
 
     if (supportCase.assignedReviewerId !== reviewer._id) {
+      if (!supportCase.open) {
+        const [request, submissions, reviews] = await Promise.all([
+          orderRefundRequest(ctx, order._id),
+          caseEvidenceSubmissions(ctx, order._id),
+          refundEvidenceReviews(ctx, order._id),
+        ]);
+
+        if (!hasPendingEvidence(request, submissions, reviews)) {
+          throw new ConvexError("Este caso no tiene evidencia pendiente de revisión");
+        }
+      }
+
       await ctx.db.patch("refundSupportCases", supportCase._id, {
         assignedReviewerId: reviewer._id,
       });
@@ -461,15 +536,13 @@ const evidenceUploadArgs = {
   link: v.optional(v.object({ refundId: v.id("refunds"), note: v.string() })),
 };
 
+type EvidenceUploadResult =
+  | { evidenceId: Id<"refundEvidence">; created: boolean }
+  | { evidenceId: null; created: false; status: Doc<"refundRequests">["status"] };
+
 export const submitEvidence = action({
   args: { ...evidenceUploadArgs, files: evidenceFiles },
-  handler: async (
-    ctx,
-    { files, ...args },
-  ): Promise<{
-    evidenceId: Id<"refundEvidence">;
-    created: boolean;
-  }> => {
+  handler: async (ctx, { files, ...args }): Promise<EvidenceUploadResult> => {
     if (
       !/^[A-Za-z0-9_-]{8,80}$/.test(args.uploadKey) ||
       files.length === 0 ||
@@ -499,10 +572,10 @@ export const submitEvidence = action({
         ids.push(await ctx.storage.store(new Blob([bytes], { type: contentType })));
       }
 
-      const result: { evidenceId: Id<"refundEvidence">; created: boolean } = await ctx.runMutation(
-        internal.refunds.saveEvidence,
-        { ...args, files: ids },
-      );
+      const result: EvidenceUploadResult = await ctx.runMutation(internal.refunds.saveEvidence, {
+        ...args,
+        files: ids,
+      });
 
       saved = result.created;
 
@@ -522,7 +595,7 @@ export const saveEvidence = internalMutation({
 
     const existing = await ctx.db
       .query("refundEvidence")
-      .withIndex("by_order_role_uploadKey", (q) =>
+      .withIndex("by_orderId_and_role_and_uploadKey", (q) =>
         q.eq("orderId", order._id).eq("role", role).eq("uploadKey", uploadKey),
       )
       .unique();
@@ -531,10 +604,7 @@ export const saveEvidence = internalMutation({
       return { evidenceId: existing._id, created: false };
     }
 
-    const submissions = await ctx.db
-      .query("refundEvidence")
-      .withIndex("by_order", (q) => q.eq("orderId", order._id))
-      .take(MAX_CASE_EVIDENCE_SUBMISSIONS);
+    const submissions = await caseEvidenceSubmissions(ctx, order._id);
 
     if (
       submissions.filter((entry) => entry.role === role).length >=
@@ -548,7 +618,11 @@ export const saveEvidence = internalMutation({
         throw new ConvexError("Solo el vendedor puede vincular un reembolso");
       }
 
-      await linkSellerRefund(ctx, { publicId, ...link });
+      const result = await linkSellerRefund(ctx, { publicId, ...link });
+
+      if (!result.linked) {
+        return { evidenceId: null, created: false, status: result.status } as const;
+      }
     }
 
     const evidenceId = await ctx.db.insert("refundEvidence", {
@@ -603,7 +677,11 @@ async function reviewEvidence(
     }
 
     sourceKey = source.evidenceId;
-  } else if (!request || (source.kind === "seller_note" && !request.sellerNote)) {
+  } else if (
+    !request ||
+    (source.kind === "seller_note" && !request.sellerNote) ||
+    (source.kind === "seller_link_note" && !request.sellerLinkNote)
+  ) {
     throw new ConvexError("No hay evidencia para revisar");
   }
 
@@ -616,7 +694,9 @@ async function reviewEvidence(
 
   const existing = await ctx.db
     .query("refundEvidenceReviews")
-    .withIndex("by_order_sourceKey", (q) => q.eq("orderId", order._id).eq("sourceKey", sourceKey))
+    .withIndex("by_orderId_and_sourceKey", (q) =>
+      q.eq("orderId", order._id).eq("sourceKey", sourceKey),
+    )
     .unique();
 
   if (existing && existing.summary === clean && !existing.redactedImage && !redactedImage) {
@@ -626,10 +706,7 @@ async function reviewEvidence(
   if (redactedImage) {
     const replacement = await ctx.db.system.get("_storage", redactedImage);
 
-    const submissions = await ctx.db
-      .query("refundEvidence")
-      .withIndex("by_order", (q) => q.eq("orderId", order._id))
-      .take(MAX_CASE_EVIDENCE_SUBMISSIONS);
+    const submissions = await caseEvidenceSubmissions(ctx, order._id);
 
     const originals = [...(request?.evidence ?? []), ...submissions.flatMap(({ files }) => files)];
     const metadata = await Promise.all(originals.map((id) => ctx.db.system.get("_storage", id)));
@@ -906,6 +983,7 @@ async function applyMockProviderEvent(
     timeline: refundEvent(refund, event, now),
   });
   await notifyRefundUpdate(ctx, refund.orderId, "buyer", "receipt_requested");
+  await notifyRefundUpdate(ctx, refund.orderId, "seller", "refund_sent");
 
   return { applied: true, status: "sent" as const };
 }
@@ -1061,6 +1139,7 @@ export const respondToReceipt = mutation({
       nextDeadlineAt: undefined,
       timeline: refundEvent(refund, "buyer_reported_nonreceipt", now),
     });
+    await notifyRefundUpdate(ctx, order._id, "seller", "buyer_reported_nonreceipt");
 
     return { applied: true, status: refund.status };
   },
@@ -1132,6 +1211,10 @@ export const advanceDeadlines = internalMutation({
         timeline: refundEvent(refund, followUp, now),
       });
       await openRefundSupportCase(ctx, refund.orderId, now);
+
+      if (followUp === "receipt_deadline_elapsed") {
+        await notifyRefundUpdate(ctx, refund.orderId, "seller", "receipt_deadline_elapsed");
+      }
     }
 
     if (due.length === DEADLINE_BATCH) {
@@ -1154,7 +1237,7 @@ export const materializePriorCases = internalMutation({
     for (const status of statuses) {
       const requests = await ctx.db
         .query("refundRequests")
-        .withIndex("by_status_supportCaseId", (q) =>
+        .withIndex("by_status_and_supportCaseId", (q) =>
           q.eq("status", status).eq("supportCaseId", undefined),
         )
         .take(DEADLINE_BATCH);

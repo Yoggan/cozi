@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import {
   createTestBackend,
@@ -452,6 +453,14 @@ test("refund navigation exposes only authorized and currently available entry po
     seller.client.query(api.orders.listBusinessOrdersPage, actionNeededArgs),
   ).resolves.toMatchObject({ page: [] });
 
+  vi.stubEnv("PEY_MODE", " MoCK ");
+  await expect(buyer.client.query(api.refunds.getViewerAccess, {})).resolves.toMatchObject({
+    enabled: true,
+  });
+  vi.stubEnv("PEY_MODE", "");
+  await expect(buyer.client.query(api.refunds.getViewerAccess, {})).resolves.toMatchObject({
+    enabled: false,
+  });
   vi.stubEnv("PEY_MODE", "live");
   await expect(support.query(api.refunds.getViewerAccess, {})).resolves.toEqual({
     enabled: false,
@@ -502,7 +511,7 @@ test("a seller-started refund can only be linked to its own order and escalates 
   expect(attempts.filter(({ created }) => created)).toHaveLength(1);
   await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
     refund: { refundId: first.refundId },
-    request: { status: "support_review", sellerNote: "Refund already started" },
+    request: { status: "support_review", sellerLinkNote: "Refund already started" },
     submissions: [{ visibility: "shareable", role: "seller" }],
   });
   await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
@@ -514,6 +523,67 @@ test("a seller-started refund can only be linked to its own order and escalates 
     },
   });
 });
+
+test.each([
+  ["seller deadline", "support_review"],
+  ["alternative deadline", "closed_without_confirmation"],
+] as const)(
+  "a link submitted at the %s respects the deadline before cron",
+  async (deadline, status) => {
+    vi.useFakeTimers();
+    const order = await paidBusinessOrder();
+    const { t, seller, buyer, publicId } = order;
+    const support = await refundSupport(t);
+    const { refundId } = await seller.client.mutation(api.refunds.startRefund, { publicId });
+    vi.setSystemTime(Date.now() + 60_000);
+    await submitRequest(order);
+
+    if (deadline === "alternative deadline") {
+      await seller.client.mutation(api.orders.respondToRefundRequest, {
+        publicId,
+        decision: { kind: "propose_alternative", resolution: "replace_items" },
+      });
+    }
+
+    const detail = await seller.client.query(api.orders.getByPublicId, { publicId });
+
+    const dueAt =
+      deadline === "seller deadline"
+        ? detail?.refundRequest?.sellerResponseDueAt
+        : detail?.refundRequest?.alternative?.responseDueAt;
+
+    expect(dueAt).toEqual(expect.any(Number));
+    vi.setSystemTime(dueAt!);
+    const link = { refundId, note: "This refund was started separately." };
+
+    if (deadline === "seller deadline") {
+      await expect(
+        seller.client.mutation(api.refunds.linkRefund, { publicId, ...link }),
+      ).resolves.toEqual({ applied: false, status });
+    } else {
+      await expect(
+        seller.client.action(api.refunds.submitEvidence, {
+          publicId,
+          uploadKey: "late-seller-link",
+          visibility: "shareable",
+          files: [{ contentType: "image/png", bytes: pngBytes(originalPng) }],
+          link,
+        }),
+      ).resolves.toMatchObject({ created: false, status });
+    }
+
+    await t.mutation(internal.orders.advanceRefundRequestDeadlines, {});
+    await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject(
+      {
+        refund: { requestId: null },
+        refundRequest: { status, refundId: null, sellerNote: null },
+      },
+    );
+    await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
+      submissions: [],
+    });
+  },
+);
 
 test("Support can release a reviewed summary of intake while private evidence stays private", async () => {
   const order = await paidBusinessOrder();
@@ -530,6 +600,10 @@ test("Support can release a reviewed summary of intake while private evidence st
     visibility: "private",
     files: [{ contentType: "image/png", bytes: new Uint8Array([1, 2, 3]).buffer }],
   });
+
+  if (!privateUpload.evidenceId) {
+    throw new Error("Expected a private submission");
+  }
 
   await expect(
     support.mutation(api.refunds.releaseEvidence, {
@@ -554,6 +628,7 @@ test("Support can release a reviewed summary of intake while private evidence st
   });
   const detail = await seller.client.query(api.orders.getByPublicId, { publicId });
   expect(detail?.refundRequest).toMatchObject({
+    notes: "The buyer received one of two items.",
     evidencePendingReview: false,
     evidence: [
       {
@@ -572,6 +647,114 @@ test("Support can release a reviewed summary of intake while private evidence st
   });
   await expect(seller.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
     refundEvidence: [],
+  });
+});
+
+test("Support can claim a closed case with staged evidence and publish only a reviewed summary", async () => {
+  const order = await paidBusinessOrder();
+  const { t, buyer, seller, publicId } = order;
+  const support = await refundSupport(t);
+  const other = await refundSupport(t, "other_refund_reviewer");
+  await submitRequest(order);
+  await seller.client.mutation(api.orders.respondToRefundRequest, {
+    publicId,
+    decision: { kind: "propose_alternative", resolution: "replace_items" },
+  });
+  await buyer.client.mutation(api.orders.respondToRefundAlternative, {
+    publicId,
+    response: "accept",
+  });
+
+  const review = {
+    publicId,
+    source: { kind: "buyer_intake" as const },
+    summary: "The order was incomplete.",
+  };
+
+  await expect(other.mutation(api.refunds.releaseEvidence, review)).rejects.toThrow();
+  await expect(
+    support.query(api.refunds.listSupportCases, {
+      open: false,
+      paginationOpts: { numItems: 1, cursor: null },
+    }),
+  ).resolves.toMatchObject({ page: [{ publicId, evidencePendingReview: true }] });
+  await support.mutation(api.refunds.claimSupportCase, { publicId });
+  await expect(
+    support.mutation(api.refunds.requestEvidence, { publicId, from: "buyer" }),
+  ).rejects.toThrow();
+  await support.mutation(api.refunds.releaseEvidence, review);
+  await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
+    open: false,
+    assignedToMe: true,
+    evidencePendingReview: false,
+  });
+  await expect(seller.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundRequest: { reason: null, notes: review.summary, status: "closed_alternative_accepted" },
+  });
+});
+
+test("the buyer sees the Other decline reason and its reviewed explanation after a refund link", async () => {
+  const order = await paidBusinessOrder();
+  const { t, buyer, seller, publicId } = order;
+  const support = await refundSupport(t);
+  const { refundId } = await seller.client.mutation(api.refunds.startRefund, { publicId });
+  await submitRequest(order);
+  await seller.client.mutation(api.orders.respondToRefundRequest, {
+    publicId,
+    decision: { kind: "decline", reason: "other", note: "Private explanation" },
+  });
+  await support.mutation(api.refunds.claimSupportCase, { publicId });
+  await support.mutation(api.refunds.releaseEvidence, {
+    publicId,
+    source: { kind: "seller_note" },
+    summary: "The seller disputed the original claim.",
+  });
+  await seller.client.mutation(api.refunds.linkRefund, {
+    publicId,
+    refundId,
+    note: "Private link note",
+  });
+  const detail = await buyer.client.query(api.orders.getByPublicId, { publicId });
+  expect(detail?.refundRequest).toMatchObject({
+    sellerDeclineReason: "other",
+    sellerNote: "The seller disputed the original claim.",
+  });
+  expect(JSON.stringify(detail)).not.toContain("Private");
+});
+
+test("refund ownership accepts existing Cozi profiles and rejects a matching subject from another issuer", async () => {
+  const order = await paidBusinessOrder();
+  const { t, seller, buyer, publicId } = order;
+
+  const foreignBuyer = t.withIdentity({
+    issuer: "https://foreign.example.com",
+    subject: "refund_buyer",
+  });
+
+  const foreignSeller = t.withIdentity({
+    issuer: "https://foreign.example.com",
+    subject: "refund_seller",
+  });
+
+  await submitRequest(order);
+
+  await expect(foreignSeller.mutation(api.refunds.startRefund, { publicId })).rejects.toThrow();
+  await expect(
+    foreignSeller.mutation(api.orders.respondToRefundRequest, {
+      publicId,
+      decision: { kind: "approve" },
+    }),
+  ).rejects.toThrow();
+  expect(
+    (await foreignBuyer.query(api.orders.getByPublicId, { publicId }))?.refundRequest ?? null,
+  ).toBeNull();
+  await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundRequest: { status: "awaiting_seller" },
+  });
+  await expect(
+    seller.client.mutation(api.refunds.startRefund, { publicId }),
+  ).resolves.toMatchObject({
+    created: true,
   });
 });
 
@@ -643,6 +826,14 @@ test("the seller-action clock starts at the instruction, and provider sent and b
     open: false,
     assignedToMe: true,
   });
+  await support.mutation(api.refunds.releaseEvidence, {
+    publicId,
+    source: { kind: "buyer_intake" },
+    summary: "The order was incomplete.",
+  });
+  await expect(seller.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundRequest: { status: "resolved_refunded", notes: "The order was incomplete." },
+  });
 });
 
 test("a Support-approved claim can verify receipt after a missed confirmation, using same-order private evidence", async () => {
@@ -670,9 +861,13 @@ test("a Support-approved claim can verify receipt after a missed confirmation, u
     refund: { status: "processing", followUp: "provider_delayed" },
   });
 
-  const pushFetch = vi
-    .fn<typeof fetch>()
-    .mockResolvedValue(Response.json({ data: [{ status: "ok" }] }));
+  const pushFetch = vi.fn<typeof fetch>().mockImplementation(async (input) =>
+    Response.json({
+      data: String(input).endsWith("/send")
+        ? [{ status: "ok", id: "mock-ticket" }]
+        : { "mock-ticket": { status: "ok" } },
+    }),
+  );
 
   vi.stubGlobal("fetch", pushFetch);
   const buyerAuth = { authUserId: "refund_buyer" };
@@ -687,21 +882,63 @@ test("a Support-approved claim can verify receipt after a missed confirmation, u
     revision: 1,
     installationKey: "965c42a1-01a2-480e-9f17-12fd541f979c",
   });
+  const sellerAuth = { authUserId: "refund_seller" };
+  const sellerToken = "ExponentPushToken[RefundSellerReceipt]";
+  await seller.client.mutation(api.mobileNotifications.setPreferences, {
+    ...sellerAuth,
+    kind: "refundUpdates",
+    enabled: true,
+  });
+  await seller.client.mutation(api.mobileNotifications.registerDevice, {
+    ...sellerAuth,
+    token: sellerToken,
+    revision: 1,
+    installationKey: "965c42a1-01a2-480e-9f17-12fd541f979d",
+  });
+  await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
+  pushFetch.mockClear();
+
+  const pushBatch = z.array(
+    z.object({
+      to: z.string(),
+      body: z.string(),
+      data: z.strictObject({ coziNotificationId: z.string() }),
+    }),
+  );
+
+  const pushes = () =>
+    pushFetch.mock.calls
+      .filter(([input]) => String(input).endsWith("/send"))
+      .flatMap(([, init]) => pushBatch.parse(JSON.parse(String(init?.body))));
+
+  await support.mutation(api.refunds.markMockSent, { publicId });
   await support.mutation(api.refunds.markMockSent, { publicId });
   await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
+  const sentPush = pushes().find(({ to }) => to === sellerToken);
+  expect(sentPush?.body).toBe("Se envió el reembolso de tu pedido.");
+  await expect(
+    seller.client.query(api.mobileNotifications.resolveTarget, {
+      ...sellerAuth,
+      notificationId: sentPush!.data.coziNotificationId,
+    }),
+  ).resolves.toEqual({ kind: "refundUpdate", publicId });
   const sent = await buyer.client.query(api.orders.getByPublicId, { publicId });
   const due = sent!.refund!.receiptDueAt!;
   vi.setSystemTime(due - 24 * 60 * 60 * 1000);
   await t.mutation(internal.refunds.advanceDeadlines, {});
   await t.mutation(internal.refunds.advanceDeadlines, {});
   await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
-  expect(pushFetch).toHaveBeenCalledTimes(2);
-  const reminderPush = JSON.parse(String(pushFetch.mock.calls[1][1]?.body))[0];
-  expect(reminderPush.body).toBe("Recuerda confirmar si recibiste tu reembolso.");
+  expect(pushes()).toHaveLength(3);
+
+  const reminderPush = pushes().find(
+    ({ body }) => body === "Recuerda confirmar si recibiste tu reembolso.",
+  );
+
+  expect(reminderPush?.body).toBe("Recuerda confirmar si recibiste tu reembolso.");
   await expect(
     buyer.client.query(api.mobileNotifications.resolveTarget, {
       ...buyerAuth,
-      notificationId: reminderPush.data.coziNotificationId,
+      notificationId: reminderPush!.data.coziNotificationId,
     }),
   ).resolves.toEqual({ kind: "refundUpdate", publicId });
   const reminded = await buyer.client.query(api.orders.getByPublicId, { publicId });
@@ -710,11 +947,35 @@ test("a Support-approved claim can verify receipt after a missed confirmation, u
   ).toHaveLength(1);
   vi.setSystemTime(due);
   await t.mutation(internal.refunds.advanceDeadlines, {});
+  await t.mutation(internal.refunds.advanceDeadlines, {});
   await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
     assignedToMe: true,
     refund: { status: "sent", followUp: "receipt_deadline_elapsed" },
   });
   await buyer.client.mutation(api.refunds.respondToReceipt, { publicId, response: "not_received" });
+  await buyer.client.mutation(api.refunds.respondToReceipt, { publicId, response: "not_received" });
+  await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
+  const sellerPushes = pushes().filter(({ to }) => to === sellerToken);
+  expect(sellerPushes.map(({ body }) => body)).toHaveLength(3);
+  expect(sellerPushes.map(({ body }) => body)).toEqual(
+    expect.arrayContaining([
+      "Se envió el reembolso de tu pedido.",
+      "Soporte está revisando un reembolso sin confirmación de recepción.",
+      "El comprador reportó que no recibió el reembolso.",
+    ]),
+  );
+
+  for (const push of sellerPushes.filter(
+    ({ data }) => data.coziNotificationId !== sentPush?.data.coziNotificationId,
+  )) {
+    await expect(
+      seller.client.query(api.mobileNotifications.resolveTarget, {
+        ...sellerAuth,
+        notificationId: push.data.coziNotificationId,
+      }),
+    ).resolves.toEqual({ kind: "refundUpdate", publicId });
+  }
+
   await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
     open: true,
     refund: { status: "sent", followUp: "buyer_reported_nonreceipt" },
@@ -731,6 +992,10 @@ test("a Support-approved claim can verify receipt after a missed confirmation, u
     visibility: "private",
     files: [{ contentType: "application/pdf", bytes: new Uint8Array([1, 2, 3]).buffer }],
   });
+
+  if (!evidenceId) {
+    throw new Error("Expected private receipt evidence");
+  }
 
   await expect(
     seller.client.mutation(api.refunds.verifyReceipt, { publicId, evidenceId }),

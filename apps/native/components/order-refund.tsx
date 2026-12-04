@@ -350,8 +350,13 @@ export function OrderRefund({ order }: { order: Order }) {
           {request.sellerNote && (
             <Text className={detail}>Respuesta del vendedor · {request.sellerNote}</Text>
           )}
+          {seller && request.sellerLinkNote && (
+            <Text className={detail}>Nota del reembolso vinculado · {request.sellerLinkNote}</Text>
+          )}
           {request.sellerDeclineReason && (
-            <Text className={detail}>{declineReasons[request.sellerDeclineReason]}</Text>
+            <Text className={detail}>
+              Motivo del rechazo · {declineReasons[request.sellerDeclineReason]}
+            </Text>
           )}
           {request.escalationReason && (
             <Text className={detail}>{events[request.escalationReason]}</Text>
@@ -500,15 +505,9 @@ export function OrderRefund({ order }: { order: Order }) {
           onSubmit={() => start({ publicId })}
         />
       )}
-      {seller &&
-        refund &&
-        !refund.requestId &&
-        request &&
-        (request.status === "awaiting_seller" ||
-          request.status === "awaiting_buyer" ||
-          request.status === "support_review") && (
-          <EvidenceAction publicId={publicId} visibility="shareable" refundId={refund.refundId} />
-        )}
+      {order.canLinkRefund && refund && (
+        <EvidenceAction publicId={publicId} visibility="shareable" refundId={refund.refundId} />
+      )}
       {seller && refund?.instruction && (
         <RefundAction
           label="Autorizar devolución"
