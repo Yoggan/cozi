@@ -31,7 +31,7 @@ export function NotificationPreferences() {
 
   const disabled = saving || isTransitioning;
 
-  async function change(kind: "businessMessages" | "paidOrders", value: boolean) {
+  async function change(kind: "businessMessages" | "paidOrders" | "refundUpdates", value: boolean) {
     if (disabled || !settings || !authUserId) {
       return;
     }
@@ -84,6 +84,18 @@ export function NotificationPreferences() {
           />
         </View>
       ) : null}
+      {profile.refundAccess?.enabled && (
+        <View className="flex-row items-center justify-between gap-3">
+          <Text className="flex-1 text-sm text-foreground">Actualizaciones de reembolsos</Text>
+          <Switch
+            accessibilityLabel="Actualizaciones de reembolsos"
+            disabled={disabled}
+            value={"refundUpdates" in settings && settings.refundUpdates === true}
+            onValueChange={(value) => void change("refundUpdates", value)}
+            trackColor={{ true: trackColor }}
+          />
+        </View>
+      )}
     </View>
   );
 }

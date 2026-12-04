@@ -8,12 +8,20 @@ import { toast } from "sonner";
 
 import { Amount, Empty, Form, Loading, Page, copyText } from "@/components/cozi";
 import OrderPayment, { useDeadline } from "@/components/order-payment";
+import { Activity, OrderRefund } from "@/components/order-refund";
 import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
 import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
+import { orderActivity, refundStatus } from "../../../../../shared/refund-order";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
+
+const paymentMethodLabels = {
+  codi_qr: "CoDi QR",
+  codi_push: "Notificación CoDi",
+  payment_link: "Enlace de pago",
+};
 
 function OrderPage() {
   const { publicId } = Route.useParams();
@@ -69,24 +77,66 @@ function OrderDetail({
 
   return (
     <Page title={title}>
-      <div className="panel space-y-2 text-center">
-        <p className="text-sm font-semibold text-muted-foreground">{orderLabels[status]}</p>
-        <Amount
-          cents={order.totalCents}
-          className={`block text-5xl ${settled && incoming ? "text-success" : ""}`}
-        />
-        <p className="text-sm text-muted-foreground">MXN</p>
-        <p className="break-words">
-          {business?.name ?? order.note ?? order.items[0]?.name ?? "Pago Cozi"}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {order.counterpart.handle ? `@${order.counterpart.handle}` : order.counterpart.name}
-        </p>
-        <p className="text-sm text-muted-foreground">{dateTime(order.paidAt ?? order.createdAt)}</p>
-        {payable(status) && order.expiresAt > 0 && (
-          <p className="text-sm text-muted-foreground">Vence {dateTime(order.expiresAt)}</p>
-        )}
-      </div>
+      {business ? (
+        <article className="overflow-hidden rounded-xl border bg-card text-card-foreground">
+          <header className="flex flex-wrap items-end justify-between gap-4 px-5 py-6 sm:px-7">
+            <div className="min-w-0 space-y-1">
+              <h2 className="break-words text-xl font-semibold">Pedido {order.publicId}</h2>
+              <p className="text-sm text-muted-foreground">
+                {business.name} · {counterpartLabel}
+              </p>
+              <p className="text-sm">{orderLabels[status]}</p>
+              {order.financialStatus === "refund_sent" && (
+                <p className="text-sm">{refundStatus.sent}</p>
+              )}
+              {order.financialStatus === "refunded" && (
+                <p className="text-sm">{refundStatus.refunded}</p>
+              )}
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">
+                {settled ? "Pago original" : "Total del pedido"}
+              </p>
+              <p>
+                <Amount cents={order.totalCents} className="text-3xl" /> {order.currency}
+              </p>
+              {order.paidAt && (
+                <p className="text-xs text-muted-foreground">
+                  {order.payment && `${paymentMethodLabels[order.payment.method]} · `}
+                  {dateTime(order.paidAt)}
+                </p>
+              )}
+              {payable(status) && order.expiresAt > 0 && (
+                <p className="text-xs text-muted-foreground">Vence {dateTime(order.expiresAt)}</p>
+              )}
+            </div>
+          </header>
+          <OrderRefund order={order} />
+          <section className="space-y-3 border-t bg-muted/30 px-5 py-5 sm:px-7">
+            <h2 className="section-title">Actividad del pedido</h2>
+            <Activity history={orderActivity(order, order.refundRequest, order.refund)} />
+          </section>
+        </article>
+      ) : (
+        <div className="panel space-y-2 text-center">
+          <p className="text-sm font-semibold text-muted-foreground">{orderLabels[status]}</p>
+          <Amount
+            cents={order.totalCents}
+            className={`block text-5xl ${settled && incoming ? "text-success" : ""}`}
+          />
+          <p className="text-sm text-muted-foreground">MXN</p>
+          <p className="break-words">{order.note ?? order.items[0]?.name ?? "Pago Cozi"}</p>
+          <p className="text-sm text-muted-foreground">
+            {order.counterpart.handle ? `@${order.counterpart.handle}` : order.counterpart.name}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {dateTime(order.paidAt ?? order.createdAt)}
+          </p>
+          {payable(status) && order.expiresAt > 0 && (
+            <p className="text-sm text-muted-foreground">Vence {dateTime(order.expiresAt)}</p>
+          )}
+        </div>
+      )}
       {business && (
         <section className="panel stack">
           <h2 className="section-title">Artículos</h2>

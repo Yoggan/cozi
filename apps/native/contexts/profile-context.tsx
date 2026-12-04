@@ -22,6 +22,7 @@ export type Profile = {
   hasPendingBankAccount?: boolean;
   accountType: "personal" | "business";
   onboardingCompleted: boolean;
+  refundAccess?: { enabled: boolean; canReview: boolean };
   business: {
     _id: Id<"businesses">;
     name: string;

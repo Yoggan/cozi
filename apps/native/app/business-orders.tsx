@@ -12,13 +12,15 @@ import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { formatMxn } from "@/lib/money";
+import { refundStatus } from "../../shared/refund-order";
 
-type Filter = "all" | OrderStatus;
+type Filter = "all" | "refund_action" | OrderStatus;
 
 const PAGE_SIZE = 20;
 
 const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: "all", label: "Todos" },
+  { value: "refund_action", label: "Acción necesaria" },
   { value: "paid", label: "Pagados" },
   { value: "fulfilled", label: "Completados" },
   { value: "draft", label: "Pendientes" },
@@ -55,14 +57,18 @@ function formatDate(timestamp: number): string {
 }
 
 export default function BusinessOrdersScreen() {
-  const profile = useProfile();
-  const business = profile.business;
+  const { business, refundAccess } = useProfile();
   const router = useRouter();
 
-  const [{ filter, asOf }, setFilter] = useState<{ filter: Filter; asOf: number }>(() => ({
-    filter: "all",
-    asOf: Date.now(),
-  }));
+  const [{ filter: selectedFilter, asOf }, setFilter] = useState<{ filter: Filter; asOf: number }>(
+    () => ({
+      filter: "all",
+      asOf: Date.now(),
+    }),
+  );
+
+  const filter =
+    selectedFilter === "refund_action" && !refundAccess?.enabled ? "all" : selectedFilter;
 
   const { isImmersive, accent, cardColor, cardBorder } = useAppTheme();
   const muted = useThemeColor("muted");
@@ -74,7 +80,12 @@ export default function BusinessOrdersScreen() {
   } = usePaginatedQuery(
     api.orders.listBusinessOrdersPage,
     business
-      ? { businessId: business._id, status: filter === "all" ? undefined : filter, asOf }
+      ? {
+          businessId: business._id,
+          status: filter === "all" || filter === "refund_action" ? undefined : filter,
+          refundActionNeeded: filter === "refund_action" || undefined,
+          asOf,
+        }
       : "skip",
     { initialNumItems: PAGE_SIZE },
   );
@@ -94,6 +105,10 @@ export default function BusinessOrdersScreen() {
     );
   }
 
+  const availableFilters = refundAccess?.enabled
+    ? FILTERS
+    : FILTERS.filter((option) => option.value !== "refund_action");
+
   const filters = (
     <ScrollView
       horizontal
@@ -101,7 +116,7 @@ export default function BusinessOrdersScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View className="mb-4 flex-row gap-2 pb-1">
-        {FILTERS.map((option) => {
+        {availableFilters.map((option) => {
           const active = option.value === filter;
 
           return (
@@ -142,7 +157,11 @@ export default function BusinessOrdersScreen() {
             <Icon name="receipt-outline" size={24} color={muted} />
           </View>
           <Text className="mt-4 text-base font-medium text-foreground" style={textPrimary}>
-            {filter === "all" ? "Aún no hay pedidos" : "No hay pedidos con este estado"}
+            {filter === "all"
+              ? "Aún no hay pedidos"
+              : filter === "refund_action"
+                ? "No hay pedidos que requieran tu acción"
+                : "No hay pedidos con este estado"}
           </Text>
           <Text className="mt-1 max-w-[240px] text-center text-sm text-muted" style={textSecondary}>
             {filter === "all"
@@ -232,11 +251,29 @@ export default function BusinessOrdersScreen() {
                     {order.itemCount} {order.itemCount === 1 ? "artículo" : "artículos"} ·{" "}
                     {formatDate(order.createdAt)}
                   </Text>
+                  {order.refundActionNeeded && (
+                    <Text
+                      className="mt-1 text-xs font-semibold text-foreground"
+                      style={textPrimary}
+                    >
+                      Acción necesaria
+                    </Text>
+                  )}
                 </View>
                 <View className="items-end gap-1">
                   <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
                     {formatMxn(order.totalCents)}
                   </Text>
+                  {order.financialStatus === "refund_sent" && (
+                    <Text className="text-xs text-muted" style={textSecondary}>
+                      {refundStatus.sent}
+                    </Text>
+                  )}
+                  {order.financialStatus === "refunded" && (
+                    <Text className="text-xs text-muted" style={textSecondary}>
+                      {refundStatus.refunded}
+                    </Text>
+                  )}
                   <Icon name="chevron-forward" size={16} color={muted} />
                 </View>
               </Pressable>
