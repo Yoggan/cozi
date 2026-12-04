@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { AVATAR_MAX_BYTES } from "../image-upload";
+import { refundViewerAccess } from "../refundWorkflow/supportCases";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -138,19 +139,21 @@ export const getMe = query({
       return null;
     }
 
-    const [handle, receivingAccounts, avatarUrl, bankAccounts, business] = await Promise.all([
-      readHandle(ctx, user._id),
-      getReceivingAccounts(ctx, user._id),
-      user.avatarStorageId ? ctx.storage.getUrl(user.avatarStorageId) : Promise.resolve(null),
-      ctx.db
-        .query("bankAccounts")
-        .withIndex("by_user", (q) => q.eq("userId", user._id))
-        .collect(),
-      ctx.db
-        .query("businesses")
-        .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-        .first(),
-    ]);
+    const [handle, receivingAccounts, avatarUrl, bankAccounts, business, refundAccess] =
+      await Promise.all([
+        readHandle(ctx, user._id),
+        getReceivingAccounts(ctx, user._id),
+        user.avatarStorageId ? ctx.storage.getUrl(user.avatarStorageId) : Promise.resolve(null),
+        ctx.db
+          .query("bankAccounts")
+          .withIndex("by_user", (q) => q.eq("userId", user._id))
+          .collect(),
+        ctx.db
+          .query("businesses")
+          .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
+          .first(),
+        refundViewerAccess(ctx, identity),
+      ]);
 
     let businessHandle: string | null = null;
 
@@ -175,6 +178,7 @@ export const getMe = query({
         (account) => account.businessId === undefined && account.status === "pending",
       ),
       accountType: user.accountType ?? "personal",
+      refundAccess,
       onboardingCompleted:
         user.onboardingCompletedAt !== undefined || user.createdAt < ONBOARDING_LAUNCH_AT,
       business: business

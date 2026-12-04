@@ -17,6 +17,7 @@ import {
   readFiles,
 } from "@/components/order-refund";
 import { dateTime } from "@/lib/cozi";
+import { useProfile } from "@/lib/profile";
 import {
   alternatives,
   approveReasons,
@@ -41,13 +42,11 @@ const evidenceRole = { buyer: "Comprador", seller: "Vendedor", support: "Soporte
 
 function SupportCasePage() {
   const { publicId } = Route.useParams();
-  const access = useQuery(api.refunds.getViewerAccess, {});
+  const { refundAccess } = useProfile();
 
   return (
     <Page title="Caso de Soporte" wide>
-      {access === undefined ? (
-        <Loading />
-      ) : access.canReview ? (
+      {refundAccess?.canReview ? (
         <>
           <Link to="/refund-support" className={buttonVariants({ variant: "secondary" })}>
             Volver a los casos

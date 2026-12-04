@@ -1,7 +1,6 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { OrderStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
-import { useQuery } from "convex/react";
 import { usePaginatedQuery } from "convex-helpers/react";
 import { useRouter } from "expo-router";
 import { Button, Chip, cn, Text, useThemeColor } from "heroui-native";
@@ -58,9 +57,7 @@ function formatDate(timestamp: number): string {
 }
 
 export default function BusinessOrdersScreen() {
-  const profile = useProfile();
-  const business = profile.business;
-  const refundAccess = useQuery(api.refunds.getViewerAccess, business ? {} : "skip");
+  const { business, refundAccess } = useProfile();
   const router = useRouter();
 
   const [{ filter: selectedFilter, asOf }, setFilter] = useState<{ filter: Filter; asOf: number }>(

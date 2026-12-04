@@ -20,11 +20,6 @@ export function NotificationPreferences() {
     supportsMobileNotifications && authUserId ? { authUserId } : "skip",
   );
 
-  const refundAccess = useQuery(
-    api.refunds.getViewerAccess,
-    supportsMobileNotifications && authUserId ? {} : "skip",
-  );
-
   const setPreferences = useMutation(api.mobileNotifications.setPreferences);
   const { toast } = useToast();
   const trackColor = useThemeColor("success");
@@ -89,7 +84,7 @@ export function NotificationPreferences() {
           />
         </View>
       ) : null}
-      {refundAccess?.enabled && (
+      {profile.refundAccess?.enabled && (
         <View className="flex-row items-center justify-between gap-3">
           <Text className="flex-1 text-sm text-foreground">Actualizaciones de reembolsos</Text>
           <Switch

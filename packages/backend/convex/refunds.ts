@@ -23,8 +23,6 @@ export {
   verifyReceipt,
 } from "../refundWorkflow/settlement";
 
-export { getViewerAccess } from "../refundWorkflow/supportCases";
-
 export {
   claimSupportCase,
   getSupportCase,

@@ -1,28 +1,22 @@
 ﻿import { api } from "@cozi/backend/convex/_generated/api";
 import { Button } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
 import { usePaginatedQuery } from "convex-helpers/react";
 import { useState } from "react";
 
 import { Empty, Loading, Page } from "@/components/cozi";
 import { dateTime } from "@/lib/cozi";
+import { useProfile } from "@/lib/profile";
 import { events, refundStatus, requestStatus } from "../../../../../shared/refund-order";
 
 export const Route = createFileRoute("/_auth/refund-support/")({ component: SupportQueuePage });
 
 function SupportQueuePage() {
-  const access = useQuery(api.refunds.getViewerAccess, {});
+  const { refundAccess } = useProfile();
 
   return (
     <Page title="Casos de reembolso" wide>
-      {access === undefined ? (
-        <Loading />
-      ) : access.canReview ? (
-        <SupportQueue />
-      ) : (
-        <Empty>Casos no disponibles.</Empty>
-      )}
+      {refundAccess?.canReview ? <SupportQueue /> : <Empty>Casos no disponibles.</Empty>}
     </Page>
   );
 }

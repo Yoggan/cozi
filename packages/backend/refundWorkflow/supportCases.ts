@@ -1,6 +1,5 @@
-import { ConvexError, v } from "convex/values";
-
-import { query } from "../convex/_generated/server";
+import { ConvexError } from "convex/values";
+import type { UserIdentity } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../convex/_generated/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { coziAuthUserId, findRefundOrder, refundViewer } from "../convex/lib/refundIdentity";
@@ -32,21 +31,15 @@ export async function requireRefundReviewer(ctx: QueryCtx) {
   return reviewer;
 }
 
-export const getViewerAccess = query({
-  args: {},
-  returns: v.object({ enabled: v.boolean(), canReview: v.boolean() }),
-  handler: async (ctx) => {
-    const identity = mockRefundWorkflowEnabled() ? await ctx.auth.getUserIdentity() : null;
+export async function refundViewerAccess(ctx: QueryCtx, identity: UserIdentity) {
+  if (!mockRefundWorkflowEnabled()) {
+    return { enabled: false, canReview: false };
+  }
 
-    const canReview =
-      identity !== null && Boolean(await findRefundReviewer(ctx, identity.tokenIdentifier));
+  const canReview = Boolean(await findRefundReviewer(ctx, identity.tokenIdentifier));
 
-    return {
-      enabled: canReview || coziAuthUserId(identity) !== null,
-      canReview,
-    };
-  },
-});
+  return { enabled: canReview || coziAuthUserId(identity) !== null, canReview };
+}
 
 export async function supportCaseForOrder(ctx: QueryCtx, publicId: string) {
   const reviewer = await requireRefundReviewer(ctx);

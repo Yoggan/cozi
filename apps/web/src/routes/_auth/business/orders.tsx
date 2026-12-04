@@ -1,7 +1,5 @@
-import { api } from "@cozi/backend/convex/_generated/api";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
 import { useState } from "react";
 
 import { BusinessOrderList } from "@/components/business-order-list";
@@ -12,8 +10,7 @@ import { useProfile } from "@/lib/profile";
 export const Route = createFileRoute("/_auth/business/orders")({ component: Orders });
 
 function Orders() {
-  const { business } = useProfile();
-  const refundAccess = useQuery(api.refunds.getViewerAccess, business ? {} : "skip");
+  const { business, refundAccess } = useProfile();
 
   const [{ filter, asOf }, setFilter] = useState<{
     filter: string;

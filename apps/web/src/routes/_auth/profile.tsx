@@ -2,7 +2,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import { AVATAR_MAX_BYTES, AVATAR_MAX_SIDE } from "@cozi/backend/image-upload";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -17,7 +17,6 @@ export const Route = createFileRoute("/_auth/profile")({ component: ProfilePage 
 
 function ProfilePage() {
   const profile = useProfile();
-  const refundAccess = useQuery(api.refunds.getViewerAccess, {});
   const update = useMutation(api.users.updateProfile);
   const uploadUrl = useMutation(api.users.generateAvatarUploadUrl);
   const setAvatar = useMutation(api.users.setAvatar);
@@ -44,7 +43,7 @@ function ProfilePage() {
         <Link to="/business" className={buttonVariants({ variant: "secondary" })}>
           Mi negocio
         </Link>
-        {refundAccess?.canReview && (
+        {profile.refundAccess?.canReview && (
           <Link to="/refund-support" className={buttonVariants({ variant: "secondary" })}>
             Casos de reembolso
           </Link>
