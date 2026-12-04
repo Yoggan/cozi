@@ -27,6 +27,7 @@ import type * as lib_expiry from "../lib/expiry.js";
 import type * as lib_guestCheckout from "../lib/guestCheckout.js";
 import type * as lib_requestClosure from "../lib/requestClosure.js";
 import type * as lib_requestSplit from "../lib/requestSplit.js";
+import type * as lib_refundWorkflow from "../lib/refundWorkflow.js";
 import type * as lib_shareRelease from "../lib/shareRelease.js";
 import type * as lib_splitProgress from "../lib/splitProgress.js";
 import type * as lib_handles from "../lib/handles.js";
@@ -86,6 +87,7 @@ declare const fullApi: ApiFromModules<{
   "lib/guestCheckout": typeof lib_guestCheckout;
   "lib/requestClosure": typeof lib_requestClosure;
   "lib/requestSplit": typeof lib_requestSplit;
+  "lib/refundWorkflow": typeof lib_refundWorkflow;
   "lib/shareRelease": typeof lib_shareRelease;
   "lib/splitProgress": typeof lib_splitProgress;
   "lib/handles": typeof lib_handles;

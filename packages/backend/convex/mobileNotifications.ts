@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { refundWorkflowEnabled } from "./lib/refundWorkflow";
 
 const defaults = { businessMessages: false, paidOrders: false };
 const deviceVersion = { installationKey: v.string(), revision: v.number() };
@@ -46,16 +47,31 @@ export const getPreferences = query({
 
     const settings = await readPreferences(ctx, account._id);
 
-    return settings
-      ? { businessMessages: settings.businessMessages, paidOrders: settings.paidOrders }
-      : defaults;
+    if (!settings) {
+      return defaults;
+    }
+
+    const preferences: typeof defaults & { refundUpdates?: boolean } = {
+      businessMessages: settings.businessMessages,
+      paidOrders: settings.paidOrders,
+    };
+
+    if (settings.refundUpdates !== undefined) {
+      preferences.refundUpdates = settings.refundUpdates;
+    }
+
+    return preferences;
   },
 });
 
 export const setPreferences = mutation({
   args: {
     authUserId: v.string(),
-    kind: v.union(v.literal("businessMessages"), v.literal("paidOrders")),
+    kind: v.union(
+      v.literal("businessMessages"),
+      v.literal("paidOrders"),
+      v.literal("refundUpdates"),
+    ),
     enabled: v.boolean(),
   },
   handler: async (ctx, { authUserId, kind, enabled }) => {
@@ -208,6 +224,25 @@ async function getTarget(
     return { kind: source.kind, publicId: order.publicId };
   }
 
+  if (source.kind === "refundProposalReminder") {
+    if (!refundWorkflowEnabled()) {
+      return null;
+    }
+
+    const request = await ctx.db.get("refundRequests", source.id);
+    const order = request && (await ctx.db.get("orders", request.orderId));
+
+    if (
+      order?.buyerId !== recipientId ||
+      (forDelivery &&
+        (request?.status !== "awaiting_buyer" || (request.buyerResponseDueAt ?? 0) <= Date.now()))
+    ) {
+      return null;
+    }
+
+    return { kind: source.kind, publicId: order.publicId };
+  }
+
   const message = await ctx.db.get(source.id);
   const thread = message && (await ctx.db.get(message.threadId));
 
@@ -235,9 +270,14 @@ async function getTarget(
 async function canDeliver(ctx: MutationCtx, recipientId: Id<"users">, source: NotificationSource) {
   const settings = await readPreferences(ctx, recipientId);
 
+  const preference = {
+    paidOrder: "paidOrders",
+    businessMessage: "businessMessages",
+    refundProposalReminder: "refundUpdates",
+  } as const;
+
   return Boolean(
-    settings?.[source.kind === "paidOrder" ? "paidOrders" : "businessMessages"] &&
-    (await getTarget(ctx, recipientId, source, true)),
+    settings?.[preference[source.kind]] && (await getTarget(ctx, recipientId, source, true)),
   );
 }
 
@@ -311,10 +351,11 @@ export const claimDelivery = internalMutation({
       .take(MAX_DEVICES);
 
     return {
-      body:
-        event.source.kind === "paidOrder"
-          ? "Tienes un pedido por preparar."
-          : "Tienes un mensaje nuevo.",
+      body: {
+        paidOrder: "Tienes un pedido por preparar.",
+        businessMessage: "Tienes un mensaje nuevo.",
+        refundProposalReminder: "Revisa la propuesta para resolver tu solicitud de reembolso.",
+      }[event.source.kind],
       devices: devices.flatMap((device) =>
         device.token && device.boundAt !== undefined && device.boundAt <= event._creationTime
           ? [{ id: device._id, revision: device.revision, token: device.token }]

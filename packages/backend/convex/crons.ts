@@ -4,6 +4,12 @@ import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 
+crons.interval(
+  "advance refund request deadlines",
+  { minutes: 1 },
+  internal.orders.advanceRefundRequestDeadlines,
+);
+
 crons.interval("prune expired waitlist requests", { hours: 6 }, internal.waitlist.pruneExpired);
 
 crons.interval(

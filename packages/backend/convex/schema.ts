@@ -36,6 +36,26 @@ export const paymentStatusValidator = v.union(
   v.literal("refunded"),
 );
 
+export const refundAlternativeValidator = v.union(
+  v.literal("deliver_missing_items"),
+  v.literal("replace_items"),
+  v.literal("correct_order"),
+);
+
+export const refundRequestReasonValidator = v.union(
+  v.literal("incomplete_order"),
+  v.literal("order_not_received"),
+  v.literal("incorrect_order"),
+  v.literal("quality_issue"),
+  v.literal("other"),
+);
+
+export const refundDeclineReasonValidator = v.union(
+  v.literal("order_delivered_as_agreed"),
+  v.literal("issue_already_resolved"),
+  v.literal("other"),
+);
+
 export const settlementExceptionKindValidator = v.union(
   v.literal("succeeded_after_release"),
   v.literal("duplicate_payment"),
@@ -387,13 +407,58 @@ export default defineSchema({
   refundRequests: defineTable({
     orderId: v.id("orders"),
     paymentId: v.id("payments"),
-    status: v.literal("awaiting_seller"),
+    status: v.union(
+      v.literal("awaiting_seller"),
+      v.literal("awaiting_buyer"),
+      v.literal("refund_due"),
+      v.literal("support_review"),
+      v.literal("closed_alternative_accepted"),
+      v.literal("closed_without_confirmation"),
+    ),
+    escalationReason: v.optional(
+      v.union(
+        v.literal("seller_declined"),
+        v.literal("seller_deadline_elapsed"),
+        v.literal("buyer_rejected_alternative"),
+        v.literal("reopened_after_silence"),
+      ),
+    ),
+    sellerNote: v.optional(v.string()),
+    sellerDeclineReason: v.optional(refundDeclineReasonValidator),
+    alternativeResolution: v.optional(refundAlternativeValidator),
+    buyerResponseDueAt: v.optional(v.number()),
+    alternativeReminderDueAt: v.optional(v.number()),
+    alternativeReminderIssuedAt: v.optional(v.number()),
+    timeline: v.optional(
+      v.array(
+        v.object({
+          kind: v.union(
+            v.literal("submitted"),
+            v.literal("seller_declined"),
+            v.literal("seller_approved"),
+            v.literal("seller_deadline_elapsed"),
+            v.literal("alternative_proposed"),
+            v.literal("alternative_accepted"),
+            v.literal("buyer_rejected_alternative"),
+            v.literal("alternative_reminder_issued"),
+            v.literal("alternative_closed_without_confirmation"),
+            v.literal("reopened_after_silence"),
+          ),
+          at: v.number(),
+        }),
+      ),
+    ),
     amountCents: v.number(),
     reason: v.string(),
+    reasonCode: v.optional(refundRequestReasonValidator),
     notes: v.string(),
     evidence: v.array(v.id("_storage")),
     createdAt: v.number(),
-  }).index("by_order", ["orderId"]),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_status_createdAt", ["status", "createdAt"])
+    .index("by_status_buyerResponseDueAt", ["status", "buyerResponseDueAt"])
+    .index("by_status_alternativeReminderDueAt", ["status", "alternativeReminderDueAt"]),
 
   /** Fixed portions of a split Request. No payer data: a claim links it to a verified phone. */
   requestShares: defineTable({
@@ -632,6 +697,7 @@ export default defineSchema({
     userId: v.id("users"),
     businessMessages: v.boolean(),
     paidOrders: v.boolean(),
+    refundUpdates: v.optional(v.boolean()),
   }).index("by_userId", ["userId"]),
 
   mobileNotificationDevices: defineTable({
@@ -652,6 +718,7 @@ export default defineSchema({
     source: v.union(
       v.object({ kind: v.literal("businessMessage"), id: v.id("messages") }),
       v.object({ kind: v.literal("paidOrder"), id: v.id("orders") }),
+      v.object({ kind: v.literal("refundProposalReminder"), id: v.id("refundRequests") }),
     ),
     claimed: v.boolean(),
     expiresAt: v.number(),
