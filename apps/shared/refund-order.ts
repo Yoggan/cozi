@@ -17,6 +17,12 @@ export const refundStatus = {
   refunded: "Reembolsado",
 };
 
+export function evidenceRejectionMessage(status: keyof typeof requestStatus | null) {
+  return status
+    ? `No se guardaron los cambios. Estado de la solicitud: ${requestStatus[status]}.`
+    : "No se guardaron los cambios. El caso de reembolso no está abierto.";
+}
+
 export const requestReasons = {
   incomplete_order: "Pedido incompleto",
   order_not_received: "Pedido no recibido",

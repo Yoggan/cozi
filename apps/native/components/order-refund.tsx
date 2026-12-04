@@ -18,6 +18,7 @@ import {
   declineReasons,
   denyReasons,
   events,
+  evidenceRejectionMessage,
   hasOption,
   imageTypes,
   isFileType,
@@ -73,6 +74,7 @@ function RefundAction<T extends string, Result extends object | null | void>({
   noteLabel,
   fileTypes,
   filesRequired = false,
+  enabled = true,
   onSubmit,
 }: {
   label: string;
@@ -83,6 +85,7 @@ function RefundAction<T extends string, Result extends object | null | void>({
   noteLabel?: string;
   fileTypes?: ReadonlyArray<string>;
   filesRequired?: boolean;
+  enabled?: boolean;
   onSubmit: (inputs: {
     choice?: T;
     note: string;
@@ -166,7 +169,14 @@ function RefundAction<T extends string, Result extends object | null | void>({
         uploadKey: uploadKey.current,
       });
 
-      if (result && typeof result === "object" && "applied" in result && result.applied === false) {
+      if (result && "outcome" in result && result.outcome === "replayed") {
+        toast.show({ label: "La evidencia ya se había enviado." });
+      } else if (
+        result &&
+        typeof result === "object" &&
+        "applied" in result &&
+        result.applied === false
+      ) {
         toast.show({ label: "El estado ya estaba actualizado." });
       } else {
         toast.show({ variant: "success", label: "Cambios guardados" });
@@ -182,11 +192,11 @@ function RefundAction<T extends string, Result extends object | null | void>({
   }
 
   if (!open) {
-    return (
+    return enabled ? (
       <Button variant="secondary" onPress={() => setOpen(true)}>
         <Button.Label>{label}</Button.Label>
       </Button>
-    );
+    ) : null;
   }
 
   return (
@@ -218,7 +228,10 @@ function RefundAction<T extends string, Result extends object | null | void>({
           <Text className={detail}>{noteLabel}</Text>
           <TextInput
             value={note}
-            onChangeText={setNote}
+            onChangeText={(value) => {
+              uploadKey.current = null;
+              setNote(value);
+            }}
             accessibilityLabel={noteLabel}
             multiline
             maxLength={2000}
@@ -267,10 +280,12 @@ function EvidenceAction({
   publicId,
   visibility,
   refundId,
+  enabled,
 }: {
   publicId: string;
   visibility: "shareable" | "private";
   refundId?: NonNullable<Order["refund"]>["refundId"];
+  enabled: boolean;
 }) {
   const submit = useAction(api.refunds.submitEvidence);
   const linkRefund = useMutation(api.refunds.linkRefund);
@@ -285,6 +300,7 @@ function EvidenceAction({
   return (
     <RefundAction
       label={label}
+      enabled={enabled}
       noteLabel={refundId ? "Nota para revisión de Soporte" : undefined}
       confirm={refundId ? "Vincular reembolso" : "Enviar archivos"}
       description={
@@ -296,16 +312,28 @@ function EvidenceAction({
       filesRequired={!refundId}
       onSubmit={async ({ files, note, uploadKey }) => {
         if (refundId && !files.length) {
-          return linkRefund({ publicId, refundId, note });
+          const result = await linkRefund({ publicId, refundId, note });
+
+          if (!result.linked) {
+            throw new ConvexError(evidenceRejectionMessage(result.status));
+          }
+
+          return result;
         }
 
-        return submit({
+        const result = await submit({
           publicId,
           visibility,
           uploadKey,
           files: await evidenceFiles(files, allowed),
           link: refundId ? { refundId, note } : undefined,
         });
+
+        if (result.outcome === "rejected") {
+          throw new ConvexError(evidenceRejectionMessage(result.status));
+        }
+
+        return result;
       }}
     />
   );
@@ -505,8 +533,14 @@ export function OrderRefund({ order }: { order: Order }) {
           onSubmit={() => start({ publicId })}
         />
       )}
-      {order.canLinkRefund && refund && (
-        <EvidenceAction publicId={publicId} visibility="shareable" refundId={refund.refundId} />
+      {seller && refund && (
+        <EvidenceAction
+          key={`${publicId}-link`}
+          publicId={publicId}
+          visibility="shareable"
+          refundId={refund.refundId}
+          enabled={order.canLinkRefund}
+        />
       )}
       {seller && refund?.instruction && (
         <RefundAction
@@ -539,12 +573,18 @@ export function OrderRefund({ order }: { order: Order }) {
           Soporte te pidió evidencia el {date(order.refundEvidenceRequestedAt)}.
         </Text>
       )}
-      {order.refundEvidenceCanSubmit && (
-        <>
-          <EvidenceAction publicId={publicId} visibility="private" />
-          <EvidenceAction publicId={publicId} visibility="shareable" />
-        </>
-      )}
+      <EvidenceAction
+        key={`${publicId}-private`}
+        publicId={publicId}
+        visibility="private"
+        enabled={order.refundEvidenceCanSubmit}
+      />
+      <EvidenceAction
+        key={`${publicId}-shareable`}
+        publicId={publicId}
+        visibility="shareable"
+        enabled={order.refundEvidenceCanSubmit}
+      />
       {order.refundEvidence.length > 0 && (
         <View className="gap-2 border-t border-border pt-3">
           <Text className="text-sm font-semibold text-foreground">

@@ -20,6 +20,7 @@ import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers
 import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { coziAuthUserId, refundViewer } from "./lib/refundIdentity";
+import { withRefundUploads } from "./lib/refundUploads";
 import {
   advanceSellerResponseDeadline,
   canLinkSellerRefund,
@@ -491,31 +492,18 @@ export const requestRefund = action({
       return { created: false, requestId: intake.existing };
     }
 
-    const storageIds: Array<Id<"_storage">> = [];
-    let created = false;
-
-    try {
-      for (const { bytes, contentType } of evidence) {
-        storageIds.push(await ctx.storage.store(new Blob([bytes], { type: contentType })));
-      }
-
+    return withRefundUploads(ctx.storage, evidence, async (ids) => {
       const result: RequestRefundResult = await ctx.runMutation(internal.orders.saveRefundRequest, {
         publicId,
         paymentId: intake.paymentId,
         reason: cleanReason,
         reasonCode,
         notes: cleanNotes,
-        evidence: storageIds,
+        evidence: ids,
       });
 
-      created = result.created;
-
-      return result;
-    } finally {
-      if (!created) {
-        await Promise.allSettled(storageIds.map((storageId) => ctx.storage.delete(storageId)));
-      }
-    }
+      return { result, committed: result.created };
+    });
   },
 });
 

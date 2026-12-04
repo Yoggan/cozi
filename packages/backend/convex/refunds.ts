@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { coziAuthUserId, refundViewer } from "./lib/refundIdentity";
+import { withRefundUploads } from "./lib/refundUploads";
 import {
   advanceSellerResponseDeadline,
   canLinkSellerRefund,
@@ -212,11 +213,7 @@ const linkFields = { publicId: v.string(), refundId: v.id("refunds"), note: v.st
 
 export const linkRefund = mutation({
   args: linkFields,
-  handler: async (ctx, args) => {
-    const { applied, status } = await linkSellerRefund(ctx, args);
-
-    return { applied, status };
-  },
+  handler: linkSellerRefund,
 });
 
 function caseEvidenceSubmissions(ctx: QueryCtx, orderId: Id<"orders">) {
@@ -500,48 +497,71 @@ const evidenceFiles = v.array(
   }),
 );
 
+const evidenceUploadValidator = v.object({
+  ...evidenceFields,
+  asSupport: v.optional(v.boolean()),
+  link: v.optional(v.object({ refundId: v.id("refunds"), note: v.string() })),
+});
+
+type RequestStatus = Doc<"refundRequests">["status"] | null;
+
+type EvidenceUploadResult =
+  | { outcome: "accepted"; evidenceId: Id<"refundEvidence">; status: RequestStatus }
+  | { outcome: "replayed"; evidenceId: Id<"refundEvidence">; status: RequestStatus }
+  | { outcome: "rejected"; evidenceId: null; status: RequestStatus };
+
 async function evidenceContext(ctx: QueryCtx, publicId: string, asSupport: boolean) {
   if (asSupport) {
     const { order, supportCase } = await assignedSupportCase(ctx, publicId);
 
-    if (!supportCase.open) {
-      throw new ConvexError("Este caso está cerrado");
-    }
-
-    return { order, role: "support" as const };
+    return { order, role: "support" as const, supportCase };
   }
 
   const { order, role } = await participant(ctx, publicId);
   const supportCase = await orderRefundSupportCase(ctx, order._id);
 
-  if (!supportCase?.open) {
-    throw new ConvexError("No hay un caso de reembolso abierto para esta orden");
+  return { order, role, supportCase };
+}
+
+async function prepareEvidenceUpload(
+  ctx: QueryCtx,
+  { publicId, uploadKey, asSupport, link }: Infer<typeof evidenceUploadValidator>,
+) {
+  const { order, role, supportCase } = await evidenceContext(ctx, publicId, asSupport ?? false);
+
+  if (link && role !== "seller") {
+    throw new ConvexError("Solo el vendedor puede vincular un reembolso");
   }
 
-  return { order, role };
+  const [existing, request] = await Promise.all([
+    ctx.db
+      .query("refundEvidence")
+      .withIndex("by_orderId_and_role_and_uploadKey", (q) =>
+        q.eq("orderId", order._id).eq("role", role).eq("uploadKey", uploadKey),
+      )
+      .unique(),
+    orderRefundRequest(ctx, order._id),
+  ]);
+
+  const status = request?.status ?? null;
+
+  const result: EvidenceUploadResult | null = existing
+    ? { outcome: "replayed", evidenceId: existing._id, status }
+    : supportCase?.open
+      ? null
+      : { outcome: "rejected", evidenceId: null, status };
+
+  return { order, role, supportCase, status, result };
 }
 
 export const checkEvidenceUpload = internalQuery({
-  args: { publicId: v.string(), asSupport: v.boolean() },
-  handler: async (ctx, { publicId, asSupport }) => {
-    await evidenceContext(ctx, publicId, asSupport);
-
-    return null;
-  },
+  args: evidenceUploadValidator.fields,
+  handler: async (ctx, args): Promise<EvidenceUploadResult | null> =>
+    (await prepareEvidenceUpload(ctx, args)).result,
 });
 
-const evidenceUploadArgs = {
-  ...evidenceFields,
-  asSupport: v.optional(v.boolean()),
-  link: v.optional(v.object({ refundId: v.id("refunds"), note: v.string() })),
-};
-
-type EvidenceUploadResult =
-  | { evidenceId: Id<"refundEvidence">; created: boolean }
-  | { evidenceId: null; created: false; status: Doc<"refundRequests">["status"] };
-
 export const submitEvidence = action({
-  args: { ...evidenceUploadArgs, files: evidenceFiles },
+  args: { ...evidenceUploadValidator.fields, files: evidenceFiles },
   handler: async (ctx, { files, ...args }): Promise<EvidenceUploadResult> => {
     if (
       !/^[A-Za-z0-9_-]{8,80}$/.test(args.uploadKey) ||
@@ -560,48 +580,34 @@ export const submitEvidence = action({
       );
     }
 
-    await ctx.runQuery(internal.refunds.checkEvidenceUpload, {
-      publicId: args.publicId,
-      asSupport: args.asSupport ?? false,
-    });
-    const ids: Array<Id<"_storage">> = [];
-    let saved = false;
+    const priorOutcome: EvidenceUploadResult | null = await ctx.runQuery(
+      internal.refunds.checkEvidenceUpload,
+      args,
+    );
 
-    try {
-      for (const { bytes, contentType } of files) {
-        ids.push(await ctx.storage.store(new Blob([bytes], { type: contentType })));
-      }
+    if (priorOutcome) {
+      return priorOutcome;
+    }
 
+    return withRefundUploads(ctx.storage, files, async (ids) => {
       const result: EvidenceUploadResult = await ctx.runMutation(internal.refunds.saveEvidence, {
         ...args,
         files: ids,
       });
 
-      saved = result.created;
-
-      return result;
-    } finally {
-      if (!saved) {
-        await Promise.allSettled(ids.map((id) => ctx.storage.delete(id)));
-      }
-    }
+      return { result, committed: result.outcome === "accepted" };
+    });
   },
 });
 
 export const saveEvidence = internalMutation({
-  args: { ...evidenceUploadArgs, files: v.array(v.id("_storage")) },
-  handler: async (ctx, { publicId, uploadKey, visibility, asSupport, files, link }) => {
-    const { order, role } = await evidenceContext(ctx, publicId, asSupport ?? false);
+  args: { ...evidenceUploadValidator.fields, files: v.array(v.id("_storage")) },
+  handler: async (ctx, { files, ...args }): Promise<EvidenceUploadResult> => {
+    const { publicId, uploadKey, visibility, link } = args;
+    const { order, role, supportCase, status, result } = await prepareEvidenceUpload(ctx, args);
 
-    const existing = await ctx.db
-      .query("refundEvidence")
-      .withIndex("by_orderId_and_role_and_uploadKey", (q) =>
-        q.eq("orderId", order._id).eq("role", role).eq("uploadKey", uploadKey),
-      )
-      .unique();
-
-    if (existing) {
-      return { evidenceId: existing._id, created: false };
+    if (result) {
+      return result;
     }
 
     const submissions = await caseEvidenceSubmissions(ctx, order._id);
@@ -613,16 +619,10 @@ export const saveEvidence = internalMutation({
       throw new ConvexError("Se alcanzó el límite de archivos para este caso");
     }
 
-    if (link) {
-      if (role !== "seller") {
-        throw new ConvexError("Solo el vendedor puede vincular un reembolso");
-      }
+    const linking = link ? await linkSellerRefund(ctx, { publicId, ...link }) : null;
 
-      const result = await linkSellerRefund(ctx, { publicId, ...link });
-
-      if (!result.linked) {
-        return { evidenceId: null, created: false, status: result.status } as const;
-      }
+    if (linking && !linking.linked) {
+      return { outcome: "rejected", evidenceId: null, status: linking.status };
     }
 
     const evidenceId = await ctx.db.insert("refundEvidence", {
@@ -634,14 +634,12 @@ export const saveEvidence = internalMutation({
       createdAt: Date.now(),
     });
 
-    const supportCase = await orderRefundSupportCase(ctx, order._id);
-
     if (supportCase && role !== "support") {
       const key = role === "buyer" ? "buyerEvidenceRequestedAt" : "sellerEvidenceRequestedAt";
       await ctx.db.patch("refundSupportCases", supportCase._id, { [key]: undefined });
     }
 
-    return { evidenceId, created: true };
+    return { outcome: "accepted", evidenceId, status: linking?.status ?? status };
   },
 });
 
@@ -838,23 +836,19 @@ export const releaseEvidenceWithImage = action({
     }
 
     await ctx.runQuery(internal.refunds.checkEvidenceRelease, { publicId: args.publicId });
-    const redactedImage = await ctx.storage.store(new Blob([image], { type: "image/png" }));
-    let applied = false;
 
-    try {
-      const result: { applied: boolean } = await ctx.runMutation(
-        internal.refunds.saveEvidenceRelease,
-        { ...args, redactedImage },
-      );
+    return withRefundUploads(
+      ctx.storage,
+      [{ bytes: image, contentType: "image/png" }],
+      async ([redactedImage]) => {
+        const result: { applied: boolean } = await ctx.runMutation(
+          internal.refunds.saveEvidenceRelease,
+          { ...args, redactedImage },
+        );
 
-      applied = result.applied;
-
-      return result;
-    } finally {
-      if (!applied) {
-        await ctx.storage.delete(redactedImage);
-      }
-    }
+        return { result, committed: result.applied };
+      },
+    );
   },
 });
 

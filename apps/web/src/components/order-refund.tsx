@@ -15,6 +15,7 @@ import {
   declineReasons,
   denyReasons,
   events,
+  evidenceRejectionMessage,
   hasOption,
   imageTypes,
   isFileType,
@@ -65,11 +66,18 @@ export function readChoice<T extends string>(data: FormData, options: Record<T, 
   return value;
 }
 
-export function Notes({ label = "Notas" }: { label?: string }) {
+export function Notes({ label = "Notas", onChange }: { label?: string; onChange?: () => void }) {
   return (
     <label className="field">
       {label}
-      <textarea name="note" required maxLength={2000} rows={3} className="field-control" />
+      <textarea
+        name="note"
+        required
+        maxLength={2000}
+        rows={3}
+        className="field-control"
+        onChange={onChange}
+      />
     </label>
   );
 }
@@ -102,18 +110,26 @@ export function RefundAction<Result extends object | null | void>({
   label,
   children,
   confirm,
+  enabled = true,
   onSubmit,
 }: {
   label: string;
   children?: ReactNode;
   confirm?: string;
+  enabled?: boolean;
   onSubmit: (data: FormData) => Promise<Result>;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
   const [submission, setSubmission] = useState(0);
 
   return (
-    <details ref={details} className="rounded-md border bg-background px-3 py-2">
+    <details
+      ref={details}
+      hidden={!enabled && !open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="rounded-md border bg-background px-3 py-2"
+    >
       <summary className="cursor-pointer py-1 text-sm font-semibold">{label}</summary>
       <Form
         key={submission}
@@ -122,7 +138,9 @@ export function RefundAction<Result extends object | null | void>({
         onSubmit={async (data) => {
           const result = await onSubmit(data);
 
-          if (
+          if (result && "outcome" in result && result.outcome === "replayed") {
+            toast.info("La evidencia ya se había enviado.");
+          } else if (
             result &&
             typeof result === "object" &&
             "applied" in result &&
@@ -152,28 +170,41 @@ export function EvidenceUpload({
   visibility,
   asSupport,
   refundId,
+  enabled,
 }: {
   publicId: string;
   label: string;
   visibility: "private" | "shareable";
   asSupport?: boolean;
   refundId?: NonNullable<Order["refund"]>["refundId"];
+  enabled?: boolean;
 }) {
   const submit = useAction(api.refunds.submitEvidence);
   const linkRefund = useMutation(api.refunds.linkRefund);
   const uploadKey = useRef<string | null>(null);
   const allowed = visibility === "private" ? privateTypes : imageTypes;
 
+  const resetUploadKey = () => {
+    uploadKey.current = null;
+  };
+
   return (
     <RefundAction
       label={label}
+      enabled={enabled}
       confirm={refundId ? "Vincular reembolso" : "Enviar archivos"}
       onSubmit={async (data) => {
         const files = await readFiles(data, allowed, !refundId);
         const note = field(data, "note");
 
         if (refundId && !files.length) {
-          return linkRefund({ publicId, refundId, note });
+          const result = await linkRefund({ publicId, refundId, note });
+
+          if (!result.linked) {
+            throw new ConvexError(evidenceRejectionMessage(result.status));
+          }
+
+          return result;
         }
 
         uploadKey.current ??= crypto.randomUUID();
@@ -187,12 +218,16 @@ export function EvidenceUpload({
           link: refundId ? { refundId, note } : undefined,
         });
 
-        uploadKey.current = null;
+        if (result.outcome === "rejected") {
+          throw new ConvexError(evidenceRejectionMessage(result.status));
+        }
+
+        resetUploadKey();
 
         return result;
       }}
     >
-      {refundId && <Notes label="Nota para revisión de Soporte" />}
+      {refundId && <Notes label="Nota para revisión de Soporte" onChange={resetUploadKey} />}
       <Field
         name="files"
         label={refundId ? "Imágenes (opcional)" : "Archivos"}
@@ -200,9 +235,7 @@ export function EvidenceUpload({
         multiple
         accept={allowed.join(",")}
         required={!refundId}
-        onChange={() => {
-          uploadKey.current = null;
-        }}
+        onChange={resetUploadKey}
         hint={
           visibility === "private"
             ? "Solo Soporte verá los archivos. PDF, PNG, JPEG o WebP. Hasta 3 archivos de 1 MB."
@@ -443,12 +476,14 @@ export function OrderRefund({ order }: { order: Order }) {
           </p>
         </RefundAction>
       )}
-      {order.canLinkRefund && refund && (
+      {seller && refund && (
         <EvidenceUpload
+          key={`${publicId}-link`}
           publicId={publicId}
           label="Vincular este reembolso a la solicitud"
           visibility="shareable"
           refundId={refund.refundId}
+          enabled={order.canLinkRefund}
         />
       )}
       {seller && refund?.instruction && (
@@ -485,20 +520,20 @@ export function OrderRefund({ order }: { order: Order }) {
           Soporte te pidió evidencia el {dateTime(order.refundEvidenceRequestedAt)}.
         </p>
       )}
-      {order.refundEvidenceCanSubmit && (
-        <>
-          <EvidenceUpload
-            publicId={publicId}
-            label="Enviar documentos privados a Soporte"
-            visibility="private"
-          />
-          <EvidenceUpload
-            publicId={publicId}
-            label="Enviar evidencia para compartir"
-            visibility="shareable"
-          />
-        </>
-      )}
+      <EvidenceUpload
+        key={`${publicId}-private`}
+        publicId={publicId}
+        label="Enviar documentos privados a Soporte"
+        visibility="private"
+        enabled={order.refundEvidenceCanSubmit}
+      />
+      <EvidenceUpload
+        key={`${publicId}-shareable`}
+        publicId={publicId}
+        label="Enviar evidencia para compartir"
+        visibility="shareable"
+        enabled={order.refundEvidenceCanSubmit}
+      />
       {order.refundEvidence.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">Evidencia compartida por Soporte</h3>

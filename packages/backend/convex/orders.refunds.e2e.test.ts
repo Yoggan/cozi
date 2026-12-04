@@ -505,11 +505,24 @@ test("a seller-started refund can only be linked to its own order and escalates 
     seller.client.action(api.refunds.submitEvidence, linkResponse),
   ]);
 
-  expect(attempts.filter(({ created }) => created)).toHaveLength(1);
+  const accepted = attempts.find(({ outcome }) => outcome === "accepted");
+  expect(accepted).toEqual({
+    outcome: "accepted",
+    evidenceId: expect.any(String),
+    status: "support_review",
+  });
+  expect(attempts).toContainEqual({ ...accepted, outcome: "replayed" });
   await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
     refund: { refundId: first.refundId },
     request: { status: "support_review", sellerLinkNote: "Refund already started" },
-    submissions: [{ visibility: "shareable", role: "seller" }],
+    submissions: [
+      {
+        evidenceId: accepted?.evidenceId,
+        visibility: "shareable",
+        role: "seller",
+        files: [{ url: expect.any(String) }],
+      },
+    ],
   });
   await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
     refund: { refundId: first.refundId },
@@ -553,21 +566,18 @@ test.each([
     vi.setSystemTime(dueAt!);
     const link = { refundId, note: "This refund was started separately." };
 
-    if (deadline === "seller deadline") {
-      await expect(
-        seller.client.mutation(api.refunds.linkRefund, { publicId, ...link }),
-      ).resolves.toEqual({ applied: false, status });
-    } else {
-      await expect(
-        seller.client.action(api.refunds.submitEvidence, {
-          publicId,
-          uploadKey: "late-seller-link",
-          visibility: "shareable",
-          files: [{ contentType: "image/png", bytes: pngBytes(originalPng) }],
-          link,
-        }),
-      ).resolves.toMatchObject({ created: false, status });
-    }
+    await expect(
+      seller.client.action(api.refunds.submitEvidence, {
+        publicId,
+        uploadKey: "late-seller-link",
+        visibility: "shareable",
+        files: [{ contentType: "image/png", bytes: pngBytes(originalPng) }],
+        link,
+      }),
+    ).resolves.toEqual({ outcome: "rejected", evidenceId: null, status });
+    await expect(
+      seller.client.mutation(api.refunds.linkRefund, { publicId, ...link }),
+    ).resolves.toEqual({ applied: false, linked: false, status });
 
     await t.mutation(internal.orders.advanceRefundRequestDeadlines, {});
     await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject(
@@ -1018,8 +1028,32 @@ test("Support denial closes an escalated request and publishes the reason withou
     decision: { kind: "decline", note: "This contains unreleased case material" },
   });
   await support.mutation(api.refunds.claimSupportCase, { publicId });
+
+  const privateProof = {
+    publicId,
+    uploadKey: "seller-private-before-denial",
+    visibility: "private" as const,
+    files: [{ contentType: "image/png" as const, bytes: pngBytes(originalPng) }],
+  };
+
+  const accepted = await seller.client.action(api.refunds.submitEvidence, privateProof);
+  expect(accepted).toEqual({
+    outcome: "accepted",
+    evidenceId: expect.any(String),
+    status: "support_review",
+  });
   const decision = { kind: "deny", reason: "claim_not_supported" } as const;
   await support.mutation(api.refunds.decideRequest, { publicId, decision });
+  await expect(seller.client.action(api.refunds.submitEvidence, privateProof)).resolves.toEqual({
+    ...accepted,
+    outcome: "replayed",
+    status: "closed_support_denied",
+  });
+  await expect(buyer.client.action(api.refunds.submitEvidence, privateProof)).resolves.toEqual({
+    outcome: "rejected",
+    evidenceId: null,
+    status: "closed_support_denied",
+  });
   await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
     refund: null,
     refundRequest: {
