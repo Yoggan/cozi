@@ -20,6 +20,11 @@ export function NotificationPreferences() {
     supportsMobileNotifications && authUserId ? { authUserId } : "skip",
   );
 
+  const refundAccess = useQuery(
+    api.refunds.getViewerAccess,
+    supportsMobileNotifications && authUserId ? {} : "skip",
+  );
+
   const setPreferences = useMutation(api.mobileNotifications.setPreferences);
   const { toast } = useToast();
   const trackColor = useThemeColor("success");
@@ -31,7 +36,7 @@ export function NotificationPreferences() {
 
   const disabled = saving || isTransitioning;
 
-  async function change(kind: "businessMessages" | "paidOrders", value: boolean) {
+  async function change(kind: "businessMessages" | "paidOrders" | "refundUpdates", value: boolean) {
     if (disabled || !settings || !authUserId) {
       return;
     }
@@ -84,6 +89,18 @@ export function NotificationPreferences() {
           />
         </View>
       ) : null}
+      {refundAccess?.enabled && (
+        <View className="flex-row items-center justify-between gap-3">
+          <Text className="flex-1 text-sm text-foreground">Actualizaciones de reembolsos</Text>
+          <Switch
+            accessibilityLabel="Actualizaciones de reembolsos"
+            disabled={disabled}
+            value={"refundUpdates" in settings && settings.refundUpdates === true}
+            onValueChange={(value) => void change("refundUpdates", value)}
+            trackColor={{ true: trackColor }}
+          />
+        </View>
+      )}
     </View>
   );
 }

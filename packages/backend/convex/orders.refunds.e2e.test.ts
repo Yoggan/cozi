@@ -224,7 +224,7 @@ test.each([
   "the buyer can %s a seller's alternative",
   async (response, status, escalationReason) => {
     const order = await paidBusinessOrder();
-    const { buyer, seller, publicId } = order;
+    const { t, buyer, seller, publicId } = order;
     await submitRequest(order);
     await seller.client.mutation(api.orders.respondToRefundRequest, {
       publicId,
@@ -245,6 +245,14 @@ test.each([
     ).resolves.toMatchObject({
       refundRequest: { status, escalationReason },
     });
+
+    if (response === "reject") {
+      const support = await refundSupport(t);
+
+      await expect(support.query(api.refunds.getSupportCase, { publicId })).resolves.toMatchObject({
+        request: { status: "support_review", alternativeResolution: "deliver_missing_items" },
+      });
+    }
   },
 );
 
@@ -394,6 +402,65 @@ async function refundSupport(
 
   return support;
 }
+
+test("refund navigation exposes only authorized and currently available entry points", async () => {
+  const order = await paidBusinessOrder();
+  const { t, buyer, seller, publicId, business } = order;
+  const support = await refundSupport(t);
+
+  await expect(support.query(api.refunds.getViewerAccess, {})).resolves.toEqual({
+    enabled: true,
+    canReview: true,
+  });
+  await expect(buyer.client.query(api.refunds.getViewerAccess, {})).resolves.toEqual({
+    enabled: true,
+    canReview: false,
+  });
+  await expect(seller.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundEvidenceCanSubmit: false,
+  });
+
+  const actionNeededArgs = {
+    businessId: business.businessId,
+    asOf: Date.now(),
+    refundActionNeeded: true,
+    paginationOpts: { numItems: 10, cursor: null },
+  };
+
+  await expect(
+    seller.client.query(api.orders.listBusinessOrdersPage, actionNeededArgs),
+  ).resolves.toMatchObject({ page: [] });
+  await submitRequest(order);
+  await expect(seller.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundEvidenceCanSubmit: true,
+    refundActionNeeded: true,
+  });
+  await expect(
+    seller.client.query(api.orders.listBusinessOrdersPage, actionNeededArgs),
+  ).resolves.toMatchObject({
+    page: [{ publicId, financialStatus: "paid", refundActionNeeded: true }],
+  });
+
+  await seller.client.mutation(api.orders.respondToRefundRequest, {
+    publicId,
+    decision: { kind: "approve" },
+  });
+  await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundEvidenceCanSubmit: true,
+  });
+  await expect(
+    seller.client.query(api.orders.listBusinessOrdersPage, actionNeededArgs),
+  ).resolves.toMatchObject({ page: [] });
+
+  vi.stubEnv("PEY_MODE", "live");
+  await expect(support.query(api.refunds.getViewerAccess, {})).resolves.toEqual({
+    enabled: false,
+    canReview: false,
+  });
+  await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
+    refundEvidenceCanSubmit: false,
+  });
+});
 
 test("a seller-started refund can only be linked to its own order and escalates the buyer request", async () => {
   const order = await paidBusinessOrder();

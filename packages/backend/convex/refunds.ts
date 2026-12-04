@@ -29,16 +29,17 @@ import {
 import { notifyRefundUpdate } from "./mobileNotifications";
 import { refundEvidenceSourceValidator, refundSupportDecisionValidator } from "./schema";
 
+function findRefundReviewer(ctx: QueryCtx, tokenIdentifier: string) {
+  return ctx.db
+    .query("refundSupportReviewers")
+    .withIndex("by_tokenIdentifier", (q) => q.eq("tokenIdentifier", tokenIdentifier))
+    .unique();
+}
+
 async function requireRefundReviewer(ctx: QueryCtx) {
   requireRefundWorkflow();
   const identity = await ctx.auth.getUserIdentity();
-
-  const reviewer =
-    identity &&
-    (await ctx.db
-      .query("refundSupportReviewers")
-      .withIndex("by_tokenIdentifier", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
-      .unique());
+  const reviewer = identity && (await findRefundReviewer(ctx, identity.tokenIdentifier));
 
   if (!reviewer) {
     throw new ConvexError("No tienes acceso a los casos de reembolso");
@@ -46,6 +47,20 @@ async function requireRefundReviewer(ctx: QueryCtx) {
 
   return reviewer;
 }
+
+export const getViewerAccess = query({
+  args: {},
+  returns: v.object({ enabled: v.boolean(), canReview: v.boolean() }),
+  handler: async (ctx) => {
+    const identity = refundWorkflowEnabled() ? await ctx.auth.getUserIdentity() : null;
+
+    return {
+      enabled: identity !== null,
+      canReview:
+        identity !== null && Boolean(await findRefundReviewer(ctx, identity.tokenIdentifier)),
+    };
+  },
+});
 
 function findOrder(ctx: QueryCtx, publicId: string) {
   return ctx.db
@@ -257,6 +272,7 @@ export const getSupportCase = query({
             notes: request.notes,
             sellerNote: request.sellerNote ?? null,
             sellerDeclineReason: request.sellerDeclineReason ?? null,
+            alternativeResolution: request.alternativeResolution ?? null,
             supportDecision: request.supportDecision ?? null,
             evidence: await evidenceLinks(request.evidence),
             timeline: refundTimeline(request),

@@ -940,6 +940,7 @@ export const getByPublicId = query({
       financialStatus: workflow.financialStatus,
       refundActionNeeded: isSeller ? workflow.sellerActionNeeded : workflow.buyerActionNeeded,
       refundEvidence: releasedEvidence,
+      refundEvidenceCanSubmit: supportCase?.open === true,
       refundEvidenceRequestedAt: isSeller
         ? workflow.sellerEvidenceRequestedAt
         : workflow.buyerEvidenceRequestedAt,
@@ -1049,6 +1050,7 @@ export const listBusinessOrdersPage = query({
   args: {
     businessId: v.id("businesses"),
     status: v.optional(orderStatusValidator),
+    refundActionNeeded: v.optional(v.boolean()),
     asOf: v.number(),
     paginationOpts: paginationOptsValidator,
   },
@@ -1078,7 +1080,7 @@ export const listBusinessOrdersPage = query({
   handler: async (ctx, args) => {
     const businessId = await requireOwnedBusiness(ctx, args.businessId);
     const orders = stream(ctx.db, schema).query("orders");
-    const { status, asOf, paginationOpts } = args;
+    const { status, asOf, paginationOpts, refundActionNeeded } = args;
 
     const byStatus = (storedStatus: Doc<"orders">["status"]) =>
       orders
@@ -1094,9 +1096,11 @@ export const listBusinessOrdersPage = query({
             ["createdAt"],
           )
         : byStatus(status)
-      : orders
-          .withIndex("by_business_created", (q) => q.eq("businessId", businessId))
-          .order("desc");
+      : refundActionNeeded
+        ? mergedStream([byStatus("paid"), byStatus("fulfilled")], ["createdAt"])
+        : orders
+            .withIndex("by_business_created", (q) => q.eq("businessId", businessId))
+            .order("desc");
 
     const matches =
       status === "draft" || status === "awaiting_payment" || status === "expired"
@@ -1106,7 +1110,13 @@ export const listBusinessOrdersPage = query({
           )
         : candidates;
 
-    const result = await matches.paginate(normalizeHistoryPaginationOpts(paginationOpts));
+    const visible = refundActionNeeded
+      ? matches.filterWith(
+          async (order) => (await readOrderRefundWorkflow(ctx, order)).sellerActionNeeded,
+        )
+      : matches;
+
+    const result = await visible.paginate(normalizeHistoryPaginationOpts(paginationOpts));
 
     return {
       ...result,
