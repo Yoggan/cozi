@@ -5,7 +5,12 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { refundWorkflowEnabled } from "./lib/refundWorkflow";
+import {
+  orderRefund,
+  orderRefundRequest,
+  orderRefundSupportCase,
+  refundWorkflowEnabled,
+} from "./lib/refundWorkflow";
 
 const defaults = { businessMessages: false, paidOrders: false };
 const deviceVersion = { installationKey: v.string(), revision: v.number() };
@@ -243,6 +248,60 @@ async function getTarget(
     return { kind: source.kind, publicId: order.publicId };
   }
 
+  if (source.kind === "refundUpdate") {
+    if (!refundWorkflowEnabled()) {
+      return null;
+    }
+
+    const order = await ctx.db.get("orders", source.id);
+    const isSeller = order?.sellerId === recipientId;
+
+    if (!order?.businessId || (!isSeller && order.buyerId !== recipientId)) {
+      return null;
+    }
+
+    if (forDelivery) {
+      if (source.update === "request_submitted" || source.update === "alternative_proposed") {
+        const request = await orderRefundRequest(ctx, order._id);
+
+        if (
+          request?.status !==
+          (source.update === "request_submitted" ? "awaiting_seller" : "awaiting_buyer")
+        ) {
+          return null;
+        }
+      } else if (source.update === "evidence_requested") {
+        const supportCase = await orderRefundSupportCase(ctx, order._id);
+
+        const requestedAt = isSeller
+          ? supportCase?.sellerEvidenceRequestedAt
+          : supportCase?.buyerEvidenceRequestedAt;
+
+        if (!supportCase?.open || requestedAt === undefined) {
+          return null;
+        }
+      } else if (
+        source.update === "seller_action" ||
+        source.update === "receipt_requested" ||
+        source.update === "receipt_reminder"
+      ) {
+        const refund = await orderRefund(ctx, order._id);
+
+        if (
+          source.update === "seller_action"
+            ? refund?.status !== "awaiting_seller_action"
+            : refund?.status !== "sent" ||
+              refund.followUp === "buyer_reported_nonreceipt" ||
+              (source.update === "receipt_reminder" && (refund.receiptDueAt ?? 0) <= Date.now())
+        ) {
+          return null;
+        }
+      }
+    }
+
+    return { kind: source.kind, publicId: order.publicId };
+  }
+
   const message = await ctx.db.get(source.id);
   const thread = message && (await ctx.db.get(message.threadId));
 
@@ -274,6 +333,7 @@ async function canDeliver(ctx: MutationCtx, recipientId: Id<"users">, source: No
     paidOrder: "paidOrders",
     businessMessage: "businessMessages",
     refundProposalReminder: "refundUpdates",
+    refundUpdate: "refundUpdates",
   } as const;
 
   return Boolean(
@@ -292,7 +352,13 @@ export async function enqueueMobileNotification(
 
   const existing = await ctx.db
     .query("mobileNotificationEvents")
-    .withIndex("by_source_id", (q) => q.eq("source.id", source.id))
+    .withIndex("by_source_id_kind_recipientId_key", (q) =>
+      q
+        .eq("source.id", source.id)
+        .eq("source.kind", source.kind)
+        .eq("recipientId", recipientId)
+        .eq("source.key", source.kind === "refundUpdate" ? source.key : undefined),
+    )
     .unique();
 
   if (existing) {
@@ -307,6 +373,30 @@ export async function enqueueMobileNotification(
   });
 
   await ctx.scheduler.runAfter(0, internal.mobileNotifications.deliver, { eventId });
+}
+
+export async function notifyRefundUpdate(
+  ctx: MutationCtx,
+  orderId: Id<"orders">,
+  recipient: "buyer" | "seller" | "both",
+  update: Extract<NotificationSource, { kind: "refundUpdate" }>["update"],
+  key: string = update,
+) {
+  const order = await ctx.db.get("orders", orderId);
+
+  if (!order?.businessId || !order.buyerId) {
+    return;
+  }
+
+  const source = { kind: "refundUpdate" as const, id: orderId, key, update };
+
+  if (recipient !== "seller") {
+    await enqueueMobileNotification(ctx, order.buyerId, source);
+  }
+
+  if (recipient !== "buyer") {
+    await enqueueMobileNotification(ctx, order.sellerId, source);
+  }
 }
 
 export const resolveTarget = query({
@@ -351,11 +441,25 @@ export const claimDelivery = internalMutation({
       .take(MAX_DEVICES);
 
     return {
-      body: {
-        paidOrder: "Tienes un pedido por preparar.",
-        businessMessage: "Tienes un mensaje nuevo.",
-        refundProposalReminder: "Revisa la propuesta para resolver tu solicitud de reembolso.",
-      }[event.source.kind],
+      body:
+        event.source.kind === "refundUpdate"
+          ? {
+              request_submitted: "Responde a una solicitud de reembolso.",
+              alternative_proposed: "Tienes una propuesta para resolver tu solicitud de reembolso.",
+              request_outcome: "Hay una actualización en tu solicitud de reembolso.",
+              refund_started: "El vendedor inició un reembolso para tu pedido.",
+              seller_action: "Completa el paso pendiente para enviar el reembolso.",
+              receipt_requested: "Confirma si recibiste tu reembolso.",
+              receipt_reminder: "Recuerda confirmar si recibiste tu reembolso.",
+              receipt_confirmed: "Se confirmó la recepción del reembolso.",
+              evidence_requested: "Soporte necesita evidencia sobre tu reembolso.",
+            }[event.source.update]
+          : {
+              paidOrder: "Tienes un pedido por preparar.",
+              businessMessage: "Tienes un mensaje nuevo.",
+              refundProposalReminder:
+                "Revisa la propuesta para resolver tu solicitud de reembolso.",
+            }[event.source.kind],
       devices: devices.flatMap((device) =>
         device.token && device.boundAt !== undefined && device.boundAt <= event._creationTime
           ? [{ id: device._id, revision: device.revision, token: device.token }]

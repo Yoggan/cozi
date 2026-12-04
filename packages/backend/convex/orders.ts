@@ -22,15 +22,22 @@ import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import {
   advanceSellerResponseDeadline,
   closeUnansweredAlternative,
+  createOrderRefund,
+  openRefundSupportCase,
+  orderRefund,
   orderRefundRequest,
+  readOrderRefundWorkflow,
+  refundEvidenceReviews,
   refundSettlement,
   refundTimeline,
+  refundView,
   refundWorkflowEnabled,
+  refreshRefundCase,
   requireRefundWorkflow,
   sellerResponseDeadline,
   SELLER_RESPONSE_MS,
 } from "./lib/refundWorkflow";
-import { enqueueMobileNotification } from "./mobileNotifications";
+import { enqueueMobileNotification, notifyRefundUpdate } from "./mobileNotifications";
 import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
 import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
@@ -416,6 +423,10 @@ export const checkRefundIntake = internalQuery({
       return { existing: existing._id, paymentId: null };
     }
 
+    if ((await orderRefund(ctx, order._id))?.status === "refunded") {
+      throw new ConvexError("Esta orden ya fue reembolsada");
+    }
+
     const payment = await refundSettlement(ctx, order);
 
     if (!payment) {
@@ -519,11 +530,18 @@ export const saveRefundRequest = internalMutation({
       return { requestId: existing._id, created: false };
     }
 
+    if ((await orderRefund(ctx, order._id))?.status === "refunded") {
+      throw new ConvexError("Esta orden ya fue reembolsada");
+    }
+
     const payment = await refundSettlement(ctx, order);
 
     if (payment?._id !== paymentId) {
       throw new ConvexError("El pago confirmado de esta orden cambió");
     }
+
+    const now = Date.now();
+    const supportCaseId = await openRefundSupportCase(ctx, order._id, now);
 
     const requestId = await ctx.db.insert("refundRequests", {
       orderId: order._id,
@@ -534,8 +552,11 @@ export const saveRefundRequest = internalMutation({
       reasonCode,
       notes,
       evidence,
-      createdAt: Date.now(),
+      supportCaseId,
+      createdAt: now,
     });
+
+    await notifyRefundUpdate(ctx, order._id, "seller", "request_submitted");
 
     return { requestId, created: true };
   },
@@ -564,22 +585,42 @@ export const respondToRefundRequest = mutation({
     const now = Date.now();
 
     if (await advanceSellerResponseDeadline(ctx, request, now)) {
+      await notifyRefundUpdate(
+        ctx,
+        order._id,
+        "buyer",
+        "request_outcome",
+        "seller_deadline_elapsed",
+      );
+
       return { applied: false as const, status: "support_review" as const };
     }
 
     if (decision.kind === "approve") {
-      const payment = await refundSettlement(ctx, order);
+      const { supportCaseId, status: refundStatus } = await createOrderRefund(
+        ctx,
+        order,
+        request,
+        now,
+      );
 
-      if (payment?._id !== request.paymentId || payment.amountCents !== request.amountCents) {
-        throw new ConvexError("El pago confirmado de esta solicitud ya no está disponible");
-      }
+      const timeline = [...refundTimeline(request), { kind: "seller_approved" as const, at: now }];
+
+      const status =
+        refundStatus === "refunded" ? ("resolved_refunded" as const) : ("refund_due" as const);
 
       await ctx.db.patch("refundRequests", request._id, {
-        status: "refund_due",
-        timeline: [...refundTimeline(request), { kind: "seller_approved", at: now }],
+        status,
+        supportCaseId,
+        timeline:
+          status === "resolved_refunded"
+            ? [...timeline, { kind: "refund_received", at: now }]
+            : timeline,
       });
+      await refreshRefundCase(ctx, order._id);
+      await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_approved");
 
-      return { applied: true as const, status: "refund_due" as const };
+      return { applied: true as const, status };
     }
 
     if (decision.kind === "propose_alternative") {
@@ -591,6 +632,7 @@ export const respondToRefundRequest = mutation({
         alternativeReminderDueAt: buyerResponseDueAt - ALTERNATIVE_REMINDER_LEAD_MS,
         timeline: [...refundTimeline(request), { kind: "alternative_proposed", at: now }],
       });
+      await notifyRefundUpdate(ctx, order._id, "buyer", "alternative_proposed");
 
       return { applied: true as const, status: "awaiting_buyer" as const };
     }
@@ -603,11 +645,13 @@ export const respondToRefundRequest = mutation({
 
     await ctx.db.patch("refundRequests", request._id, {
       status: "support_review",
+      supportCaseId: await openRefundSupportCase(ctx, order._id, now),
       escalationReason: "seller_declined",
       sellerNote: note,
       sellerDeclineReason: decision.reason,
       timeline: [...refundTimeline(request), { kind: "seller_declined", at: now }],
     });
+    await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_declined");
 
     return { applied: true as const, status: "support_review" as const };
   },
@@ -625,6 +669,14 @@ export const respondToRefundAlternative = mutation({
     const now = Date.now();
 
     if (await closeUnansweredAlternative(ctx, request, now)) {
+      await notifyRefundUpdate(
+        ctx,
+        request.orderId,
+        "both",
+        "request_outcome",
+        "alternative_closed",
+      );
+
       return { applied: false as const, status: "closed_without_confirmation" as const };
     }
 
@@ -632,10 +684,16 @@ export const respondToRefundAlternative = mutation({
     const kind = response === "accept" ? "alternative_accepted" : "buyer_rejected_alternative";
     await ctx.db.patch("refundRequests", request._id, {
       status,
+      supportCaseId:
+        response === "reject"
+          ? await openRefundSupportCase(ctx, request.orderId, now)
+          : request.supportCaseId,
       escalationReason: response === "reject" ? "buyer_rejected_alternative" : undefined,
       alternativeReminderDueAt: undefined,
       timeline: [...refundTimeline(request), { kind, at: now }],
     });
+    await refreshRefundCase(ctx, request.orderId);
+    await notifyRefundUpdate(ctx, request.orderId, "seller", "request_outcome", kind);
 
     return { applied: true as const, status };
   },
@@ -652,6 +710,7 @@ export const reopenRefundRequest = mutation({
 
     await ctx.db.patch("refundRequests", request._id, {
       status: "support_review",
+      supportCaseId: await openRefundSupportCase(ctx, request.orderId, Date.now()),
       escalationReason: "reopened_after_silence",
       timeline: [...refundTimeline(request), { kind: "reopened_after_silence", at: Date.now() }],
     });
@@ -677,7 +736,15 @@ export const advanceRefundRequestDeadlines = internalMutation({
       .take(REFUND_DEADLINE_BATCH);
 
     for (const request of due) {
-      await advanceSellerResponseDeadline(ctx, request, now);
+      if (await advanceSellerResponseDeadline(ctx, request, now)) {
+        await notifyRefundUpdate(
+          ctx,
+          request.orderId,
+          "buyer",
+          "request_outcome",
+          "seller_deadline_elapsed",
+        );
+      }
     }
 
     const unanswered = await ctx.db
@@ -691,7 +758,15 @@ export const advanceRefundRequestDeadlines = internalMutation({
       .take(REFUND_DEADLINE_BATCH);
 
     for (const request of unanswered) {
-      await closeUnansweredAlternative(ctx, request, now);
+      if (await closeUnansweredAlternative(ctx, request, now)) {
+        await notifyRefundUpdate(
+          ctx,
+          request.orderId,
+          "both",
+          "request_outcome",
+          "alternative_closed",
+        );
+      }
     }
 
     const reminders = await ctx.db
@@ -706,6 +781,13 @@ export const advanceRefundRequestDeadlines = internalMutation({
 
     for (const request of reminders) {
       if (await closeUnansweredAlternative(ctx, request, now)) {
+        await notifyRefundUpdate(
+          ctx,
+          request.orderId,
+          "both",
+          "request_outcome",
+          "alternative_closed",
+        );
         continue;
       }
 
@@ -797,10 +879,23 @@ export const getByPublicId = query({
     const activeSplit = splits.find((split) => split.status !== "cancelled") ?? null;
     const deadline = orderDeadline(order);
 
-    const refundRequest =
-      order.businessId && refundWorkflowEnabled() ? await orderRefundRequest(ctx, order._id) : null;
-
+    const workflow = await readOrderRefundWorkflow(ctx, order);
+    const { request: refundRequest, refund, supportCase } = workflow;
     const refundablePayment = refundWorkflowEnabled() ? await refundSettlement(ctx, order) : null;
+    const reviews = supportCase ? await refundEvidenceReviews(ctx, order._id) : [];
+    const intakeReview = reviews.find((review) => review.source.kind === "buyer_intake");
+    const sellerNoteReview = reviews.find((review) => review.source.kind === "seller_note");
+
+    const releasedEvidence = await Promise.all(
+      reviews
+        .filter((review) => review.disposition === "released")
+        .map(async (review) => ({
+          source: review.source.kind,
+          summary: review.summary ?? "",
+          releasedAt: review.reviewedAt,
+          imageUrl: review.redactedImage ? await ctx.storage.getUrl(review.redactedImage) : null,
+        })),
+    );
 
     return {
       orderId: order._id,
@@ -841,17 +936,26 @@ export const getByPublicId = query({
       paidAt: order.paidAt ?? null,
       fulfilledAt: order.fulfilledAt ?? null,
       cancelledAt: order.cancelledAt ?? null,
+      refund: refund ? refundView(refund, isSeller) : null,
+      financialStatus: workflow.financialStatus,
+      refundActionNeeded: isSeller ? workflow.sellerActionNeeded : workflow.buyerActionNeeded,
+      refundEvidence: releasedEvidence,
+      refundEvidenceRequestedAt: isSeller
+        ? workflow.sellerEvidenceRequestedAt
+        : workflow.buyerEvidenceRequestedAt,
       refundEligibility: refundablePayment
         ? {
             paymentId: refundablePayment._id,
             amountCents: refundablePayment.amountCents,
             currency: refundablePayment.currency,
-            canRequest: isBuyer && !refundRequest,
+            canRequest: isBuyer && !refundRequest && refund?.status !== "refunded",
+            canStart: isSeller && !refund,
           }
         : null,
       refundRequest: refundRequest
         ? {
             requestId: refundRequest._id,
+            refundId: refund?.requestId === refundRequest._id ? refund._id : null,
             paymentId: refundRequest.paymentId,
             status: refundRequest.status,
             escalationReason: refundRequest.escalationReason ?? null,
@@ -870,9 +974,12 @@ export const getByPublicId = query({
             reason: isBuyer ? refundRequest.reason : null,
             notes: isBuyer ? refundRequest.notes : null,
             sellerDeclineReason: refundRequest.sellerDeclineReason ?? null,
-            sellerNote: isSeller ? (refundRequest.sellerNote ?? null) : null,
-            evidence: [],
-            evidencePendingReview: refundRequest.evidence.length > 0,
+            supportDecision: refundRequest.supportDecision ?? null,
+            sellerNote: isSeller
+              ? (refundRequest.sellerNote ?? null)
+              : (sellerNoteReview?.summary ?? null),
+            evidence: releasedEvidence,
+            evidencePendingReview: refundRequest.evidence.length > 0 && !intakeReview,
           }
         : null,
       duplicatePayments: duplicatePayments.map((item) => ({
@@ -926,10 +1033,15 @@ export const listBusinessOrders = query({
 
     const now = Date.now();
 
-    return rows
-      .map((order) => businessOrderItem(order, now))
-      .filter((order) => !statusFilter || order.status === statusFilter)
+    const matching = rows
+      .filter(
+        (order) =>
+          !statusFilter ||
+          effectiveOrderStatus(order.status, orderDeadline(order), now) === statusFilter,
+      )
       .slice(0, limit);
+
+    return Promise.all(matching.map((order) => businessOrderItem(ctx, order, now)));
   },
 });
 
@@ -954,6 +1066,13 @@ export const listBusinessOrdersPage = query({
       createdAt: v.number(),
       paidAt: v.union(v.number(), v.null()),
       fulfilledAt: v.union(v.number(), v.null()),
+      financialStatus: v.union(
+        v.literal("paid"),
+        v.literal("unpaid"),
+        v.literal("refund_sent"),
+        v.literal("refunded"),
+      ),
+      refundActionNeeded: v.boolean(),
     }),
   ),
   handler: async (ctx, args) => {
@@ -989,7 +1108,10 @@ export const listBusinessOrdersPage = query({
 
     const result = await matches.paginate(normalizeHistoryPaginationOpts(paginationOpts));
 
-    return { ...result, page: result.page.map((order) => businessOrderItem(order, asOf)) };
+    return {
+      ...result,
+      page: await Promise.all(result.page.map((order) => businessOrderItem(ctx, order, asOf))),
+    };
   },
 });
 
@@ -1004,8 +1126,9 @@ async function requireOwnedBusiness(ctx: QueryCtx, businessId: Id<"businesses">)
   return business._id;
 }
 
-function businessOrderItem(order: Doc<"orders">, now: number) {
+async function businessOrderItem(ctx: QueryCtx, order: Doc<"orders">, now: number) {
   const deadline = orderDeadline(order);
+  const workflow = await readOrderRefundWorkflow(ctx, order);
 
   return {
     orderId: order._id,
@@ -1020,6 +1143,8 @@ function businessOrderItem(order: Doc<"orders">, now: number) {
     createdAt: order.createdAt,
     paidAt: order.paidAt ?? null,
     fulfilledAt: order.fulfilledAt ?? null,
+    financialStatus: workflow.financialStatus,
+    refundActionNeeded: workflow.sellerActionNeeded,
   };
 }
 

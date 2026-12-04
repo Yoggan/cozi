@@ -56,6 +56,27 @@ export const refundDeclineReasonValidator = v.union(
   v.literal("other"),
 );
 
+export const refundEvidenceSourceValidator = v.union(
+  v.object({ kind: v.literal("buyer_intake") }),
+  v.object({ kind: v.literal("seller_note") }),
+  v.object({ kind: v.literal("submission"), evidenceId: v.id("refundEvidence") }),
+);
+
+export const refundSupportDecisionValidator = v.union(
+  v.object({
+    kind: v.literal("approve"),
+    reason: v.union(v.literal("order_issue_confirmed"), v.literal("seller_refund_confirmed")),
+  }),
+  v.object({
+    kind: v.literal("deny"),
+    reason: v.union(
+      v.literal("claim_not_supported"),
+      v.literal("issue_already_resolved"),
+      v.literal("refund_ineligible"),
+    ),
+  }),
+);
+
 export const settlementExceptionKindValidator = v.union(
   v.literal("succeeded_after_release"),
   v.literal("duplicate_payment"),
@@ -407,6 +428,7 @@ export default defineSchema({
   refundRequests: defineTable({
     orderId: v.id("orders"),
     paymentId: v.id("payments"),
+    supportCaseId: v.optional(v.id("refundSupportCases")),
     status: v.union(
       v.literal("awaiting_seller"),
       v.literal("awaiting_buyer"),
@@ -414,6 +436,8 @@ export default defineSchema({
       v.literal("support_review"),
       v.literal("closed_alternative_accepted"),
       v.literal("closed_without_confirmation"),
+      v.literal("closed_support_denied"),
+      v.literal("resolved_refunded"),
     ),
     escalationReason: v.optional(
       v.union(
@@ -421,9 +445,17 @@ export default defineSchema({
         v.literal("seller_deadline_elapsed"),
         v.literal("buyer_rejected_alternative"),
         v.literal("reopened_after_silence"),
+        v.literal("seller_linked_refund"),
+        v.literal("settlement_changed"),
       ),
     ),
     sellerNote: v.optional(v.string()),
+    supportDecision: v.optional(
+      v.object({
+        decision: refundSupportDecisionValidator,
+        at: v.number(),
+      }),
+    ),
     sellerDeclineReason: v.optional(refundDeclineReasonValidator),
     alternativeResolution: v.optional(refundAlternativeValidator),
     buyerResponseDueAt: v.optional(v.number()),
@@ -443,6 +475,11 @@ export default defineSchema({
             v.literal("alternative_reminder_issued"),
             v.literal("alternative_closed_without_confirmation"),
             v.literal("reopened_after_silence"),
+            v.literal("seller_linked_refund"),
+            v.literal("support_approved"),
+            v.literal("support_denied"),
+            v.literal("refund_received"),
+            v.literal("settlement_changed"),
           ),
           at: v.number(),
         }),
@@ -457,8 +494,100 @@ export default defineSchema({
   })
     .index("by_order", ["orderId"])
     .index("by_status_createdAt", ["status", "createdAt"])
+    .index("by_status_supportCaseId", ["status", "supportCaseId"])
     .index("by_status_buyerResponseDueAt", ["status", "buyerResponseDueAt"])
     .index("by_status_alternativeReminderDueAt", ["status", "alternativeReminderDueAt"]),
+
+  refunds: defineTable({
+    orderId: v.id("orders"),
+    paymentId: v.id("payments"),
+    requestId: v.optional(v.id("refundRequests")),
+    amountCents: v.number(),
+    currency: v.string(),
+    status: v.union(
+      v.literal("approved"),
+      v.literal("awaiting_seller_action"),
+      v.literal("processing"),
+      v.literal("sent"),
+      v.literal("refunded"),
+    ),
+    createdAt: v.number(),
+    providerReference: v.optional(v.string()),
+    instructionAt: v.optional(v.number()),
+    sellerActionDueAt: v.optional(v.number()),
+    sellerActionCompletedAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    receiptDueAt: v.optional(v.number()),
+    receiptReminderAt: v.optional(v.number()),
+    receivedAt: v.optional(v.number()),
+    confirmedBy: v.optional(v.union(v.literal("buyer"), v.literal("support"))),
+    receiptEvidenceId: v.optional(v.id("refundEvidence")),
+    nextDeadlineAt: v.optional(v.number()),
+    followUp: v.optional(
+      v.union(
+        v.literal("seller_action_overdue"),
+        v.literal("provider_delayed"),
+        v.literal("buyer_reported_nonreceipt"),
+        v.literal("receipt_deadline_elapsed"),
+      ),
+    ),
+    timeline: v.array(
+      v.object({
+        kind: v.union(
+          v.literal("approved"),
+          v.literal("instruction_available"),
+          v.literal("seller_action_overdue"),
+          v.literal("seller_action_completed"),
+          v.literal("provider_delayed"),
+          v.literal("transfer_sent"),
+          v.literal("receipt_reminder_issued"),
+          v.literal("receipt_deadline_elapsed"),
+          v.literal("buyer_reported_nonreceipt"),
+          v.literal("receipt_confirmed"),
+        ),
+        at: v.number(),
+      }),
+    ),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_nextDeadlineAt", ["nextDeadlineAt"]),
+
+  refundSupportReviewers: defineTable({
+    tokenIdentifier: v.string(),
+  }).index("by_tokenIdentifier", ["tokenIdentifier"]),
+
+  refundSupportCases: defineTable({
+    orderId: v.id("orders"),
+    open: v.boolean(),
+    assignedReviewerId: v.optional(v.id("refundSupportReviewers")),
+    buyerEvidenceRequestedAt: v.optional(v.number()),
+    sellerEvidenceRequestedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_open", ["open"]),
+
+  refundEvidence: defineTable({
+    orderId: v.id("orders"),
+    role: v.union(v.literal("buyer"), v.literal("seller"), v.literal("support")),
+    visibility: v.union(v.literal("shareable"), v.literal("private")),
+    uploadKey: v.string(),
+    files: v.array(v.id("_storage")),
+    createdAt: v.number(),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_order_role_uploadKey", ["orderId", "role", "uploadKey"]),
+
+  refundEvidenceReviews: defineTable({
+    orderId: v.id("orders"),
+    source: refundEvidenceSourceValidator,
+    sourceKey: v.string(),
+    disposition: v.union(v.literal("released"), v.literal("withheld")),
+    summary: v.optional(v.string()),
+    redactedImage: v.optional(v.id("_storage")),
+    reviewerId: v.id("refundSupportReviewers"),
+    reviewedAt: v.number(),
+  }).index("by_order_sourceKey", ["orderId", "sourceKey"]),
 
   /** Fixed portions of a split Request. No payer data: a claim links it to a verified phone. */
   requestShares: defineTable({
@@ -719,11 +848,32 @@ export default defineSchema({
       v.object({ kind: v.literal("businessMessage"), id: v.id("messages") }),
       v.object({ kind: v.literal("paidOrder"), id: v.id("orders") }),
       v.object({ kind: v.literal("refundProposalReminder"), id: v.id("refundRequests") }),
+      v.object({
+        kind: v.literal("refundUpdate"),
+        id: v.id("orders"),
+        key: v.string(),
+        update: v.union(
+          v.literal("request_submitted"),
+          v.literal("alternative_proposed"),
+          v.literal("request_outcome"),
+          v.literal("refund_started"),
+          v.literal("seller_action"),
+          v.literal("receipt_requested"),
+          v.literal("receipt_reminder"),
+          v.literal("receipt_confirmed"),
+          v.literal("evidence_requested"),
+        ),
+      }),
     ),
     claimed: v.boolean(),
     expiresAt: v.number(),
   })
-    .index("by_source_id", ["source.id"])
+    .index("by_source_id_kind_recipientId_key", [
+      "source.id",
+      "source.kind",
+      "recipientId",
+      "source.key",
+    ])
     .index("by_expiresAt", ["expiresAt"]),
 
   messages: defineTable({

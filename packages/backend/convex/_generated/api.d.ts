@@ -54,6 +54,7 @@ import type * as pey_reconciliation from "../pey/reconciliation.js";
 import type * as pey_types from "../pey/types.js";
 import type * as pey_webhook from "../pey/webhook.js";
 import type * as privateData from "../privateData.js";
+import type * as refunds from "../refunds.js";
 import type * as requestClosure from "../requestClosure.js";
 import type * as requestSplit from "../requestSplit.js";
 import type * as products from "../products.js";
@@ -114,6 +115,7 @@ declare const fullApi: ApiFromModules<{
   "pey/types": typeof pey_types;
   "pey/webhook": typeof pey_webhook;
   privateData: typeof privateData;
+  refunds: typeof refunds;
   requestClosure: typeof requestClosure;
   requestSplit: typeof requestSplit;
   products: typeof products;

@@ -10,6 +10,14 @@ crons.interval(
   internal.orders.advanceRefundRequestDeadlines,
 );
 
+crons.interval("advance refund deadlines", { minutes: 1 }, internal.refunds.advanceDeadlines);
+
+crons.interval(
+  "materialize prior refund cases",
+  { minutes: 5 },
+  internal.refunds.materializePriorCases,
+);
+
 crons.interval("prune expired waitlist requests", { hours: 6 }, internal.waitlist.pruneExpired);
 
 crons.interval(
