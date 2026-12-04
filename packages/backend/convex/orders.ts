@@ -33,8 +33,6 @@ const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;
 const MAX_DUPLICATE_PAYMENTS = 10;
 const ACTION_NEEDED_MAX_CANDIDATES = 200;
-
-// Leave room in the 16 MiB transaction for auth, merge lookahead and the last candidate.
 const ACTION_NEEDED_MAX_BYTES_READ = 8 * 1024 * 1024;
 
 const businessChannelValidator = v.union(
