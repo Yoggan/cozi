@@ -11,12 +11,24 @@ import OrderPayment, { useDeadline } from "@/components/order-payment";
 import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
+import {
+  RefundPrototype,
+  readRefundPrototypeVariant,
+} from "@/components/refund-prototype/refund-prototype";
+import type { RefundPrototypeVariant } from "@/components/refund-prototype/refund-prototype";
 import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
 
-export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
+export const Route = createFileRoute("/_auth/order/$publicId")({
+  component: OrderPage,
+  validateSearch: (search: { variant?: unknown }): { variant?: RefundPrototypeVariant } => ({
+    variant: import.meta.env.DEV ? readRefundPrototypeVariant(search.variant) : undefined,
+  }),
+});
 
 function OrderPage() {
   const { publicId } = Route.useParams();
+  const { variant } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const order = useQuery(api.orders.getByPublicId, { publicId, supportsQrString: true });
 
   if (order === undefined) {
@@ -32,6 +44,34 @@ function OrderPage() {
       <Page title="Pago no disponible">
         <Empty>Revisa el enlace o abre el movimiento desde Actividad.</Empty>
       </Page>
+    );
+  }
+
+  // Throwaway study: compare three refund layouts in the existing paid order via ?variant=A/B/C.
+  if (import.meta.env.DEV && variant && order.business && paid(order.status)) {
+    return (
+      <RefundPrototype
+        key={publicId}
+        variant={variant}
+        onVariantChange={(next) => void navigate({ search: { variant: next }, replace: true })}
+        orderId={publicId}
+        amount={new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(
+          order.totalCents / 100,
+        )}
+        initialRole={order.direction === "in" ? "seller" : "buyer"}
+        orderSummary={
+          <ul className="grid gap-2 text-sm">
+            {order.items.map((item, index) => (
+              <li key={`${index}-${item.name}`} className="flex justify-between gap-3">
+                <span>
+                  {item.quantity} × {item.name}
+                </span>
+                <Amount cents={item.totalCents} />
+              </li>
+            ))}
+          </ul>
+        }
+      />
     );
   }
 
