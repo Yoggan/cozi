@@ -22,7 +22,7 @@ export async function loadSplitParent(ctx: QueryCtx, publicId: string) {
  * reserved and confirming shares are reported separately. Never says who claimed what.
  * A claim with affirmative release evidence shows as available: the next claim releases it.
  */
-export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">, now = Date.now()) {
+export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">, now: number) {
   const shares = await ctx.db
     .query("requestShares")
     .withIndex("by_parent", (q) => q.eq("parentId", parent._id))
@@ -72,6 +72,7 @@ export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">, now = 
 
   return {
     groupSize: rows.length,
+    hasClaim: shares.some((share) => share.claimId !== undefined),
     shares: rows,
     confirmedCents,
     confirmedCount: paid.length,

@@ -169,7 +169,7 @@ export const configureCustomSplit = mutation({
 
 /** Requester progress: counts and confirmed amounts, never who is paying. */
 export const getRequesterProgress = query({
-  args: { orderId: v.id("orders") },
+  args: { orderId: v.id("orders"), displayNow: v.number() },
   handler: async (ctx, args) => {
     const owner = await getOwner(ctx);
     const order = await ctx.db.get(args.orderId);
@@ -178,7 +178,7 @@ export const getRequesterProgress = query({
       return null;
     }
 
-    const progress = await splitProgress(ctx, order);
+    const progress = await splitProgress(ctx, order, args.displayNow);
     const closure = order.closure;
 
     if (!closure) {
@@ -662,7 +662,7 @@ export const verifyAndClaim = action({
  * link holder, or a token from a different Request, reads nothing.
  */
 export const getShare = query({
-  args: { publicId: v.string(), sessionToken: v.string() },
+  args: { publicId: v.string(), sessionToken: v.string(), displayNow: v.number() },
   handler: async (ctx, args) => {
     const found = await loadSession(ctx, args.publicId, args.sessionToken);
 
@@ -671,7 +671,7 @@ export const getShare = query({
     }
 
     const { shareOrder } = found;
-    const now = Date.now();
+    const now = args.displayNow;
     const paid = isOrderPaid(shareOrder.status);
     const status = effectiveOrderStatus(shareOrder.status, orderDeadline(shareOrder), now);
 

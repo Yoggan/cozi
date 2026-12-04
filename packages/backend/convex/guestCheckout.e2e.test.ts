@@ -115,7 +115,9 @@ describe("guest checkout opt-in", () => {
     const t = createTestBackend();
     const { requester, publicId, orderId } = await setupRequest(t, { share: false });
 
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
     await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
       "No encontramos este cobro",
     );
@@ -138,7 +140,9 @@ describe("guest checkout opt-in", () => {
     });
 
     expect(await payments(t)).toHaveLength(2);
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
   });
 
   test("only the owner of an unassigned Request can opt in, and it asks for no payer info", async () => {
@@ -157,11 +161,15 @@ describe("guest checkout opt-in", () => {
     ).rejects.toThrow("Orden no encontrada");
 
     await expect(t.mutation(api.p2p.enablePublicCheckout, { orderId })).rejects.toThrow();
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
 
     await requester.client.mutation(api.p2p.enablePublicCheckout, { orderId });
 
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toMatchObject({
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toMatchObject({
       state: "open",
     });
 
@@ -186,7 +194,9 @@ describe("guest checkout opt-in", () => {
     await expect(
       requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
     ).rejects.toThrow("sin pagador asignado");
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
   });
 
   test("opting in again is harmless and the safeguards stay on while an attempt is out", async () => {
@@ -221,7 +231,9 @@ describe("guest checkout opt-in", () => {
     await expect(
       requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
     ).rejects.toThrow("no podemos asegurar");
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
 
     // A resolved attempt does not block it, and the guest still sees no old QR.
     await qrPaid(t, 750);
@@ -248,14 +260,18 @@ describe("guest checkout opt-in", () => {
     await expect(
       requester.client.mutation(api.p2p.enablePublicCheckout, { orderId }),
     ).rejects.toThrow("no podemos asegurar");
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
 
     // It can still be paid late: the Request settles as the private one it always was.
     await qrPaid(t, 750);
 
     expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({ status: "paid" });
     expect(await payments(t)).toHaveLength(1);
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
   });
 
   test("an unpublished code left behind is closed when the Request goes public", async () => {
@@ -277,7 +293,9 @@ describe("guest checkout opt-in", () => {
     await requester.client.mutation(api.p2p.enablePublicCheckout, { orderId });
 
     expect((await payments(t))[0]?.status).toBe("failed");
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toMatchObject({
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toMatchObject({
       attempt: null,
     });
   });
@@ -311,7 +329,10 @@ describe("guest checkout for an unassigned Request", () => {
     const t = createTestBackend();
     const { publicId } = await setupRequest(t);
 
-    const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const checkout = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(checkout).toEqual({
       publicId,
@@ -348,8 +369,12 @@ describe("guest checkout for an unassigned Request", () => {
 
     const { publicId } = await setupRequest(t, { payer: "@luis_p" });
 
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId })).resolves.toBeNull();
-    await expect(t.query(api.guestCheckout.getCheckout, { publicId: "nope" })).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).resolves.toBeNull();
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId: "nope" }),
+    ).resolves.toBeNull();
 
     await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
       "No encontramos este cobro",
@@ -360,7 +385,10 @@ describe("guest checkout for an unassigned Request", () => {
     const t = createTestBackend();
     const { publicId } = await setupRequest(t, { account: false });
 
-    const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const checkout = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(checkout?.state).toBe("unavailable");
 
@@ -380,7 +408,10 @@ describe("guest checkout for an unassigned Request", () => {
     expect(second.reused).toBe(true);
     expect(await payments(t)).toHaveLength(1);
 
-    const waiting = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const waiting = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(waiting?.state).toBe("open");
     expect(waiting?.confirmedCents).toBe(0);
@@ -394,7 +425,7 @@ describe("guest checkout for an unassigned Request", () => {
 
     expect(settled.body).toEqual({ ok: true, outcome: "processed" });
 
-    const paid = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const paid = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(paid).toMatchObject({
       state: "paid",
@@ -424,7 +455,7 @@ describe("guest checkout for an unassigned Request", () => {
       }
     });
 
-    const view = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const view = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(view).toMatchObject({ state: "open", confirmedCents: 0 });
     expect(view?.attempt?.confirming).toBe(true);
@@ -451,7 +482,7 @@ describe("guest checkout for an unassigned Request", () => {
     expect((await payments(t)).map((payment) => payment.status)).toEqual(["pending"]);
 
     // The guest sees a non-payable unresolved state, not the lapsed QR and not a start button.
-    const view = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const view = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(view).toMatchObject({ state: "open", unresolved: true, attempt: null });
 
@@ -507,7 +538,9 @@ describe("guest checkout for an unassigned Request", () => {
       "pago anterior por confirmar",
     );
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       unresolved: true,
       attempt: null,
     });
@@ -519,7 +552,9 @@ describe("guest checkout for an unassigned Request", () => {
     });
 
     expect(paid.body).toEqual({ ok: true, outcome: "processed" });
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
     });
   });
@@ -534,7 +569,7 @@ describe("guest checkout for an unassigned Request", () => {
       payerPhone: "6621234567",
     });
 
-    const view = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const view = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(view).toMatchObject({ state: "open", unresolved: true, attempt: null });
     expect(JSON.stringify(view)).not.toMatch(/codi:\/\/|6621234567/);
@@ -624,7 +659,9 @@ describe("guest checkout for an unassigned Request", () => {
       requester.client.action(api.pey.actions.createCodiCharge, { orderId, method: "qr" }),
     ).rejects.toThrow("pago anterior por confirmar");
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       unresolved: true,
       attempt: null,
     });
@@ -655,7 +692,9 @@ describe("guest checkout for an unassigned Request", () => {
       }),
     ).rejects.toThrow("No se pudo generar el cobro CoDi");
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       unresolved: true,
       attempt: null,
     });
@@ -691,7 +730,9 @@ describe("guest checkout for an unassigned Request", () => {
     );
 
     expect((await payments(t)).map((payment) => payment.status)).toEqual(["failed"]);
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       unresolved: false,
     });
 
@@ -758,14 +799,17 @@ describe("guest checkout for an unassigned Request", () => {
     await requester.client.action(api.pey.actions.createCodiCharge, { orderId, method: "qr" });
 
     // Gate off: the public read exposes neither the owner's QR nor a start option.
-    const gated = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const gated = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(gated).toMatchObject({ live: false, attempt: null });
     expect(JSON.stringify(gated)).not.toContain("qr_owner");
 
     vi.stubEnv("COZI_GUEST_CHECKOUT_LIVE", "true");
 
-    const open = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const open = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(open?.attempt?.qrString).toContain("qr_owner");
     expect(open?.unresolved).toBe(false);
@@ -788,9 +832,11 @@ describe("guest checkout for an unassigned Request", () => {
     const account = await t.run(async (ctx) => await ctx.db.query("bankAccounts").first());
 
     expect(payment?.bankAccountId).toBe(account?._id);
-    expect(JSON.stringify(await t.query(api.guestCheckout.getCheckout, { publicId }))).not.toMatch(
-      new RegExp(`${account?._id}|bankAccount`),
-    );
+    expect(
+      JSON.stringify(
+        await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+      ),
+    ).not.toMatch(new RegExp(`${account?._id}|bankAccount`));
   });
 
   test("a deadline that passes with an attempt out reads as unresolved, and a late webhook settles", async () => {
@@ -800,7 +846,7 @@ describe("guest checkout for an unassigned Request", () => {
     await t.action(api.pey.actions.createGuestCodiCharge, { publicId });
     await expireOrder(t);
 
-    const view = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const view = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(view).toMatchObject({ state: "expired", unresolved: true, attempt: null });
     expect(view?.confirmedCents).toBe(0);
@@ -811,7 +857,9 @@ describe("guest checkout for an unassigned Request", () => {
 
     expect((await qrPaid(t, 750)).body).toEqual({ ok: true, outcome: "processed" });
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
       confirmedCents: 75_000,
       unresolved: false,
@@ -825,7 +873,7 @@ describe("guest checkout for an unassigned Request", () => {
     await t.action(api.pey.actions.createGuestCodiCharge, { publicId });
     await requester.client.mutation(api.orders.cancel, { orderId });
 
-    const view = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const view = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
     expect(view).toMatchObject({ state: "closed", unresolved: true, attempt: null });
 
@@ -835,7 +883,9 @@ describe("guest checkout for an unassigned Request", () => {
 
     await qrPaid(t, 750);
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
       confirmedCents: 75_000,
     });
@@ -850,7 +900,9 @@ describe("guest checkout for an unassigned Request", () => {
     // Refreshing in the stub never settles or advances anything by itself.
     await t.action(api.pey.actions.refreshGuestPayment, { publicId });
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "open",
       confirmedCents: 0,
       attempt: { confirming: false },
@@ -866,7 +918,10 @@ describe("guest checkout for an unassigned Request", () => {
     vi.stubEnv("PEY_API_KEY", "test_key");
     vi.stubGlobal("fetch", fetchPey);
 
-    const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const checkout = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(checkout).toMatchObject({ live: false, mock: false });
 
@@ -886,7 +941,9 @@ describe("guest checkout for an unassigned Request", () => {
     vi.stubEnv("PEY_API_KEY", "");
     vi.stubEnv("COZI_GUEST_CHECKOUT_LIVE", "true");
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       live: false,
       mock: false,
     });

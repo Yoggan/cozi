@@ -44,6 +44,16 @@ export function GuestCheckout({
     push,
   } = checkout;
 
+  const share = split?.share;
+
+  const shareHasPayment = Boolean(
+    share && (share.state === "paid" || share.unresolved || share.attempt || share.push),
+  );
+
+  const showSplit =
+    state === "open" ||
+    (state !== "paid" && (shareHasPayment || (state === "closed" && Boolean(share))));
+
   return (
     <main id="contenido" className="page-narrow">
       <section className="panel stack" aria-labelledby="cobro-title">
@@ -92,16 +102,18 @@ export function GuestCheckout({
         <ClosedRequest requesterName={requester.name} closure={checkout.closure} />
       )}
       {state === "closed" && !unresolved && !checkout.closure && <Notice title="Cobro cerrado" />}
-      {state === "expired" && !unresolved && (
+      {state === "expired" && !unresolved && !shareHasPayment && (
         <Notice
           title="Este cobro venció"
-          text={`Pídele a ${requester.name} un enlace nuevo para pagar.`}
+          text={
+            checkout.split ? undefined : `Pídele a ${requester.name} un enlace nuevo para pagar.`
+          }
         />
       )}
-      {state === "unavailable" && !unresolved && (
+      {state === "unavailable" && !unresolved && !shareHasPayment && (
         <Notice
           title="Este cobro aún no puede recibir pagos"
-          text={`Avísale a ${requester.name} que no pudiste pagar.`}
+          text={checkout.split ? undefined : `Avísale a ${requester.name} que no pudiste pagar.`}
         />
       )}
 
@@ -129,8 +141,7 @@ export function GuestCheckout({
         </section>
       )}
 
-      {/* A stopped Request still tells a guest about their own share: paid, or being confirmed. */}
-      {(state === "open" || (state === "closed" && split?.share)) && checkout.split && split && (
+      {checkout.split && split && showSplit && (
         <GuestSplit checkout={{ ...checkout, split: checkout.split }} guest={split} />
       )}
 

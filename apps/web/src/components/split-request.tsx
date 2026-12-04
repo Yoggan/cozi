@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { Amount, Form } from "@/components/cozi";
 import { centsFromInput } from "@/lib/cozi";
+import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 
 const sizes = Array.from(
   { length: MAX_GROUP_SIZE - MIN_GROUP_SIZE + 1 },
@@ -34,12 +35,18 @@ export default function SplitRequest({
 }) {
   const configure = useMutation(api.requestSplit.configureEqualSplit);
   const configureCustom = useMutation(api.requestSplit.configureCustomSplit);
-  const progress = useQuery(api.requestSplit.getRequesterProgress, split ? { orderId } : "skip");
+  const displayNow = useDisplayTime();
+
+  const progress = useLastQueryResult(
+    split ? orderId : null,
+    useQuery(api.requestSplit.getRequesterProgress, split ? { orderId, displayNow } : "skip"),
+  );
+
   const [mode, setMode] = useState<"equal" | "custom">("equal");
   const [size, setSize] = useState(3);
   const [typed, setTyped] = useState<Array<string>>(["", ""]);
   const preview = allocateEqual(totalCents, size);
-  const locked = Boolean(progress && progress.shares.some((share) => share.status !== "available"));
+  const locked = progress?.hasClaim ?? false;
 
   // An empty or malformed box counts as nothing yet, so the remainder shown is what is still open.
   const custom = typed.map((value) => centsFromInput(value));

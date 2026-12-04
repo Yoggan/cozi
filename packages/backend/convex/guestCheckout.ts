@@ -41,7 +41,7 @@ async function latestPayment(ctx: QueryCtx, order: Doc<"orders">) {
 
 /** Safe, aggregate view of a shareable Request. Reading it never creates an attempt. */
 export const getCheckout = query({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), displayNow: v.number() },
   handler: async (ctx, args) => {
     const order = await loadGuestOrder(ctx, args.publicId);
 
@@ -60,13 +60,14 @@ export const getCheckout = query({
       return null;
     }
 
-    const now = Date.now();
+    // This clock only changes the view. Issuance and settlement use server time.
+    const now = args.displayNow;
     const status = effectiveOrderStatus(order.status, orderDeadline(order), now);
     const settled = isOrderPaid(status);
     // The requester's verified personal account; business accounts never receive a public link.
     const bankAccount = settled ? null : await getReceivingBankAccount(ctx, order, null);
     const live = guestCheckoutEnabled();
-    const progress = order.splitRole === "parent" ? await splitProgress(ctx, order) : null;
+    const progress = order.splitRole === "parent" ? await splitProgress(ctx, order, now) : null;
 
     const closure = order.closure;
 

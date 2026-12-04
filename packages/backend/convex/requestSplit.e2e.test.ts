@@ -123,7 +123,10 @@ describe("requester setup", () => {
     const { requester, orderId, publicId } = await setup(t);
 
     expect(
-      await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }),
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
     ).toMatchObject({
       groupSize: 3,
       shares: [
@@ -142,7 +145,10 @@ describe("requester setup", () => {
     });
     expect(
       (
-        await requester.client.query(api.requestSplit.getRequesterProgress, { orderId })
+        await requester.client.query(api.requestSplit.getRequesterProgress, {
+          displayNow: Date.now(),
+          orderId,
+        })
       )?.shares.map((share) => share.amountCents),
     ).toEqual([50_001, 50_000]);
 
@@ -196,7 +202,10 @@ describe("guest amount selection and claim", () => {
     const t = createTestBackend();
     const { publicId, orderId, requester } = await setup(t);
 
-    const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const checkout = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(checkout).toMatchObject({
       state: "open",
@@ -244,7 +253,10 @@ describe("guest amount selection and claim", () => {
 
     expect(results.map((result) => result.status).sort()).toEqual(["claimed", "unavailable"]);
 
-    const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const checkout = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(checkout?.split).toMatchObject({
       amounts: [{ amountCents: 33_334, available: 2 }],
@@ -275,9 +287,10 @@ describe("guest amount selection and claim", () => {
     await expect(claim(t, publicId, PHONE_A, 33_334)).rejects.toThrow(
       "La verificación de teléfono aún no está disponible",
     );
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.verification).toBe(
-      false,
-    );
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.split
+        ?.verification,
+    ).toBe(false);
     expect(await t.run((ctx) => ctx.db.query("requestClaims").collect())).toHaveLength(0);
   });
 
@@ -301,16 +314,25 @@ describe("guest amount selection and claim", () => {
 
     expect(recovered).not.toBe(first);
     expect(
-      await t.query(api.requestSplit.getShare, { publicId, sessionToken: first }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId,
+        sessionToken: first,
+      }),
     ).toMatchObject({
       amountCents: 33_334,
     });
     expect(
-      await t.query(api.requestSplit.getShare, { publicId, sessionToken: recovered }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId,
+        sessionToken: recovered,
+      }),
     ).toMatchObject({ amountCents: 33_334, state: "open" });
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.reservedCount).toBe(
-      1,
-    );
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.split
+        ?.reservedCount,
+    ).toBe(1);
   });
 
   test("the phone proof is scoped to its Request and no raw phone is stored", async () => {
@@ -336,10 +358,18 @@ describe("guest amount selection and claim", () => {
 
     // A token from one Request reads nothing on another, and nothing with a made-up token.
     expect(
-      await t.query(api.requestSplit.getShare, { publicId: second.publicId, sessionToken: token }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId: second.publicId,
+        sessionToken: token,
+      }),
     ).toBeNull();
     expect(
-      await t.query(api.requestSplit.getShare, { publicId: one.publicId, sessionToken: "x" }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId: one.publicId,
+        sessionToken: "x",
+      }),
     ).toBeNull();
 
     // The same number on the other Request is a new, unrelated claim.
@@ -372,23 +402,37 @@ describe("claimed share payment and progress", () => {
     expect(attempts[0]).toMatchObject({ amountCents: 33_334, method: "codi_qr" });
     expect(attempts[0]?.bankAccountId).toBeDefined();
 
-    const before = await t.query(api.requestSplit.getShare, { publicId, sessionToken: token });
+    const before = await t.query(api.requestSplit.getShare, {
+      displayNow: Date.now(),
+      publicId,
+      sessionToken: token,
+    });
 
     expect(before).toMatchObject({ amountCents: 33_334, state: "open", unresolved: false });
     expect(before?.attempt?.qrString).toBeTruthy();
 
     // Not confirmed by a click or a pending attempt.
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.confirmedCents).toBe(0);
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))
+        ?.confirmedCents,
+    ).toBe(0);
 
     await pay(t, 33_334);
 
     expect(
-      await t.query(api.requestSplit.getShare, { publicId, sessionToken: token }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId,
+        sessionToken: token,
+      }),
     ).toMatchObject({
       state: "paid",
     });
 
-    const checkout = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const checkout = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(checkout).toMatchObject({
       state: "open",
@@ -398,6 +442,7 @@ describe("claimed share payment and progress", () => {
     });
 
     const progress = await requester.client.query(api.requestSplit.getRequesterProgress, {
+      displayNow: Date.now(),
       orderId,
     });
 
@@ -407,8 +452,12 @@ describe("claimed share payment and progress", () => {
     // A replayed confirmation counts once.
     await pay(t, 33_334).catch(() => undefined);
     expect(
-      (await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }))
-        ?.confirmedCount,
+      (
+        await requester.client.query(api.requestSplit.getRequesterProgress, {
+          displayNow: Date.now(),
+          orderId,
+        })
+      )?.confirmedCount,
     ).toBe(1);
   });
 
@@ -423,18 +472,25 @@ describe("claimed share payment and progress", () => {
     }
 
     await pay(t, 50_001);
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.state).toBe("open");
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.state,
+    ).toBe("open");
 
     await pay(t, 50_000);
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
       confirmedCents: TOTAL,
       outstandingCents: 0,
     });
     expect((await requester.client.query(api.p2p.getOrder, { publicId }))?.status).toBe("paid");
     expect(
-      await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }),
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
     ).toMatchObject({
       confirmedCount: 2,
       confirmedCents: TOTAL,
@@ -453,7 +509,10 @@ describe("claimed share payment and progress", () => {
 
     expect(share?.customer).toEqual({});
     await expect(
-      t.query(api.guestCheckout.getCheckout, { publicId: share?.publicId ?? "" }),
+      t.query(api.guestCheckout.getCheckout, {
+        displayNow: Date.now(),
+        publicId: share?.publicId ?? "",
+      }),
     ).resolves.toBeNull();
     await expect(
       requester.client.action(api.pey.actions.createCodiCharge, {
@@ -467,6 +526,21 @@ describe("claimed share payment and progress", () => {
 
     // The claimed share is bookkeeping of the split, not a movement of its own.
     const activity = await requester.client.query(api.p2p.listActivity, {});
+
+    expect(activity.map((item) => item.publicId)).toEqual([publicId]);
+  });
+
+  test("four recent share claims cannot hide their parent Request from the activity preview", async () => {
+    const t = createTestBackend();
+    const { requester, publicId } = await setup(t, { groupSize: 4 });
+
+    await claimed(t, publicId, PHONE_A, 25_001);
+
+    for (const phone of [PHONE_B, "6441234569", "6441234570"]) {
+      await claimed(t, publicId, phone, 25_000);
+    }
+
+    const activity = await requester.client.query(api.p2p.listActivity, { limit: 4 });
 
     expect(activity.map((item) => item.publicId)).toEqual([publicId]);
   });
@@ -496,7 +570,8 @@ const sharesOf = async (t: BackendTest, orderId: Id<"orders">) =>
   ).map((share) => share.amountCents);
 
 const versionOf = async (t: BackendTest, publicId: string) =>
-  (await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.version ?? -1;
+  (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.split
+    ?.version ?? -1;
 
 const claimAt = (
   t: BackendTest,
@@ -621,7 +696,9 @@ describe("custom setup and correction on the same link", () => {
       amountsCents: CUSTOM,
     });
 
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.split).toMatchObject({
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.split,
+    ).toMatchObject({
       groupSize: 3,
       amounts: [
         { amountCents: 60_001, available: 1 },
@@ -660,7 +737,11 @@ describe("custom setup and correction on the same link", () => {
     }
 
     expect(
-      await t.query(api.requestSplit.getShare, { publicId, sessionToken: token.sessionToken }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId,
+        sessionToken: token.sessionToken,
+      }),
     ).toMatchObject({ amountCents: 30_000 });
 
     await t.action(api.pey.actions.createGuestShareCharge, {
@@ -678,9 +759,10 @@ describe("custom setup and correction on the same link", () => {
     ]);
 
     expect(rest.map((result) => result.status)).toEqual(["claimed", "claimed"]);
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.amounts).toEqual(
-      [],
-    );
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.split
+        ?.amounts,
+    ).toEqual([]);
   });
 });
 

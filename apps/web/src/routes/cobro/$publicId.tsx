@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Empty, Loading, Page } from "@/components/cozi";
 import { GuestCheckout } from "@/components/guest-checkout";
+import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 
 // Public on purpose: a guest opens this from WhatsApp with no account. Reading it never
 // creates an attempt; only the guest's explicit button does.
@@ -15,7 +16,13 @@ export const Route = createFileRoute("/cobro/$publicId")({
 
 function GuestCheckoutPage() {
   const { publicId } = Route.useParams();
-  const checkout = useQuery(api.guestCheckout.getCheckout, { publicId });
+  const displayNow = useDisplayTime();
+
+  const checkout = useLastQueryResult(
+    publicId,
+    useQuery(api.guestCheckout.getCheckout, { publicId, displayNow }),
+  );
+
   const start = useAction(api.pey.actions.createGuestCodiCharge);
   const refresh = useAction(api.pey.actions.refreshGuestPayment);
   const claim = useAction(api.requestSplit.verifyAndClaim);
@@ -37,9 +44,12 @@ function GuestCheckoutPage() {
     }
   });
 
-  const share = useQuery(
-    api.requestSplit.getShare,
-    token ? { publicId, sessionToken: token } : "skip",
+  const share = useLastQueryResult(
+    token ? `${publicId}:${token}` : null,
+    useQuery(
+      api.requestSplit.getShare,
+      token ? { publicId, sessionToken: token, displayNow } : "skip",
+    ),
   );
 
   // Late settlement can arrive after the page opened: keep asking Pey while an attempt is out.

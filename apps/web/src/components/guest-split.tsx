@@ -62,7 +62,7 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
           <p className="text-muted-foreground">
             Tu pago de <Amount cents={share.amountCents} /> MXN quedó confirmado.
           </p>
-          {share.canPayAnother && (
+          {checkout.state === "open" && share.canPayAnother && (
             <PayAnother
               paidCents={share.paidCents}
               amounts={split.amounts}
@@ -76,9 +76,9 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
       );
     }
 
-    if (share.state === "closed") {
+    if (checkout.state !== "open" || share.state === "closed") {
       // An attempt that may still settle is awaited, never called over: a late payment counts.
-      return share.unresolved ? (
+      return share.unresolved || share.attempt || share.push ? (
         <section className="panel stack" role="status">
           <h2 className="section-title">Estamos confirmando tu pago</h2>
           <p className="text-muted-foreground">

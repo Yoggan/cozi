@@ -8,6 +8,7 @@ import type { FunctionReturnType } from "convex/server";
 import { Amount, Form } from "@/components/cozi";
 import { shareLabels } from "@/components/split-request";
 import { money } from "@/lib/cozi";
+import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 
 export type ClosureProgress = NonNullable<
   FunctionReturnType<typeof api.requestSplit.getRequesterProgress>
@@ -18,7 +19,13 @@ export type ClosureProgress = NonNullable<
  * Nothing here closes on a timer: it waits for the payments already in progress.
  */
 export default function RequestClosure({ orderId }: { orderId: Id<"orders"> }) {
-  const progress = useQuery(api.requestSplit.getRequesterProgress, { orderId });
+  const displayNow = useDisplayTime();
+
+  const progress = useLastQueryResult(
+    orderId,
+    useQuery(api.requestSplit.getRequesterProgress, { orderId, displayNow }),
+  );
+
   const stop = useMutation(api.requestClosure.stopCollecting);
   const replace = useMutation(api.requestClosure.createReplacement);
   const refreshPayment = useAction(api.pey.actions.refreshPayment);

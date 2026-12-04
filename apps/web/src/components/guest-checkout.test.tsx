@@ -306,6 +306,45 @@ const paidShare = {
   pushAvailable: false,
 };
 
+void it("split: a non-payable Request still shows the guest's pending or confirmed payment", async () => {
+  for (const state of ["expired", "unavailable"] as const) {
+    const checkout = { ...splitData, state };
+
+    const pending = {
+      ...paidShare,
+      state: "closed" as const,
+      unresolved: true,
+      paidCents: 0,
+    };
+
+    // The parent subscription can update before the share subscription catches up.
+    const previous = {
+      ...pending,
+      state: "open" as const,
+      unresolved: false,
+      attempt: { confirming: false, qrString: '{"IDC":"qr_share"}', expiresAt: null },
+    };
+
+    for (const share of [pending, previous]) {
+      const waiting = await render(checkout, { ...noClaim, share });
+      assert.match(waiting, /Estamos confirmando tu pago/);
+      assert.match(waiting, /Revisar estado/);
+      assert.doesNotMatch(waiting, /enlace nuevo|Guardar QR|Usar un código QR|Elige tu parte/);
+    }
+
+    const settled = await render(checkout, {
+      ...noClaim,
+      share: { ...paidShare, canPayAnother: true },
+    });
+
+    assert.match(settled, /Tu parte está pagada/);
+    assert.doesNotMatch(settled, /enlace nuevo|Pagar otra parte|Elige tu parte/);
+
+    const unclaimed = await render(checkout, noClaim);
+    assert.doesNotMatch(unclaimed, /enlace nuevo|Elige tu parte|Usar un código QR/);
+  }
+});
+
 void it("closure: a finalized Request reads Cobro cerrado with the confirmed share count, and offers nothing", async () => {
   const html = await render(closedSplit({ final: true, confirmedCount: 2, groupSize: 3 }), noClaim);
 

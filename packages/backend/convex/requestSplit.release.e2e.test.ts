@@ -73,7 +73,7 @@ const charge = (t: BackendTest, publicId: string, sessionToken: string) =>
   t.action(api.pey.actions.createGuestShareCharge, { publicId, sessionToken });
 
 const getShare = (t: BackendTest, publicId: string, sessionToken: string) =>
-  t.query(api.requestSplit.getShare, { publicId, sessionToken });
+  t.query(api.requestSplit.getShare, { displayNow: Date.now(), publicId, sessionToken });
 
 const allPayments = (t: BackendTest) => t.run((ctx) => ctx.db.query("payments").collect());
 const allClaims = (t: BackendTest) => t.run((ctx) => ctx.db.query("requestClaims").collect());
@@ -114,9 +114,45 @@ const age = (t: BackendTest, ms: number) =>
   });
 
 const available = async (t: BackendTest, publicId: string) =>
-  (await t.query(api.guestCheckout.getCheckout, { publicId }))?.split?.amounts ?? [];
+  (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))?.split
+    ?.amounts ?? [];
 
 describe("releasing an abandoned share", () => {
+  test("refreshes timed displays without releasing either claim", async () => {
+    const t = createTestBackend();
+    const { publicId, orderId, requester } = await setup(t, 2);
+    const published = await claimed(t, publicId, PHONE_A, 50_000);
+    await charge(t, publicId, published);
+    await claimed(t, publicId, PHONE_B, 50_000);
+
+    const now = Date.now();
+
+    const checkout = (displayNow: number) =>
+      t.query(api.guestCheckout.getCheckout, { publicId, displayNow });
+
+    const share = (displayNow: number) =>
+      t.query(api.requestSplit.getShare, { publicId, sessionToken: published, displayNow });
+
+    const afterIdle = now + SHARE_ABANDONED_MS + 60_000;
+
+    expect((await checkout(now))?.split?.amounts).toEqual([]);
+    expect((await share(now))?.attempt).toBeTruthy();
+    expect((await checkout(afterIdle))?.split?.amounts).toEqual([
+      { amountCents: 50_000, available: 1 },
+    ]);
+    expect(await share(afterIdle)).toMatchObject({ attempt: null, unresolved: true });
+    expect(
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        orderId,
+        displayNow: afterIdle,
+      }),
+    ).toMatchObject({ reservedCount: 1, hasClaim: true });
+
+    // A display value cannot free a share early or end an outstanding payment.
+    expect((await claim(t, publicId, PHONE_C, 50_000)).status).toBe("unavailable");
+    expect((await allClaims(t)).filter((row) => row.releasedAt !== undefined)).toEqual([]);
+  });
+
   test("a claim that never issued a code is held, then released and reused", async () => {
     const t = createTestBackend();
     const { publicId, orderId, requester } = await setup(t, 2);
@@ -155,7 +191,10 @@ describe("releasing an abandoned share", () => {
 
     expect(shares.filter((share) => share.claimId)).toHaveLength(1);
     expect(
-      await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }),
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
     ).toMatchObject({ confirmedCount: 0, reservedCount: 1, confirmedCents: 0 });
   });
 
@@ -308,9 +347,15 @@ describe("releasing an abandoned share", () => {
       settlementException: { kind: "succeeded_after_release" },
     });
     expect(
-      await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }),
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
     ).toMatchObject({ confirmedCount: 0, confirmedCents: 0 });
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.confirmedCents).toBe(0);
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))
+        ?.confirmedCents,
+    ).toBe(0);
   });
 
   test("a paid share is never released and a late event cannot undo it", async () => {
@@ -332,9 +377,10 @@ describe("releasing an abandoned share", () => {
 
     expect((await allClaims(t)).filter((row) => row.releasedAt)).toHaveLength(0);
     expect(await getShare(t, publicId, token)).toMatchObject({ state: "paid" });
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.confirmedCents).toBe(
-      50_000,
-    );
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))
+        ?.confirmedCents,
+    ).toBe(50_000);
   });
 });
 
@@ -423,9 +469,10 @@ describe("Pagar otra parte", () => {
 
     expect(result.status).toBe("claimed");
     // Nothing is confirmed by claiming, and the new share is its own payment order.
-    expect((await t.query(api.guestCheckout.getCheckout, { publicId }))?.confirmedCents).toBe(
-      SHARE,
-    );
+    expect(
+      (await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }))
+        ?.confirmedCents,
+    ).toBe(SHARE);
 
     await charge(t, publicId, result.sessionToken);
     await settle(t, await paymentOf(t, result.sessionToken));
@@ -435,7 +482,10 @@ describe("Pagar otra parte", () => {
       paidCents: SHARE * 2,
     });
     expect(
-      await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }),
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
     ).toMatchObject({ confirmedCount: 2, confirmedCents: SHARE * 2 });
   });
 
@@ -555,13 +605,18 @@ describe("Pagar otra parte", () => {
       current = result.sessionToken;
     }
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
       confirmedCents: TOTAL,
       outstandingCents: 0,
     });
     expect(
-      await requester.client.query(api.requestSplit.getRequesterProgress, { orderId }),
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
     ).toMatchObject({ confirmedCount: 4, confirmedCents: TOTAL });
     // Nothing left to cover: no further extra share.
     expect(await getShare(t, publicId, current)).toMatchObject({ canPayAnother: false });

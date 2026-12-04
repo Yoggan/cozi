@@ -305,16 +305,19 @@ export const listActivity = query({
     const viewer = await getViewer(ctx);
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 20), 1), 50);
 
+    // A claimed share belongs to its parent Request and does not occupy a preview slot.
     const [incoming, outgoing] = await Promise.all([
       ctx.db
         .query("orders")
         .withIndex("by_seller_created", (q) => q.eq("sellerId", viewer.user._id))
         .order("desc")
+        .filter((q) => q.neq(q.field("splitRole"), "share"))
         .take(limit),
       ctx.db
         .query("orders")
         .withIndex("by_buyer_created", (q) => q.eq("buyerId", viewer.user._id))
         .order("desc")
+        .filter((q) => q.neq(q.field("splitRole"), "share"))
         .take(limit),
     ]);
 
@@ -324,11 +327,7 @@ export const listActivity = query({
       unique.set(order._id, order);
     }
 
-    // A claimed share is bookkeeping of its split Request, not a movement of its own.
-    const orders = [...unique.values()]
-      .filter((order) => order.splitRole !== "share")
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, limit);
+    const orders = [...unique.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
 
     return await activityItems(ctx, orders, viewer.user._id);
   },

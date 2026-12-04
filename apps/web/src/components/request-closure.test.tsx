@@ -18,6 +18,7 @@ const base: ClosureProgress = {
   confirmedCents: 50_000,
   confirmedCount: 2,
   reservedCount: 1,
+  hasClaim: true,
   outstandingCents: 50_000,
   closure: null,
 };

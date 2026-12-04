@@ -72,7 +72,7 @@ const charge = (t: BackendTest, publicId: string, sessionToken: string) =>
   t.action(api.pey.actions.createGuestShareCharge, { publicId, sessionToken });
 
 const getShare = (t: BackendTest, publicId: string, sessionToken: string) =>
-  t.query(api.requestSplit.getShare, { publicId, sessionToken });
+  t.query(api.requestSplit.getShare, { displayNow: Date.now(), publicId, sessionToken });
 
 const allPayments = (t: BackendTest) => t.run((ctx) => ctx.db.query("payments").collect());
 
@@ -115,10 +115,14 @@ async function guest(t: BackendTest, publicId: string, phone: string, pay: boole
 const progress = (
   requester: Awaited<ReturnType<typeof setup>>["requester"],
   orderId: Id<"orders">,
-) => requester.client.query(api.requestSplit.getRequesterProgress, { orderId });
+) =>
+  requester.client.query(api.requestSplit.getRequesterProgress, {
+    displayNow: Date.now(),
+    orderId,
+  });
 
 const checkout = (t: BackendTest, publicId: string) =>
-  t.query(api.guestCheckout.getCheckout, { publicId });
+  t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
 describe("stopping collection of a partially paid Request", () => {
   test("keeps paid shares and history, closes at once when nothing is outstanding, and refuses new claims", async () => {
@@ -568,5 +572,38 @@ describe("a replacement Request", () => {
     await expect(
       requester.client.mutation(api.requestClosure.createReplacement, { orderId: open.orderId }),
     ).rejects.toThrow("Primero deja de cobrar");
+  });
+});
+
+test("a published share QR can still settle after the split deadline", async () => {
+  const t = createTestBackend();
+  const { publicId, orderId } = await setup(t);
+  const token = await guest(t, publicId, PHONES[0]!, false);
+  const claim = await claimOf(t, token);
+  const payment = await paymentOf(t, token);
+  const expiresAt = Date.now() - 60_000;
+
+  await t.run(async (ctx) => {
+    await ctx.db.patch(orderId, { expiresAt });
+    await ctx.db.patch(claim.shareOrderId, { expiresAt });
+  });
+
+  expect(await checkout(t, publicId)).toMatchObject({ state: "expired", confirmedCents: 0 });
+  expect(await getShare(t, publicId, token)).toMatchObject({
+    state: "closed",
+    unresolved: true,
+    attempt: null,
+    canPayAnother: false,
+  });
+  await expect(charge(t, publicId, token)).rejects.toThrow();
+  expect(await allPayments(t)).toHaveLength(1);
+
+  expect((await settle(t, payment)).body).toEqual({ ok: true, outcome: "processed" });
+
+  expect(await checkout(t, publicId)).toMatchObject({ state: "expired", confirmedCents: SHARE });
+  expect(await getShare(t, publicId, token)).toMatchObject({
+    state: "paid",
+    unresolved: false,
+    canPayAnother: false,
   });
 });

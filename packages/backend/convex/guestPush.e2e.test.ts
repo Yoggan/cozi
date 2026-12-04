@@ -148,7 +148,9 @@ describe("guest bank notification for a full payment", () => {
     await expect(push(t, publicId, "12345")).rejects.toThrow("celular de 10 dígitos");
 
     expect(await payments(t)).toHaveLength(0);
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       pushAvailable: true,
       push: null,
       attempt: null,
@@ -171,7 +173,10 @@ describe("guest bank notification for a full payment", () => {
     });
 
     // Waiting for the guest's approval: an actionable state, never a QR and never "unresolved".
-    const waiting = await t.query(api.guestCheckout.getCheckout, { publicId });
+    const waiting = await t.query(api.guestCheckout.getCheckout, {
+      displayNow: Date.now(),
+      publicId,
+    });
 
     expect(waiting).toMatchObject({
       state: "open",
@@ -188,14 +193,18 @@ describe("guest bank notification for a full payment", () => {
 
     await t.run(async (ctx) => await ctx.db.patch(payment!._id, { status: "processing" }));
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       push: { confirming: true },
       state: "open",
     });
 
     expect((await received(t, TOTAL)).status).toBe(200);
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
       confirmedCents: TOTAL,
       push: null,
@@ -211,7 +220,9 @@ describe("guest bank notification for a full payment", () => {
 
     const everything =
       (await everyStoredRow(t)) +
-      JSON.stringify(await t.query(api.guestCheckout.getCheckout, { publicId }));
+      JSON.stringify(
+        await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+      );
 
     expect(everything).not.toMatch(/6621234567|662\) 123|\+526621234567/);
   });
@@ -224,7 +235,9 @@ describe("guest bank notification for a full payment", () => {
     await lapse(t);
 
     // The notification may still be approved: it is neither shown as payable nor replaced.
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       push: null,
       attempt: null,
       unresolved: true,
@@ -250,7 +263,9 @@ describe("guest bank notification for a full payment", () => {
 
     // Late approval still settles it.
     expect((await received(t, TOTAL)).status).toBe(200);
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       state: "paid",
     });
   });
@@ -312,7 +327,9 @@ describe("guest bank notification for a full payment", () => {
       payerPhone: "6621112233",
     });
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       push: null,
       unresolved: true,
     });
@@ -354,7 +371,9 @@ describe("guest bank notification stays fail-closed against the real provider", 
     const { publicId } = await setupFull(t);
     const fetchMock = goLive();
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       live: true,
       mock: false,
       pushAvailable: false,
@@ -372,7 +391,9 @@ describe("guest bank notification stays fail-closed against the real provider", 
     await push(t, publicId);
     goLive();
 
-    expect(await t.query(api.guestCheckout.getCheckout, { publicId })).toMatchObject({
+    expect(
+      await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
+    ).toMatchObject({
       push: null,
       attempt: null,
       unresolved: true,
@@ -409,7 +430,11 @@ describe("guest bank notification for a claimed share", () => {
       amountCents: GROUP_TOTAL / 3,
     });
 
-    const share = await t.query(api.requestSplit.getShare, { publicId, sessionToken: token });
+    const share = await t.query(api.requestSplit.getShare, {
+      displayNow: Date.now(),
+      publicId,
+      sessionToken: token,
+    });
 
     expect(share).toMatchObject({
       state: "open",
@@ -428,7 +453,11 @@ describe("guest bank notification for a claimed share", () => {
 
     expect((await received(t, GROUP_TOTAL / 3)).status).toBe(200);
     expect(
-      await t.query(api.requestSplit.getShare, { publicId, sessionToken: token }),
+      await t.query(api.requestSplit.getShare, {
+        displayNow: Date.now(),
+        publicId,
+        sessionToken: token,
+      }),
     ).toMatchObject({ state: "paid", push: null });
   });
 
