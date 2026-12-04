@@ -21,6 +21,8 @@ function GuestCheckoutPage() {
   const claim = useAction(api.requestSplit.verifyAndClaim);
   const payAnother = useMutation(api.requestSplit.claimAnotherShare);
   const startShare = useAction(api.pey.actions.createGuestShareCharge);
+  const notify = useAction(api.pey.actions.createGuestPushCharge);
+  const notifyShare = useAction(api.pey.actions.createGuestSharePushCharge);
   const refreshShare = useAction(api.pey.actions.refreshGuestSharePayment);
 
   // The device's session for the share it claimed. It only lives in this browser; another
@@ -44,7 +46,12 @@ function GuestCheckoutPage() {
   const watching = Boolean(
     checkout &&
     checkout.state !== "paid" &&
-    (checkout.unresolved || checkout.attempt || share?.attempt || share?.unresolved),
+    (checkout.unresolved ||
+      checkout.attempt ||
+      checkout.push ||
+      share?.attempt ||
+      share?.push ||
+      share?.unresolved),
   );
 
   useEffect(() => {
@@ -83,6 +90,9 @@ function GuestCheckoutPage() {
       checkout={checkout}
       onStart={async () => {
         await start({ publicId, supportsQrString: true });
+      }}
+      onNotify={async (phone) => {
+        await notify({ publicId, phone, optIn: true });
       }}
       onRefresh={async () => {
         await refresh({ publicId });
@@ -154,6 +164,11 @@ function GuestCheckoutPage() {
         onPay: async () => {
           if (token) {
             await startShare({ publicId, sessionToken: token, supportsQrString: true });
+          }
+        },
+        onNotify: async (phone) => {
+          if (token) {
+            await notifyShare({ publicId, sessionToken: token, phone, optIn: true });
           }
         },
         onRefresh: async () => {
