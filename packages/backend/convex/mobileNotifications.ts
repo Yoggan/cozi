@@ -10,7 +10,7 @@ import {
   orderRefundRequest,
   orderRefundSupportCase,
   mockRefundWorkflowEnabled,
-} from "./lib/refundWorkflow";
+} from "../refundWorkflow/records";
 
 const defaults = { businessMessages: false, paidOrders: false };
 const deviceVersion = { installationKey: v.string(), revision: v.number() };
