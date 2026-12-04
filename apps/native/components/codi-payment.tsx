@@ -7,7 +7,7 @@ import { useAction } from "convex/react";
 import { Image } from "expo-image";
 import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { useProfile } from "@/contexts/profile-context";
@@ -36,10 +36,13 @@ export function CodiPayment({
   payment,
   renew = false,
   isPayer = false,
+  unresolvedPaymentId = null,
 }: {
   orderId: Id<"orders">;
   payment: Payment;
   renew?: boolean;
+  /** Public Request with an earlier attempt that may still settle: wait, never charge again. */
+  unresolvedPaymentId?: Id<"payments"> | null;
   /** Solo quien paga ve su propio celular precargado; quien cobra lo captura. */
   isPayer?: boolean;
 }) {
@@ -72,6 +75,54 @@ export function CodiPayment({
   const qrString = activePayment?.qrString;
   const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? activePayment?.qrImageUrl;
+  const waitingFor = activePayment ? null : unresolvedPaymentId;
+
+  // Late settlement can arrive after the screen opened: keep asking Pey while it is unresolved.
+  useEffect(() => {
+    if (!waitingFor) {
+      return;
+    }
+
+    const timer = setInterval(
+      () => void refreshPayment({ paymentId: waitingFor }).catch(() => undefined),
+      15_000,
+    );
+
+    return () => clearInterval(timer);
+  }, [waitingFor, refreshPayment]);
+
+  if (waitingFor) {
+    return (
+      <View className="gap-3">
+        <Text className="text-center text-sm font-semibold text-foreground">
+          Pago anterior por confirmar
+        </Text>
+        <Text className="text-center text-sm text-muted">
+          Un pago de este cobro todavía podría confirmarse. No generes otro cobro ni pidas que
+          paguen de nuevo: seguimos revisando con Pey y aquí aparecerá la confirmación.
+        </Text>
+        <Text className="text-center text-xs text-muted">
+          Si pasa mucho tiempo sin confirmación, contacta a soporte de Cozi.
+        </Text>
+        <Button
+          className="self-stretch"
+          variant="secondary"
+          isDisabled={pending}
+          onPress={() =>
+            run(async () => {
+              await refreshPayment({ paymentId: waitingFor });
+            }, "No pudimos revisar el pago")
+          }
+        >
+          {pending ? (
+            <Spinner size="sm" color="default" />
+          ) : (
+            <Button.Label>Revisar estado</Button.Label>
+          )}
+        </Button>
+      </View>
+    );
+  }
 
   if (activePayment) {
     return (

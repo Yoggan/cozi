@@ -1,13 +1,16 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { buttonVariants } from "@cozi/ui/components/button";
+import type { Id } from "@cozi/backend/convex/_generated/dataModel";
+import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 
-import { Amount, Empty, Form, Loading, Page } from "@/components/cozi";
+import { Amount, Empty, Form, Loading, Page, copyText } from "@/components/cozi";
 import OrderPayment, { useDeadline } from "@/components/order-payment";
 import OrderSplit from "@/components/order-split";
+import RequestClosure from "@/components/request-closure";
+import SplitRequest from "@/components/split-request";
 import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
@@ -152,7 +155,24 @@ function OrderDetail({
           )}
         </section>
       ))}
-      <OrderPayment order={order} status={status} />
+      {order.p2pKind === "request" && incoming && !order.customer.handle && payable(status) && (
+        <>
+          <ShareRequest
+            orderId={order.orderId}
+            publicId={order.publicId}
+            enabled={order.publicCheckout}
+          />
+          {order.splitRole !== "share" && (
+            <SplitRequest
+              orderId={order.orderId}
+              totalCents={order.totalCents}
+              split={order.splitRole === "parent"}
+            />
+          )}
+        </>
+      )}
+      {order.splitRole === "parent" && incoming && <RequestClosure orderId={order.orderId} />}
+      {!order.splitRole && <OrderPayment order={order} status={status} />}
       {business && incoming && status === "paid" && (
         <Form
           submit="Marcar como entregado"
@@ -221,5 +241,67 @@ function OrderDetail({
         )}
       </div>
     </Page>
+  );
+}
+
+/**
+ * A Request with no assigned payer is private until its owner chooses to share it. Sharing
+ * needs no payer info; once on, it stays on (an attempt may be settling).
+ */
+function ShareRequest({
+  orderId,
+  publicId,
+  enabled,
+}: {
+  orderId: Id<"orders">;
+  publicId: string;
+  enabled: boolean;
+}) {
+  const enable = useMutation(api.p2p.enablePublicCheckout);
+  const url = `${window.location.origin}/cobro/${publicId}`;
+  const text = `Te mandé un cobro por Cozi. Págalo desde tu banco: ${url}`;
+
+  if (!enabled) {
+    return (
+      <section className="panel stack">
+        <h2 className="section-title">Comparte el cobro</h2>
+        <p className="text-muted-foreground">
+          Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
+          datos del pagador. Una vez activo, el enlace no se puede desactivar. Si ya mostraste un
+          código o enviaste una solicitud de pago para este cobro, no puedes crear un enlace. Revisa
+          el estado del pago antes de volver a cobrar el mismo importe.
+        </p>
+        <Form
+          className="stack"
+          submit="Crear enlace para compartir"
+          fallback="No pudimos crear el enlace."
+          onSubmit={async () => {
+            await enable({ orderId });
+          }}
+        />
+      </section>
+    );
+  }
+
+  return (
+    <section className="panel stack">
+      <h2 className="section-title">Comparte el cobro</h2>
+      <p className="text-muted-foreground">
+        Quien abra este enlace puede pagar desde su banco, sin cuenta de Cozi.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+          target="_blank"
+          rel="noreferrer"
+          className={buttonVariants()}
+        >
+          Compartir por WhatsApp
+        </a>
+        <Button variant="secondary" onClick={() => void copyText(url, "Enlace copiado")}>
+          Copiar enlace
+        </Button>
+      </div>
+    </section>
   );
 }

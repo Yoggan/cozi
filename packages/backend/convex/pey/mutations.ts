@@ -6,7 +6,17 @@ import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
 import { orderDeadline } from "../lib/expiry";
+import {
+  holdsPublicAttemptOpen,
+  isPublicObligation,
+  UNRESOLVED_ATTEMPT_MESSAGE,
+} from "../lib/guestCheckout";
 import { closeInventoryReservation, holdsInventory, reserveInventory } from "../lib/inventory";
+import {
+  finalizeClosureIfResolved,
+  isReleasedShare,
+  settleRequestShare,
+} from "../lib/requestClosure";
 import {
   BANK_ACCOUNT_TRANSITIONS,
   BILL_SPLIT_TRANSITIONS,
@@ -26,7 +36,12 @@ import {
   paymentStatusValidator,
 } from "../schema";
 import type { PaymentStatus, SettlementExceptionKind } from "../schema";
-import { findActivePayment, UNPUBLISHED_PAYMENT_MS, UNPUBLISHED_PUSH_PAYMENT_MS } from "./queries";
+import {
+  findActivePayment,
+  findUnresolvedPayment,
+  UNPUBLISHED_PAYMENT_MS,
+  UNPUBLISHED_PUSH_PAYMENT_MS,
+} from "./queries";
 
 const clearReconciliation = {
   reconciliationAttempts: undefined,
@@ -125,11 +140,14 @@ async function settlePayment(
   const heldInventory = holdsInventory(payment);
   const alreadyPaid = order ? isOrderPaid(order.status) : invoice?.status === "paid";
 
+  // A released share no longer counts toward its Request: money arriving for it is for support.
+  const releasedShare =
+    status === "succeeded" && !alreadyPaid && (await isReleasedShare(ctx, order));
+
   const isLateSuccessAfterRelease =
     status === "succeeded" &&
     !alreadyPaid &&
-    Boolean(payment.reservedItems?.length) &&
-    !heldInventory;
+    (releasedShare || (Boolean(payment.reservedItems?.length) && !heldInventory));
 
   // Another payment already paid this order: the money arrived twice.
   const isDuplicate = status === "succeeded" && alreadyPaid;
@@ -223,6 +241,10 @@ async function settlePayment(
       await reconcileBillSplit(ctx, order.billSplitId, options.paidAt ?? now);
     }
 
+    if (order.splitParentId) {
+      await settleRequestShare(ctx, order.splitParentId, options.paidAt ?? now, now);
+    }
+
     return {};
   }
 
@@ -241,6 +263,11 @@ async function settlePayment(
         updatedAt: now,
       });
     }
+  }
+
+  // A stopped Request may have been waiting on this attempt.
+  if (order.splitParentId) {
+    await finalizeClosureIfResolved(ctx, order.splitParentId, now);
   }
 
   return {};
@@ -267,6 +294,7 @@ export async function returnDuplicatePayment(ctx: MutationCtx, payment: Doc<"pay
   await settlePayment(ctx, payment, "refunded");
 }
 
+/** The split Request is paid when every share is confirmed; idempotent, so a replay is a no-op. */
 async function reconcileBillSplit(ctx: MutationCtx, billSplitId: Id<"billSplits">, now: number) {
   const split = await ctx.db.get(billSplitId);
 
@@ -376,6 +404,25 @@ async function reconcileOrderInventoryOnSettlement(
   }
 }
 
+/**
+ * A QR that never got a Pey reference was never shown to anyone; close it so a late publish
+ * cannot make a second code payable. Used when a Request becomes (or already is) public.
+ */
+export async function closeUnpublishedAttempts(ctx: MutationCtx, orderId: Id<"orders">) {
+  const attempts = await ctx.db
+    .query("payments")
+    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .collect();
+
+  for (const payment of attempts) {
+    if (payment.status === "pending" && !payment.peyReference) {
+      await settlePayment(ctx, payment, "failed", {
+        failureReason: "Intento sin publicar cerrado antes de reemplazarlo",
+      });
+    }
+  }
+}
+
 /** Crea (o reutiliza) el intento de cobro antes de llamar a Pey. */
 export const beginPayment = internalMutation({
   args: {
@@ -385,12 +432,37 @@ export const beginPayment = internalMutation({
     amountCents: v.number(),
     requireOpenDeadline: v.optional(v.boolean()),
     orderExpiresAt: v.optional(v.number()),
+    // Private record of where the funds are routed for this attempt.
+    bankAccountId: v.optional(v.id("bankAccounts")),
+    // Set only by the verified guest-share path. A split parent, or a share reached any other
+    // way (owner, full guest checkout), can never be charged: there is no whole-total QR.
+    shareCharge: v.optional(v.boolean()),
+    // The guest explicitly chose a bank notification (`codi_push` only).
+    guestNotification: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const order = await ctx.db.get(args.orderId);
 
     if (!order) {
       throw new ConvexError("Orden no encontrada");
+    }
+
+    if (args.guestNotification && args.method !== "codi_push") {
+      throw new ConvexError("Método inválido");
+    }
+
+    if (order.splitRole === "parent" || (order.splitRole === "share" && !args.shareCharge)) {
+      throw new ConvexError("Este cobro se paga por partes desde su enlace");
+    }
+
+    // Stopping collection ends new attempts for every share, whoever asks and whatever the
+    // payer's own state. An attempt already out stays reconciling; nothing new is issued.
+    if (order.splitParentId) {
+      const parent = await ctx.db.get(order.splitParentId);
+
+      if (parent?.closure) {
+        throw new ConvexError("Quien te cobra dejó de cobrar. Ya no se generan nuevos pagos.");
+      }
     }
 
     if (order.totalCents !== args.amountCents) {
@@ -415,7 +487,12 @@ export const beginPayment = internalMutation({
     const deadline = orderDeadline(order);
 
     if (args.requireOpenDeadline && deadline > 0 && deadline <= now) {
-      throw new ConvexError("Este cobro venció. Pide un enlace nuevo.");
+      // Never send anyone to ask for a new link while an earlier attempt may still settle.
+      throw new ConvexError(
+        isPublicObligation(order) && (await findUnresolvedPayment(ctx.db, args.orderId, now))
+          ? UNRESOLVED_ATTEMPT_MESSAGE
+          : "Este cobro venció. Pide un enlace nuevo.",
+      );
     }
 
     const byAttempt = await ctx.db
@@ -444,6 +521,16 @@ export const beginPayment = internalMutation({
       return { existing: true, payment: active };
     }
 
+    // One payable attempt per public obligation, whoever asks (guest or owner). An older
+    // attempt that may still settle blocks a replacement; a lapsed timer cannot release it.
+    if (isPublicObligation(order)) {
+      if (await findUnresolvedPayment(ctx.db, args.orderId, now)) {
+        throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+      }
+
+      await closeUnpublishedAttempts(ctx, args.orderId);
+    }
+
     const previous = order.paymentId ? await ctx.db.get(order.paymentId) : null;
 
     if (previous && holdsInventory(previous)) {
@@ -456,7 +543,9 @@ export const beginPayment = internalMutation({
       orderId: args.orderId,
       businessId: order.businessId,
       attemptId: args.attemptId,
+      bankAccountId: args.bankAccountId,
       method: args.method,
+      guestNotification: args.guestNotification,
       status: "pending",
       amountCents: args.amountCents,
       currency: "MXN",
@@ -490,7 +579,8 @@ export const beginPayment = internalMutation({
       throw new Error("No se pudo crear el intento de pago");
     }
 
-    return { existing: false, payment };
+    // Fresh, in this transaction: the caller's earlier read may predate the owner's opt-in.
+    return { existing: false, payment, publicObligation: isPublicObligation(order) };
   },
 });
 
@@ -523,10 +613,14 @@ export const attachProvider = internalMutation({
       return payment;
     }
 
+    const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    // A failed/expired creation response never closes a QR or push of a public obligation.
+    const status = holdsPublicAttemptOpen(order, args.status) ? "pending" : args.status;
+
     await ctx.db.patch(payment._id, {
       ...clearReconciliation,
-      status:
-        payment.status === "pending" && args.status === "processing" ? args.status : payment.status,
+      status: payment.status === "pending" && status === "processing" ? status : payment.status,
       peyReference: args.peyReference,
       peyPaymentId: args.peyPaymentId,
       peyCodiId: args.peyCodiId,
@@ -548,8 +642,8 @@ export const attachProvider = internalMutation({
       await writeOrderExpiry(ctx, payment.orderId, args.orderExpiresAt);
     }
 
-    if (args.status !== "pending" && args.status !== "processing") {
-      await settlePayment(ctx, updated, args.status);
+    if (status !== "pending" && status !== "processing") {
+      await settlePayment(ctx, updated, status);
       const settled = await ctx.db.get(payment._id);
 
       if (!settled) {
@@ -660,10 +754,16 @@ export const applyProviderStatus = internalMutation({
       throw new ConvexError("El monto del pago no coincide con la orden");
     }
 
-    await settlePayment(ctx, payment, args.status, {
-      paidAt: args.paidAt,
-      failureReason: args.failureReason,
-    });
+    const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    // Only a confirmed payment moves a public obligation: a provider failed/expired report
+    // or a lookup that found nothing is not proof the QR or push can no longer be paid.
+    if (!holdsPublicAttemptOpen(order, args.status)) {
+      await settlePayment(ctx, payment, args.status, {
+        paidAt: args.paidAt,
+        failureReason: args.failureReason,
+      });
+    }
 
     const updated = await ctx.db.get(payment._id);
     const status = updated?.status ?? args.status;
@@ -1011,6 +1111,20 @@ export const ingestWebhookEvent = internalMutation({
       });
 
       return { outcome: "mismatch" as const };
+    }
+
+    // Same rule for signed events, whichever identifier matched (a Request reference alone
+    // included): a failed/expired report never closes a public attempt or lets one replace it.
+    const paymentOrder = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+    if (holdsPublicAttemptOpen(paymentOrder, args.status)) {
+      await ctx.db.patch(eventDocumentId, {
+        status: "ignored",
+        error: "public_attempt_not_closed_by_provider",
+        processedAt: now,
+      });
+
+      return { outcome: "ignored" as const };
     }
 
     // El fallo de una transacción individual no cierra su link de pago.

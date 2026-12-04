@@ -333,6 +333,8 @@ export const pey: PeyClient = {
       return {
         id,
         status: "pending",
+        // Stub payload so the guest checkout renders a QR; no bank app can settle it.
+        qrString: input.method === "qr" ? JSON.stringify({ IDC: id, stub: true }) : undefined,
         deepLink: `codi://pay?ref=${encodeURIComponent(input.reference)}`,
         expiresAt: Date.now() + CODI_EXPIRATION_SECONDS * 1000,
       };

@@ -321,6 +321,31 @@ export default defineSchema({
     channel: orderChannelValidator,
     // "send" = lo inicia el pagador; "request" = lo inicia el receptor.
     p2pKind: v.optional(v.union(v.literal("send"), v.literal("request"))),
+    // Owner opt-in: anyone with the link may pay this unassigned Request. One-way, never
+    // implied by being unassigned, and says nothing about who the payer is.
+    publicCheckout: v.optional(v.boolean()),
+    // "parent" is a Request collected in shares (never payable as a whole); "share" is the
+    // fixed portion a guest claimed. Neither can use the full checkout or an owner whole-total QR.
+    splitRole: v.optional(v.union(v.literal("parent"), v.literal("share"))),
+    splitParentId: v.optional(v.id("orders")),
+    // Bumped on every setup save; absent on Requests split before custom amounts (= 0).
+    splitVersion: v.optional(v.number()),
+    // The requester stopped collecting a split Request. New claims and attempts stop at once;
+    // `finalizedAt` is set only when no attempt can still settle, which freezes the totals and
+    // allows one replacement. Absent on a Request that is still collecting.
+    closure: v.optional(
+      v.object({
+        requestedAt: v.number(),
+        finalizedAt: v.optional(v.number()),
+        confirmedCents: v.optional(v.number()),
+        confirmedCount: v.optional(v.number()),
+        shareCount: v.optional(v.number()),
+        remainingCents: v.optional(v.number()),
+        replacementOrderId: v.optional(v.id("orders")),
+      }),
+    ),
+    // Set on a Request the requester created explicitly to collect what a closed one left unpaid.
+    replacesOrderId: v.optional(v.id("orders")),
     status: orderStatusValidator,
     items: v.array(orderItemValidator),
     subtotalCents: v.number(),
@@ -359,6 +384,41 @@ export default defineSchema({
     .index("by_bill_split", ["billSplitId"])
     .index("by_status_created", ["status", "createdAt"]),
 
+  /** Fixed portions of a split Request. No payer data: a claim links it to a verified phone. */
+  requestShares: defineTable({
+    parentId: v.id("orders"),
+    ordinal: v.number(),
+    amountCents: v.number(),
+    claimId: v.optional(v.id("requestClaims")),
+  }).index("by_parent", ["parentId", "ordinal"]),
+
+  /** A verified phone's claim on one share. Only a one-way hash of the phone is kept. */
+  requestClaims: defineTable({
+    parentId: v.id("orders"),
+    shareId: v.id("requestShares"),
+    shareOrderId: v.id("orders"),
+    phoneHash: v.string(),
+    // Client key of a "Pagar otra parte" confirmation: a retry or reload resumes this claim.
+    operationKey: v.optional(v.string()),
+    // Payments of this claim's share the provider is known to have closed (mock-mode proof only).
+    providerClosedPaymentIds: v.optional(v.array(v.id("payments"))),
+    // A released claim keeps its history but no longer holds the share or opens its payment.
+    releasedAt: v.optional(v.number()),
+    releaseReason: v.optional(v.union(v.literal("never_issued"), v.literal("provider_closed"))),
+    createdAt: v.number(),
+  })
+    .index("by_parent_phone", ["parentId", "phoneHash"])
+    .index("by_share_order", ["shareOrderId"]),
+
+  /** Opaque bearer token of a guest device that verified the claim's phone. */
+  requestSessions: defineTable({
+    claimId: v.id("requestClaims"),
+    token: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_claim", ["claimId"]),
+
   /**
    * División de una cuenta ya pagada entre varios usuarios mediante cobros P2P.
    * Los participantes se representan como órdenes P2P hijas indexadas por `billSplitId`.
@@ -394,7 +454,11 @@ export default defineSchema({
     invoiceId: v.optional(v.id("businessInvoices")),
     businessId: v.optional(v.id("businesses")),
     attemptId: v.string(),
+    // Receiving account this attempt routes to. Private: never returned to a guest.
+    bankAccountId: v.optional(v.id("bankAccounts")),
     method: paymentMethodValidator,
+    // A bank notification the guest explicitly asked for (never the requester's own push).
+    guestNotification: v.optional(v.boolean()),
     status: paymentStatusValidator,
     amountCents: v.number(),
     currency: v.literal("MXN"),

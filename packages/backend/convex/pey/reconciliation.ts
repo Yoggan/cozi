@@ -1,4 +1,5 @@
 import { internalMutation } from "../_generated/server";
+import { isPublicObligation } from "../lib/guestCheckout";
 import { CODI_QR_EXPIRY_GRACE_MS } from "./client";
 import { getPaymentLookup } from "./paymentLookup";
 
@@ -58,7 +59,14 @@ export const claimReconciliationBatch = internalMutation({
 
         // Commit the retry window before I/O so overlapping runs cannot claim it.
         const attempt = attempts + 1;
-        const expiresAt = payment.method === "codi_qr" ? payment.expiresAt : undefined;
+        const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
+
+        // A public obligation never infers closure from the clock; only Pey can close it.
+        const expiresAt =
+          payment.method === "codi_qr" && !(order && isPublicObligation(order))
+            ? payment.expiresAt
+            : undefined;
+
         let nextReconciliationAt = now + delayMinutes * MINUTE_MS;
 
         if (expiresAt !== undefined && expiresAt + CODI_QR_EXPIRY_GRACE_MS > now) {

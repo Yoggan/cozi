@@ -97,7 +97,50 @@ export async function findActivePayment(
   );
 }
 
-async function getReceivingBankAccount(
+/**
+ * An attempt that may still settle. Only the provider can close one: a lapsed local deadline,
+ * an expired-looking QR or an empty QR lookup prove nothing. A QR with no Pey reference was
+ * never shown to anyone, so it stops counting once its in-flight window ends; a push may
+ * already be at the payer's bank.
+ */
+export async function findUnresolvedPayment(
+  db: DatabaseReader,
+  orderId: Id<"orders">,
+  now = Date.now(),
+) {
+  const payments = await db
+    .query("payments")
+    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .order("desc")
+    .collect();
+
+  return (
+    payments.find(
+      (payment) =>
+        (payment.status === "pending" || payment.status === "processing") &&
+        (payment.peyReference ||
+          payment.method !== "codi_qr" ||
+          payment.createdAt > now - UNPUBLISHED_PAYMENT_MS),
+    ) ?? null
+  );
+}
+
+/**
+ * An attempt a payer may have seen, whatever its local status: a QR with a Pey reference or any
+ * push/link. Local failed/expired is not proof it can no longer be paid, so none of these can
+ * be excluded when a Request is about to become public. Only a QR with no reference is
+ * provably unpublished.
+ */
+export async function findExposedAttempt(db: DatabaseReader, orderId: Id<"orders">) {
+  const payments = await db
+    .query("payments")
+    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .collect();
+
+  return payments.find((p) => p.peyReference || p.method !== "codi_qr") ?? null;
+}
+
+export async function getReceivingBankAccount(
   ctx: QueryCtx,
   order: Doc<"orders">,
   business: Doc<"businesses"> | null,
@@ -157,6 +200,10 @@ export const getOrderForCharge = internalQuery({
 
     if (!isSeller && !isBuyer) {
       throw new ConvexError("No tienes acceso a esta orden");
+    }
+
+    if (order.splitRole) {
+      throw new ConvexError("Este cobro se paga por partes desde su enlace");
     }
 
     if (isOrderPaid(order.status)) {

@@ -32,6 +32,7 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly COZI_BILLING_ENABLED: string | undefined;
   readonly COZI_BILLING_PEY_BANK_ACCOUNT_ID: string | undefined;
+  readonly COZI_GUEST_CHECKOUT_LIVE: string | undefined;
   readonly PASSWORD_RESET_EMAIL_ENABLED: string | undefined;
   readonly PASSWORD_RESET_EMAIL_FROM: string | undefined;
   readonly RESEND_API_KEY: string | undefined;

@@ -185,6 +185,7 @@ export interface PaymentHandle {
   qrImageUrl?: string;
   deepLink?: string;
   expiresAt?: number;
+  guestNotification?: boolean;
   reused: boolean;
 }
 

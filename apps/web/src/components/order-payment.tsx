@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { buttonVariants } from "@cozi/ui/components/button";
@@ -30,6 +31,43 @@ export function useDeadline(deadline: number | null | undefined) {
   return Boolean(deadline && elapsedDeadline === deadline);
 }
 
+/** An earlier attempt of a public Request may still settle: wait, keep checking, never renew. */
+function UnresolvedAttempt({ paymentId }: { paymentId: Id<"payments"> }) {
+  const refresh = useAction(api.pey.actions.refreshPayment);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => void refresh({ paymentId }).catch(() => undefined),
+      15_000,
+    );
+
+    return () => window.clearInterval(timer);
+  }, [refresh, paymentId]);
+
+  return (
+    <section className="panel stack" role="status">
+      <h2 className="section-title">Pago anterior por confirmar</h2>
+      <p className="text-muted-foreground">
+        Un pago de este cobro todavía podría confirmarse. No generes otro cobro ni pidas al pagador
+        que pague de nuevo: seguimos revisando con Pey y aquí aparecerá la confirmación.
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Si pasa mucho tiempo sin confirmación, contacta a soporte de Cozi con el enlace de este
+        cobro.
+      </p>
+      <Form
+        className="stack"
+        submit="Actualizar estado"
+        variant="secondary"
+        fallback="No pudimos actualizar el pago."
+        onSubmit={async () => {
+          await refresh({ paymentId });
+        }}
+      />
+    </section>
+  );
+}
+
 export default function OrderPayment({ order, status }: { order: Order; status: Order["status"] }) {
   const createCodi = useAction(api.pey.actions.createCodiCharge);
   const refresh = useAction(api.pey.actions.refreshPayment);
@@ -44,7 +82,15 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
 
   const canRenew = orderExpired && order.direction === "in" && order.canRenew;
 
-  if (order.settlementException || (!open && !canRenew)) {
+  if (order.settlementException) {
+    return null;
+  }
+
+  if (order.unresolvedPaymentId && !(open && payment)) {
+    return <UnresolvedAttempt paymentId={order.unresolvedPaymentId} />;
+  }
+
+  if (!open && !canRenew) {
     return null;
   }
 

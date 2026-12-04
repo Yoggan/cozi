@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { effectiveOrderStatus, expiryFromMinutes, orderDeadline } from "./lib/expiry";
+import { isPublicObligation, isShareableRequest } from "./lib/guestCheckout";
 import { isOrderOpen, isOrderPaid } from "./lib/stateMachines";
 import {
   normalizeHistoryPaginationOpts,
@@ -14,7 +15,8 @@ import {
 } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
-import { findActivePayment } from "./pey/queries";
+import { closeUnpublishedAttempts } from "./pey/mutations";
+import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
 
@@ -247,6 +249,55 @@ export const createRequest = mutation({
   },
 });
 
+/**
+ * The owner opts a Request with no assigned payer in to a public link. No payer identity is
+ * needed or recorded: this only says "anyone holding the link may pay". One-way, because
+ * undoing it could drop the safeguards while an attempt may still settle.
+ */
+export const enablePublicCheckout = mutation({
+  args: { orderId: v.id("orders") },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+    const order = await ctx.db.get(args.orderId);
+
+    if (!order || order.sellerId !== viewer.user._id) {
+      throw new ConvexError("Orden no encontrada");
+    }
+
+    if (!isShareableRequest(order)) {
+      throw new ConvexError("Solo un cobro sin pagador asignado puede compartirse con un enlace");
+    }
+
+    if (order.publicCheckout) {
+      return { publicId: order.publicId };
+    }
+
+    const status = effectiveOrderStatus(order.status, orderDeadline(order), Date.now());
+
+    if (!isOrderOpen(status) || order.settlementException) {
+      throw new ConvexError("Este cobro ya no está abierto");
+    }
+
+    // A code or push shown before the link existed was meant for one payer in person, and a
+    // local failed/expired is no proof it can't still be paid, so it could settle against a
+    // public attempt. Refuse unless every earlier attempt is provably unpublished (closed
+    // below). Same transaction as the flag, so no issuance can slip between.
+    if (
+      (await findUnresolvedPayment(ctx.db, order._id)) ||
+      (await findExposedAttempt(ctx.db, order._id))
+    ) {
+      throw new ConvexError(
+        "Ya se generó un cobro para este pedido y no podemos asegurar que ya no se pueda pagar. Revisa el estado del pago o contacta a soporte antes de volver a cobrar el mismo importe.",
+      );
+    }
+
+    await closeUnpublishedAttempts(ctx, order._id);
+    await ctx.db.patch(order._id, { publicCheckout: true, updatedAt: Date.now() });
+
+    return { publicId: order.publicId };
+  },
+});
+
 /** Movimientos del usuario: como receptor y como pagador. */
 export const listActivity = query({
   args: { limit: v.optional(v.number()) },
@@ -254,16 +305,19 @@ export const listActivity = query({
     const viewer = await getViewer(ctx);
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 20), 1), 50);
 
+    // A claimed share belongs to its parent Request and does not occupy a preview slot.
     const [incoming, outgoing] = await Promise.all([
       ctx.db
         .query("orders")
         .withIndex("by_seller_created", (q) => q.eq("sellerId", viewer.user._id))
         .order("desc")
+        .filter((q) => q.neq(q.field("splitRole"), "share"))
         .take(limit),
       ctx.db
         .query("orders")
         .withIndex("by_buyer_created", (q) => q.eq("buyerId", viewer.user._id))
         .order("desc")
+        .filter((q) => q.neq(q.field("splitRole"), "share"))
         .take(limit),
     ]);
 
@@ -319,8 +373,15 @@ export const listActivityPage = query({
       // A movement that lists the viewer on both sides is incoming, as in the preview.
       .filterWith(async (order) => order.sellerId !== user._id);
 
+    const visible = (stream: typeof incoming) =>
+      stream.filterWith(async (order) => order.splitRole !== "share");
+
     const activity = mergedStream(
-      direction === "in" ? [incoming] : direction === "out" ? [outgoing] : [incoming, outgoing],
+      direction === "in"
+        ? [visible(incoming)]
+        : direction === "out"
+          ? [outgoing]
+          : [visible(incoming), outgoing],
       ["createdAt"],
     );
 
@@ -461,11 +522,21 @@ export const getOrder = query({
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id);
     const deadline = orderDeadline(order);
 
+    // An attempt that may still settle on a public obligation: never offer to renew or issue
+    // another charge for it, only wait and keep checking with Pey.
+    const unresolved =
+      isPublicObligation(order) && !isOrderPaid(order.status)
+        ? await findUnresolvedPayment(ctx.db, order._id)
+        : null;
+
     return {
       orderId: order._id,
       publicId: order.publicId,
       status: effectiveOrderStatus(order.status, deadline, Date.now()),
-      canRenew: isOrderOpen(order.status),
+      canRenew: isOrderOpen(order.status) && !unresolved,
+      publicCheckout: order.publicCheckout === true,
+      splitRole: order.splitRole ?? null,
+      unresolvedPaymentId: unresolved?._id ?? null,
       expiresAt: deadline,
       amountCents: order.totalCents,
       note: order.note ?? order.items[0]?.name ?? "Pago Cozi",
