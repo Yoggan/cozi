@@ -18,6 +18,12 @@ crons.interval(
   internal.refunds.materializePriorCases,
 );
 
+crons.interval(
+  "backfill seller refund actions",
+  { minutes: 5 },
+  internal.refunds.backfillSellerActions,
+);
+
 crons.interval("prune expired waitlist requests", { hours: 6 }, internal.waitlist.pruneExpired);
 
 crons.interval(

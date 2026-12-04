@@ -11,6 +11,7 @@ import {
   orderRefundSupportCase,
   requireRefundWorkflow,
 } from "./records";
+import { refreshSellerRefundAction } from "./sellerActions";
 
 function findRefundReviewer(ctx: QueryCtx, tokenIdentifier: string) {
   return ctx.db
@@ -76,6 +77,10 @@ export async function openRefundSupportCase(ctx: MutationCtx, orderId: Id<"order
   if (existing) {
     if (!existing.open) {
       await ctx.db.patch("refundSupportCases", existing._id, { open: true });
+
+      if (existing.sellerEvidenceRequestedAt !== undefined) {
+        await refreshSellerRefundAction(ctx, orderId);
+      }
     }
 
     return existing._id;
@@ -102,5 +107,9 @@ export async function refreshRefundCase(ctx: MutationCtx, orderId: Id<"orders">)
 
   if (supportCase && supportCase.open !== open) {
     await ctx.db.patch("refundSupportCases", supportCase._id, { open });
+
+    if (supportCase.sellerEvidenceRequestedAt !== undefined) {
+      await refreshSellerRefundAction(ctx, orderId);
+    }
   }
 }

@@ -11,6 +11,8 @@ export {
 
 export { decideRequest, linkRefund, materializePriorCases } from "../refundWorkflow/requests";
 
+export { backfillSellerActions } from "../refundWorkflow/sellerActions";
+
 export {
   advanceDeadlines,
   completeSellerAction,

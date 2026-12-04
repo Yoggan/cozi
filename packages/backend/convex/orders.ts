@@ -5,6 +5,7 @@ import { mergedStream, stream } from "convex-helpers/server/stream";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { mockRefundWorkflowEnabled } from "../refundWorkflow/records";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
 import { isPublicObligation } from "./lib/guestCheckout";
 import {
@@ -24,6 +25,7 @@ import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations
 import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
+import type { OrderStatus } from "./schema";
 
 const MIN_ORDER_CENTS = 100;
 const MAX_ORDER_CENTS = 10_000_000;
@@ -309,6 +311,7 @@ export const createBusinessOrder = mutation({
       buyerId: buyer?.user._id,
       channel: args.channel ?? "pos",
       status: "draft",
+      refundActionNeeded: false,
       items: snapshotItems,
       subtotalCents,
       discountCents,
@@ -559,6 +562,46 @@ export const listBusinessOrdersPage = query({
     const { businessId, hasCoziAuthIdentity } = await requireOwnedBusiness(ctx, args.businessId);
     const orders = stream(ctx.db, schema).query("orders");
     const { status, asOf, paginationOpts, refundActionNeeded } = args;
+    const pageOpts = normalizeHistoryPaginationOpts(paginationOpts);
+
+    const toItem = (order: Doc<"orders">) =>
+      businessOrderItem(ctx, order, asOf, hasCoziAuthIdentity);
+
+    if (refundActionNeeded) {
+      if (
+        !hasCoziAuthIdentity ||
+        !mockRefundWorkflowEnabled() ||
+        (status && !isOrderPaid(status))
+      ) {
+        return { page: [], isDone: true, continueCursor: "[]" };
+      }
+
+      const statuses: Array<OrderStatus> = status ? [status] : ["paid", "fulfilled"];
+
+      const actionOrders = mergedStream(
+        statuses.flatMap((orderStatus) =>
+          [true, undefined].map((needed) =>
+            orders
+              .withIndex("by_refundActionNeeded_and_businessId_and_status_and_createdAt", (q) =>
+                q
+                  .eq("refundActionNeeded", needed)
+                  .eq("businessId", businessId)
+                  .eq("status", orderStatus),
+              )
+              .order("desc"),
+          ),
+        ),
+        status ? ["businessId", "status", "createdAt"] : ["createdAt"],
+      );
+
+      return actionOrders
+        .map(async (order) => {
+          const item = await toItem(order);
+
+          return item.refundActionNeeded ? item : null;
+        })
+        .paginate(pageOpts);
+    }
 
     const byStatus = (storedStatus: Doc<"orders">["status"]) =>
       orders
@@ -574,11 +617,9 @@ export const listBusinessOrdersPage = query({
             ["createdAt"],
           )
         : byStatus(status)
-      : refundActionNeeded
-        ? mergedStream([byStatus("paid"), byStatus("fulfilled")], ["createdAt"])
-        : orders
-            .withIndex("by_business_created", (q) => q.eq("businessId", businessId))
-            .order("desc");
+      : orders
+          .withIndex("by_business_created", (q) => q.eq("businessId", businessId))
+          .order("desc");
 
     const matches =
       status === "draft" || status === "awaiting_payment" || status === "expired"
@@ -588,20 +629,11 @@ export const listBusinessOrdersPage = query({
           )
         : candidates;
 
-    const visible = refundActionNeeded
-      ? matches.filterWith(
-          async (order) =>
-            (await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity)).sellerActionNeeded,
-        )
-      : matches;
-
-    const result = await visible.paginate(normalizeHistoryPaginationOpts(paginationOpts));
+    const result = await matches.paginate(pageOpts);
 
     return {
       ...result,
-      page: await Promise.all(
-        result.page.map((order) => businessOrderItem(ctx, order, asOf, hasCoziAuthIdentity)),
-      ),
+      page: await Promise.all(result.page.map(toItem)),
     };
   },
 });

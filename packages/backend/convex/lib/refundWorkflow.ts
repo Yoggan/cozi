@@ -3,11 +3,10 @@ import type { QueryCtx } from "../_generated/server";
 import { isOrderPaid } from "./stateMachines";
 import {
   mockRefundWorkflowEnabled,
-  orderRefund,
-  orderRefundRequest,
-  orderRefundSupportCase,
+  readOrderRefundRecords,
   refundEvidenceReviews,
   refundTimeline,
+  sellerRefundActionNeeded,
 } from "../../refundWorkflow/records";
 import { canLinkSellerRefund, sellerResponseDeadline } from "../../refundWorkflow/requests";
 import { refundSettlement } from "../../refundWorkflow/settlement";
@@ -54,14 +53,12 @@ export async function readOrderRefundWorkflow(
   order: Doc<"orders">,
   hasCoziAuthIdentity: boolean,
 ) {
-  const [request, refund, supportCase] =
+  const records =
     hasCoziAuthIdentity && order.businessId && mockRefundWorkflowEnabled()
-      ? await Promise.all([
-          orderRefundRequest(ctx, order._id),
-          orderRefund(ctx, order._id),
-          orderRefundSupportCase(ctx, order._id),
-        ])
-      : [null, null, null];
+      ? await readOrderRefundRecords(ctx, order._id)
+      : { request: null, refund: null, supportCase: null };
+
+  const { request, refund, supportCase } = records;
 
   const sellerEvidenceRequestedAt = supportCase?.open
     ? (supportCase.sellerEvidenceRequestedAt ?? null)
@@ -77,10 +74,7 @@ export async function readOrderRefundWorkflow(
     supportCase,
     sellerEvidenceRequestedAt,
     buyerEvidenceRequestedAt,
-    sellerActionNeeded:
-      request?.status === "awaiting_seller" ||
-      refund?.status === "awaiting_seller_action" ||
-      sellerEvidenceRequestedAt !== null,
+    sellerActionNeeded: sellerRefundActionNeeded(records),
     buyerActionNeeded:
       request?.status === "awaiting_buyer" ||
       (refund?.status === "sent" && refund.followUp !== "buyer_reported_nonreceipt") ||

@@ -16,6 +16,7 @@ import {
   orderRefundSupportCase,
 } from "./records";
 import { linkSellerRefund } from "./requests";
+import { refreshSellerRefundAction } from "./sellerActions";
 import { assignedSupportCase } from "./supportCases";
 
 export const requestEvidence = mutation({
@@ -32,6 +33,11 @@ export const requestEvidence = mutation({
     if (supportCase[key] === undefined) {
       const now = Date.now();
       await ctx.db.patch("refundSupportCases", supportCase._id, { [key]: now });
+
+      if (from === "seller") {
+        await refreshSellerRefundAction(ctx, order._id);
+      }
+
       await notifyRefundUpdate(
         ctx,
         order._id,
@@ -201,6 +207,10 @@ export const saveEvidence = internalMutation({
     if (supportCase && role !== "support") {
       const key = role === "buyer" ? "buyerEvidenceRequestedAt" : "sellerEvidenceRequestedAt";
       await ctx.db.patch("refundSupportCases", supportCase._id, { [key]: undefined });
+
+      if (role === "seller" && supportCase.sellerEvidenceRequestedAt !== undefined) {
+        await refreshSellerRefundAction(ctx, order._id);
+      }
     }
 
     return { outcome: "accepted", evidenceId, status: linking?.status ?? status };

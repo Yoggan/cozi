@@ -192,7 +192,16 @@ test("a seller decline sends the buyer's request to Support review", async () =>
 test.each(["cron", "seller"])("seller expiry escalates once (%s first)", async (first) => {
   vi.useFakeTimers();
   const order = await paidBusinessOrder();
-  const { t, buyer, seller, publicId } = order;
+  const { t, buyer, seller, business, publicId } = order;
+
+  const sellerActionPage = () =>
+    seller.client.query(api.orders.listBusinessOrdersPage, {
+      businessId: business.businessId,
+      asOf: Date.now(),
+      refundActionNeeded: true,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+
   vi.setSystemTime(Date.now() + 60_000);
   const sellerResponseDueAt = Date.now() + 48 * 60 * 60 * 1000;
   await submitRequest(order);
@@ -219,6 +228,7 @@ test.each(["cron", "seller"])("seller expiry escalates once (%s first)", async (
   await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
     refundRequest: { status: "awaiting_seller", sellerResponseDueAt },
   });
+  await expect(sellerActionPage()).resolves.toMatchObject({ page: [{ publicId }] });
 
   vi.setSystemTime(sellerResponseDueAt);
 
@@ -236,6 +246,7 @@ test.each(["cron", "seller"])("seller expiry escalates once (%s first)", async (
   }
 
   await t.mutation(internal.orders.advanceRefundRequestDeadlines, {});
+  await expect(sellerActionPage()).resolves.toMatchObject({ page: [], isDone: true });
   await expect(seller.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
     refund: null,
     refundRequest: {
@@ -469,6 +480,128 @@ async function refundSupport(
 
   return support;
 }
+
+test("seller action pages skip newer orders without refund work within the read budget", async () => {
+  const order = await paidBusinessOrder();
+  const { t, seller, buyer, business, publicId } = order;
+  await submitRequest(order);
+  const newer = await placePaidBusinessOrder(t, buyer, business);
+  await submitRequest({ ...order, ...newer });
+  await seller.client.mutation(api.orders.respondToRefundRequest, {
+    publicId: newer.publicId,
+    decision: { kind: "approve" },
+  });
+  await placePaidBusinessOrder(t, buyer, business);
+
+  await expect(
+    seller.client.query(api.orders.listBusinessOrdersPage, {
+      businessId: business.businessId,
+      asOf: Date.now(),
+      refundActionNeeded: true,
+      paginationOpts: { numItems: 1, cursor: null, maximumRowsRead: 1 },
+    }),
+  ).resolves.toMatchObject({
+    page: [{ publicId, financialStatus: "paid", refundActionNeeded: true }],
+  });
+});
+
+test("seller action pages keep order and status filters across a legacy backfill", async () => {
+  const legacy = await paidBusinessOrder();
+  const { t, seller, buyer, business } = legacy;
+  const support = await refundSupport(t);
+  await submitRequest(legacy);
+  await t.run((ctx) => ctx.db.patch("orders", legacy.orderId, { refundActionNeeded: undefined }));
+
+  const instructed = await placePaidBusinessOrder(t, buyer, business);
+  await seller.client.mutation(api.orders.fulfill, { orderId: instructed.orderId });
+  await seller.client.mutation(api.refunds.startRefund, { publicId: instructed.publicId });
+  await support.mutation(api.refunds.claimSupportCase, { publicId: instructed.publicId });
+  await support.mutation(api.refunds.issueMockInstruction, { publicId: instructed.publicId });
+  await support.mutation(api.refunds.requestEvidence, {
+    publicId: instructed.publicId,
+    from: "seller",
+  });
+
+  const evidence = await placePaidBusinessOrder(t, buyer, business);
+  await seller.client.mutation(api.refunds.startRefund, { publicId: evidence.publicId });
+  await support.mutation(api.refunds.claimSupportCase, { publicId: evidence.publicId });
+  await support.mutation(api.refunds.requestEvidence, {
+    publicId: evidence.publicId,
+    from: "buyer",
+  });
+
+  const args = { businessId: business.businessId, asOf: Date.now(), refundActionNeeded: true };
+
+  const page = (cursor: string | null, status?: "paid" | "fulfilled" | "expired", numItems = 1) =>
+    seller.client.query(api.orders.listBusinessOrdersPage, {
+      ...args,
+      status,
+      paginationOpts: { cursor, numItems },
+    });
+
+  await expect(page(null, "paid", 10)).resolves.toMatchObject({
+    page: [{ publicId: legacy.publicId, refundActionNeeded: true }],
+    isDone: true,
+  });
+  await support.mutation(api.refunds.requestEvidence, {
+    publicId: evidence.publicId,
+    from: "seller",
+  });
+
+  const unrelated = await placePaidBusinessOrder(t, buyer, business);
+  await t.run((ctx) =>
+    ctx.db.patch("orders", unrelated.orderId, { refundActionNeeded: undefined }),
+  );
+
+  const first = await page(null);
+  const firstPaid = await page(null, "paid");
+  expect(first.page).toMatchObject([{ publicId: evidence.publicId, status: "paid" }]);
+  expect(first.isDone).toBe(false);
+  await t.mutation(internal.refunds.backfillSellerActions, {});
+  await expect(
+    seller.client.query(api.orders.listBusinessOrdersPage, {
+      ...args,
+      paginationOpts: { cursor: null, numItems: 1, maximumRowsRead: 1 },
+    }),
+  ).resolves.toMatchObject({ page: [{ publicId: evidence.publicId }] });
+  await expect(page(firstPaid.continueCursor, "paid", 10)).resolves.toMatchObject({
+    page: [{ publicId: legacy.publicId, status: "paid" }],
+    isDone: true,
+  });
+  const second = await page(first.continueCursor);
+  expect(second.page).toMatchObject([{ publicId: instructed.publicId, status: "fulfilled" }]);
+  expect(second.isDone).toBe(false);
+  await expect(page(second.continueCursor, undefined, 10)).resolves.toMatchObject({
+    page: [{ publicId: legacy.publicId, status: "paid" }],
+    isDone: true,
+  });
+  await expect(page(null, "fulfilled", 10)).resolves.toMatchObject({
+    page: [{ publicId: instructed.publicId }],
+    isDone: true,
+  });
+  await expect(page(null, "expired")).resolves.toMatchObject({ page: [], isDone: true });
+  await expect(
+    buyer.client.query(api.orders.listBusinessOrdersPage, {
+      ...args,
+      paginationOpts: { cursor: null, numItems: 10 },
+    }),
+  ).rejects.toThrow("Negocio no encontrado");
+
+  await seller.client.mutation(api.refunds.completeSellerAction, { publicId: instructed.publicId });
+  await expect(page(null, "fulfilled", 10)).resolves.toMatchObject({
+    page: [{ publicId: instructed.publicId }],
+  });
+  await seller.client.action(api.refunds.submitEvidence, {
+    publicId: instructed.publicId,
+    uploadKey: "seller-action-page-proof",
+    visibility: "private",
+    files: [{ contentType: "application/pdf", bytes: new Uint8Array([1, 2, 3]).buffer }],
+  });
+  await expect(page(null, "fulfilled", 10)).resolves.toMatchObject({ page: [], isDone: true });
+
+  vi.stubEnv("PEY_MODE", "live");
+  await expect(page(null, undefined, 10)).resolves.toMatchObject({ page: [], isDone: true });
+});
 
 test("refund navigation exposes only authorized and currently available entry points", async () => {
   const order = await paidBusinessOrder();
@@ -856,7 +989,17 @@ test("refund ownership accepts existing Cozi profiles and rejects a matching sub
 test.each(["cron", "commands"])("late settlement records deadlines (%s first)", async (first) => {
   vi.useFakeTimers();
   const order = await paidBusinessOrder();
-  const { t, orderId, buyer, seller, publicId } = order;
+  const { t, orderId, buyer, seller, business, publicId } = order;
+
+  const sellerActionPage = () =>
+    seller.client.query(api.orders.listBusinessOrdersPage, {
+      businessId: business.businessId,
+      asOf: Date.now(),
+      refundActionNeeded: true,
+      status: "fulfilled",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+
   const support = await refundSupport(t);
   const other = await refundSupport(t, "other_refund_reviewer");
   await submitRequest(order);
@@ -902,7 +1045,10 @@ test.each(["cron", "commands"])("late settlement records deadlines (%s first)", 
     });
   }
 
+  await expect(sellerActionPage()).resolves.toMatchObject({ page: [{ publicId }] });
+
   await seller.client.mutation(api.refunds.completeSellerAction, { publicId });
+  await expect(sellerActionPage()).resolves.toMatchObject({ page: [], isDone: true });
   await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
     refund: { status: "processing", followUp: null },
   });

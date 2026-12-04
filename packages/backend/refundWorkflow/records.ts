@@ -45,6 +45,28 @@ export function orderRefundSupportCase(ctx: QueryCtx, orderId: Id<"orders">) {
     .unique();
 }
 
+export async function readOrderRefundRecords(ctx: QueryCtx, orderId: Id<"orders">) {
+  const [request, refund, supportCase] = await Promise.all([
+    orderRefundRequest(ctx, orderId),
+    orderRefund(ctx, orderId),
+    orderRefundSupportCase(ctx, orderId),
+  ]);
+
+  return { request, refund, supportCase };
+}
+
+export function sellerRefundActionNeeded({
+  request,
+  refund,
+  supportCase,
+}: Awaited<ReturnType<typeof readOrderRefundRecords>>) {
+  return (
+    request?.status === "awaiting_seller" ||
+    refund?.status === "awaiting_seller_action" ||
+    (supportCase?.open === true && supportCase.sellerEvidenceRequestedAt !== undefined)
+  );
+}
+
 export function refundEvent(
   refund: Doc<"refunds">,
   kind: Doc<"refunds">["timeline"][number]["kind"],

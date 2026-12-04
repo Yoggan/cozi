@@ -25,6 +25,7 @@ import {
   requireRefundWorkflow,
 } from "./records";
 import type { RefundRequest } from "./records";
+import { refreshSellerRefundAction } from "./sellerActions";
 import { createOrderRefund, refundSettlement } from "./settlement";
 import { assignedSupportCase, openRefundSupportCase, refreshRefundCase } from "./supportCases";
 
@@ -95,6 +96,7 @@ async function applyRequestDeadline(ctx: MutationCtx, request: RefundRequest, no
       escalationReason: "seller_deadline_elapsed",
       timeline: [...refundTimeline(request), { kind: "seller_deadline_elapsed", at: now }],
     });
+    await refreshSellerRefundAction(ctx, request.orderId);
     await notifyRefundUpdate(
       ctx,
       request.orderId,
@@ -274,6 +276,7 @@ export const saveRefundRequest = internalMutation({
       createdAt: now,
     });
 
+    await refreshSellerRefundAction(ctx, order._id);
     await notifyRefundUpdate(ctx, order._id, "seller", "request_submitted");
 
     return { requestId, created: true };
@@ -330,6 +333,7 @@ export const respondToRefundRequest = mutation({
             : timeline,
       });
       await refreshRefundCase(ctx, order._id);
+      await refreshSellerRefundAction(ctx, order._id);
       await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_approved");
 
       return { applied: true as const, status };
@@ -344,6 +348,7 @@ export const respondToRefundRequest = mutation({
         alternativeReminderDueAt: buyerResponseDueAt - ALTERNATIVE_REMINDER_LEAD_MS,
         timeline: [...refundTimeline(request), { kind: "alternative_proposed", at: now }],
       });
+      await refreshSellerRefundAction(ctx, order._id);
       await notifyRefundUpdate(ctx, order._id, "buyer", "alternative_proposed");
 
       return { applied: true as const, status: "awaiting_buyer" as const };
@@ -363,6 +368,7 @@ export const respondToRefundRequest = mutation({
       sellerDeclineReason: decision.reason ?? "other",
       timeline: [...refundTimeline(request), { kind: "seller_declined", at: now }],
     });
+    await refreshSellerRefundAction(ctx, order._id);
     await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_declined");
 
     return { applied: true as const, status: "support_review" as const };
@@ -553,6 +559,7 @@ export async function linkSellerRefund(
     alternativeReminderDueAt: undefined,
     timeline: [...refundTimeline(request), { kind: "seller_linked_refund", at: now }],
   });
+  await refreshSellerRefundAction(ctx, order._id);
   await notifyRefundUpdate(ctx, order._id, "buyer", "request_outcome", "seller_linked_refund");
 
   return { applied: true, linked: true, status: "support_review" as const };

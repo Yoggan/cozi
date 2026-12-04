@@ -409,6 +409,7 @@ export default defineSchema({
     ),
     paidAt: v.optional(v.number()),
     fulfilledAt: v.optional(v.number()),
+    refundActionNeeded: v.optional(v.boolean()),
     cancelledAt: v.optional(v.number()),
     expiresAt: v.optional(v.number()),
     createdAt: v.number(),
@@ -419,6 +420,12 @@ export default defineSchema({
     .index("by_business_paid_at", ["businessId", "paidAt"])
     .index("by_business_status_paid_at", ["businessId", "status", "paidAt"])
     .index("by_business_status_created", ["businessId", "status", "createdAt"])
+    .index("by_refundActionNeeded_and_businessId_and_status_and_createdAt", [
+      "refundActionNeeded",
+      "businessId",
+      "status",
+      "createdAt",
+    ])
     .index("by_business_channel_created", ["businessId", "channel", "createdAt"])
     .index("by_seller_created", ["sellerId", "createdAt"])
     .index("by_buyer_created", ["buyerId", "createdAt"])

@@ -15,6 +15,7 @@ import {
   requireRefundWorkflow,
 } from "./records";
 import type { RefundRequest } from "./records";
+import { refreshSellerRefundAction } from "./sellerActions";
 import { assignedSupportCase, openRefundSupportCase, refreshRefundCase } from "./supportCases";
 
 const SELLER_REFUND_ACTION_MS = 48 * 60 * 60 * 1000;
@@ -182,6 +183,7 @@ async function applyMockProviderEvent(
       nextDeadlineAt: dueAt,
       timeline: refundEvent(refund, event, now),
     });
+    await refreshSellerRefundAction(ctx, refund.orderId);
     await notifyRefundUpdate(ctx, refund.orderId, "seller", "seller_action");
 
     return { applied: true, status: "awaiting_seller_action" as const };
@@ -262,6 +264,7 @@ export const completeSellerAction = mutation({
       followUp: undefined,
       timeline: [...timeline, { kind: "seller_action_completed", at: now }],
     });
+    await refreshSellerRefundAction(ctx, refund.orderId);
 
     return { applied: true, status: "processing" as const };
   },
