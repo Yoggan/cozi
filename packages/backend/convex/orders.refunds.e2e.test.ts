@@ -312,6 +312,43 @@ test.each([
   },
 );
 
+test.each([false, true])(
+  "a buyer response stops a due alternative reminder (issued: %s)",
+  async (issued) => {
+    vi.useFakeTimers();
+    const order = await paidBusinessOrder();
+    const { t, buyer, seller, publicId } = order;
+    await submitRequest(order);
+    await seller.client.mutation(api.orders.respondToRefundRequest, {
+      publicId,
+      decision: { kind: "propose_alternative", resolution: "replace_items" },
+    });
+    const pending = await buyer.client.query(api.orders.getByPublicId, { publicId });
+    const reminderAt = pending!.refundRequest!.alternative!.responseDueAt! - 12 * 60 * 60 * 1000;
+    vi.setSystemTime(reminderAt);
+
+    if (issued) {
+      await t.mutation(internal.orders.advanceRefundRequestDeadlines, {});
+    }
+
+    await expect(
+      buyer.client.mutation(api.orders.respondToRefundAlternative, {
+        publicId,
+        response: "accept",
+      }),
+    ).resolves.toEqual({ applied: true, status: "closed_alternative_accepted" });
+    await t.mutation(internal.orders.advanceRefundRequestDeadlines, {});
+    const detail = await buyer.client.query(api.orders.getByPublicId, { publicId });
+    expect(detail?.refundRequest?.alternative?.reminderIssuedAt).toBe(issued ? reminderAt : null);
+    expect(detail?.refundRequest?.timeline.map(({ kind }) => kind)).toEqual([
+      "submitted",
+      "alternative_proposed",
+      ...(issued ? ["alternative_reminder_issued"] : []),
+      "alternative_accepted",
+    ]);
+  },
+);
+
 test.each(["cron", "buyer"])("alternative closes once (%s first)", async (first) => {
   vi.useFakeTimers();
   const order = await paidBusinessOrder();
@@ -502,6 +539,43 @@ test("seller action pages skip newer orders without refund work within the read 
     }),
   ).resolves.toMatchObject({
     page: [{ publicId, financialStatus: "paid", refundActionNeeded: true }],
+  });
+});
+
+test("seller action pages count legacy refund request bytes even when the order is filtered out", async () => {
+  const older = await paidBusinessOrder();
+  const { t, buyer, seller, business } = older;
+  await submitRequest(older);
+  const newer = await placePaidBusinessOrder(t, buyer, business);
+  await submitRequest({ ...older, ...newer });
+  await seller.client.mutation(api.orders.respondToRefundRequest, {
+    publicId: newer.publicId,
+    decision: { kind: "propose_alternative", resolution: "replace_items" },
+  });
+
+  await t.run(async (ctx) => {
+    const request = await ctx.db
+      .query("refundRequests")
+      .withIndex("by_order", (q) => q.eq("orderId", newer.orderId))
+      .unique();
+
+    await ctx.db.patch("refundRequests", request!._id, { notes: "x".repeat(12_000) });
+    await ctx.db.patch("orders", newer.orderId, { refundActionNeeded: undefined });
+  });
+
+  const page = (cursor: string | null) =>
+    seller.client.query(api.orders.listBusinessOrdersPage, {
+      businessId: business.businessId,
+      asOf: Date.now(),
+      refundActionNeeded: true,
+      paginationOpts: { cursor, numItems: 10, maximumBytesRead: 8000 },
+    });
+
+  const first = await page(null);
+  expect(first).toMatchObject({ page: [], isDone: false, pageStatus: "SplitRequired" });
+  await expect(page(first.continueCursor)).resolves.toMatchObject({
+    page: [{ publicId: older.publicId, refundActionNeeded: true }],
+    isDone: true,
   });
 });
 
@@ -1105,6 +1179,35 @@ test.each(["cron", "commands"])("late settlement records deadlines (%s first)", 
     refundRequest: { status: "resolved_refunded", notes: "The order was incomplete." },
   });
 });
+
+test.each(["received", "not_received"] as const)(
+  "a receipt response of %s clears a reminder due before the deadline job runs",
+  async (response) => {
+    vi.useFakeTimers();
+    const { t, buyer, seller, publicId } = await paidBusinessOrder();
+    const support = await refundSupport(t);
+    await seller.client.mutation(api.refunds.startRefund, { publicId });
+    await support.mutation(api.refunds.claimSupportCase, { publicId });
+    await support.mutation(api.refunds.issueMockInstruction, { publicId });
+    await seller.client.mutation(api.refunds.completeSellerAction, { publicId });
+    await support.mutation(api.refunds.markMockSent, { publicId });
+    const sent = await buyer.client.query(api.orders.getByPublicId, { publicId });
+    vi.setSystemTime(sent!.refund!.receiptDueAt! - 12 * 60 * 60 * 1000);
+
+    await expect(
+      buyer.client.mutation(api.refunds.respondToReceipt, { publicId, response }),
+    ).resolves.toMatchObject({ applied: true });
+    await t.mutation(internal.refunds.advanceDeadlines, {});
+    const detail = await buyer.client.query(api.orders.getByPublicId, { publicId });
+    expect(detail?.refund?.receiptReminderAt).toBeNull();
+    expect(detail?.refund?.timeline.map(({ kind }) => kind)).not.toContain(
+      "receipt_reminder_issued",
+    );
+    expect(detail?.refund?.timeline.at(-1)?.kind).toBe(
+      response === "received" ? "receipt_confirmed" : "buyer_reported_nonreceipt",
+    );
+  },
+);
 
 test.each(["cron", "buyer"])("receipt expiry allows verification (%s first)", async (first) => {
   vi.useFakeTimers();

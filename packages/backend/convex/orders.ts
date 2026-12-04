@@ -1,6 +1,6 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { ConvexError, v } from "convex/values";
-import { mergedStream, stream } from "convex-helpers/server/stream";
+import { ConvexError, getDocumentSize, v } from "convex/values";
+import { mergedStream, SingletonStream, stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -32,6 +32,10 @@ const MAX_ORDER_CENTS = 10_000_000;
 const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;
 const MAX_DUPLICATE_PAYMENTS = 10;
+const ACTION_NEEDED_MAX_CANDIDATES = 200;
+
+// Leave room in the 16 MiB transaction for auth, merge lookahead and the last candidate.
+const ACTION_NEEDED_MAX_BYTES_READ = 8 * 1024 * 1024;
 
 const businessChannelValidator = v.union(
   v.literal("pos"),
@@ -522,7 +526,13 @@ export const listBusinessOrders = query({
       .slice(0, limit);
 
     return Promise.all(
-      matching.map((order) => businessOrderItem(ctx, order, now, hasCoziAuthIdentity)),
+      matching.map(async (order) =>
+        businessOrderItem(
+          order,
+          now,
+          await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity),
+        ),
+      ),
     );
   },
 });
@@ -564,8 +574,12 @@ export const listBusinessOrdersPage = query({
     const { status, asOf, paginationOpts, refundActionNeeded } = args;
     const pageOpts = normalizeHistoryPaginationOpts(paginationOpts);
 
-    const toItem = (order: Doc<"orders">) =>
-      businessOrderItem(ctx, order, asOf, hasCoziAuthIdentity);
+    const toItem = async (order: Doc<"orders">) =>
+      businessOrderItem(
+        order,
+        asOf,
+        await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity),
+      );
 
     if (refundActionNeeded) {
       if (
@@ -595,12 +609,38 @@ export const listBusinessOrdersPage = query({
       );
 
       return actionOrders
-        .map(async (order) => {
-          const item = await toItem(order);
+        .flatMap(async (order) => {
+          const workflow = await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity);
 
-          return item.refundActionNeeded ? item : null;
-        })
-        .paginate(pageOpts);
+          const bytesRead = [workflow.request, workflow.refund, workflow.supportCase].reduce(
+            (bytes, record) => bytes + (record ? getDocumentSize(record) : 0),
+            0,
+          );
+
+          const item = workflow.sellerActionNeeded
+            ? businessOrderItem(order, asOf, workflow)
+            : null;
+
+          return new SingletonStream(
+            item,
+            "desc",
+            ["_creationTime", "_id"],
+            [order._creationTime, order._id],
+            [],
+            bytesRead,
+          );
+        }, [])
+        .paginate({
+          ...pageOpts,
+          maximumRowsRead: Math.min(
+            pageOpts.maximumRowsRead ?? Infinity,
+            ACTION_NEEDED_MAX_CANDIDATES,
+          ),
+          maximumBytesRead: Math.min(
+            pageOpts.maximumBytesRead ?? Infinity,
+            ACTION_NEEDED_MAX_BYTES_READ,
+          ),
+        });
     }
 
     const byStatus = (storedStatus: Doc<"orders">["status"]) =>
@@ -649,14 +689,12 @@ async function requireOwnedBusiness(ctx: QueryCtx, businessId: Id<"businesses">)
   return { businessId: business._id, hasCoziAuthIdentity: viewer.hasCoziAuthIdentity };
 }
 
-async function businessOrderItem(
-  ctx: QueryCtx,
+function businessOrderItem(
   order: Doc<"orders">,
   now: number,
-  hasCoziAuthIdentity: boolean,
+  workflow: Awaited<ReturnType<typeof readOrderRefundWorkflow>>,
 ) {
   const deadline = orderDeadline(order);
-  const workflow = await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity);
 
   return {
     orderId: order._id,

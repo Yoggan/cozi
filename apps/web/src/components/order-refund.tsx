@@ -111,23 +111,37 @@ export function RefundAction<Result extends object | null | void>({
   children,
   confirm,
   enabled = true,
+  onDiscard,
   onSubmit,
 }: {
   label: string;
   children?: ReactNode;
   confirm?: string;
   enabled?: boolean;
+  onDiscard?: () => void;
   onSubmit: (data: FormData) => Promise<Result>;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
   const [submission, setSubmission] = useState(0);
+
+  function closeAndReset() {
+    if (details.current) {
+      details.current.open = false;
+    }
+
+    setOpen(false);
+    setHasDraft(false);
+    setSubmission((value) => value + 1);
+  }
 
   return (
     <details
       ref={details}
-      hidden={!enabled && !open}
+      hidden={!enabled && !open && !hasDraft}
       onToggle={(event) => setOpen(event.currentTarget.open)}
+      onChange={onDiscard && (() => setHasDraft(true))}
       className="rounded-md border bg-background px-3 py-2"
     >
       <summary className="cursor-pointer py-1 text-sm font-semibold">{label}</summary>
@@ -136,6 +150,10 @@ export function RefundAction<Result extends object | null | void>({
         className="mt-3"
         submit={confirm ?? label}
         onSubmit={async (data) => {
+          if (onDiscard) {
+            setHasDraft(true);
+          }
+
           const result = await onSubmit(data);
 
           if (result && "outcome" in result && result.outcome === "replayed") {
@@ -151,14 +169,22 @@ export function RefundAction<Result extends object | null | void>({
             toast.success("Cambios guardados");
           }
 
-          if (details.current) {
-            details.current.open = false;
-          }
-
-          setSubmission((value) => value + 1);
+          closeAndReset();
         }}
       >
         {children}
+        {hasDraft && onDiscard && (
+          <button
+            type="button"
+            className="justify-self-start text-sm underline"
+            onClick={() => {
+              onDiscard();
+              closeAndReset();
+            }}
+          >
+            Descartar borrador
+          </button>
+        )}
       </Form>
     </details>
   );
@@ -192,6 +218,7 @@ export function EvidenceUpload({
     <RefundAction
       label={label}
       enabled={enabled}
+      onDiscard={resetUploadKey}
       confirm={refundId ? "Vincular reembolso" : "Enviar archivos"}
       onSubmit={async (data) => {
         const files = await readFiles(data, allowed, !refundId);

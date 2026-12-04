@@ -24,23 +24,29 @@ export async function refreshSellerRefundAction(ctx: MutationCtx, orderId: Id<"o
 }
 
 const BACKFILL_BATCH_SIZE = 100;
+const BACKFILL_READ_RESERVE = 8 * 1024 * 1024;
 
 export const backfillSellerActions = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const orders = await ctx.db
+    const orders = ctx.db
       .query("orders")
       .withIndex("by_refundActionNeeded_and_businessId_and_status_and_createdAt", (q) =>
         q.eq("refundActionNeeded", undefined).gt("businessId", undefined),
-      )
-      .take(BACKFILL_BATCH_SIZE);
+      );
 
-    for (const order of orders) {
+    let processed = 0;
+
+    for await (const order of orders) {
       await updateSellerRefundAction(ctx, order);
-    }
+      processed += 1;
+      const { bytesRead } = await ctx.meta.getTransactionMetrics();
 
-    if (orders.length === BACKFILL_BATCH_SIZE) {
-      await ctx.scheduler.runAfter(0, internal.refunds.backfillSellerActions, {});
+      if (processed >= BACKFILL_BATCH_SIZE || bytesRead.remaining <= BACKFILL_READ_RESERVE) {
+        await ctx.scheduler.runAfter(0, internal.refunds.backfillSellerActions, {});
+
+        return;
+      }
     }
   },
 });
