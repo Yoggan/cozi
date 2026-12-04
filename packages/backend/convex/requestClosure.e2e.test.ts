@@ -461,10 +461,12 @@ describe("outstanding published attempts", () => {
     await charge(t, publicId, b);
     await settle(t, await paymentOf(t, a));
     await requester.client.mutation(api.requestClosure.stopCollecting, { orderId });
+    expect(await progress(requester, orderId)).toMatchObject({ closure: { state: "closing" } });
     await settle(t, await paymentOf(t, b));
 
     expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({ status: "paid" });
     expect(await checkout(t, publicId)).toMatchObject({ state: "paid", closure: null });
+    expect(await progress(requester, orderId)).toMatchObject({ closure: null });
     await expect(
       requester.client.mutation(api.requestClosure.createReplacement, { orderId }),
     ).rejects.toThrow("ya está pagado");
