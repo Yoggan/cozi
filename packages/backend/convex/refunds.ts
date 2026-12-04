@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { refundAuthUserId, refundViewer } from "./lib/refundIdentity";
+import { coziAuthUserId, refundViewer } from "./lib/refundIdentity";
 import {
   advanceSellerResponseDeadline,
   canLinkSellerRefund,
@@ -22,7 +22,7 @@ import {
   refundSettlement,
   refundTimeline,
   refundView,
-  refundWorkflowEnabled,
+  mockRefundWorkflowEnabled,
   refreshRefundCase,
   REFUND_PROVIDER_FOLLOW_UP_MS,
   REFUND_RECEIPT_REMINDER_LEAD_MS,
@@ -56,13 +56,13 @@ export const getViewerAccess = query({
   args: {},
   returns: v.object({ enabled: v.boolean(), canReview: v.boolean() }),
   handler: async (ctx) => {
-    const identity = refundWorkflowEnabled() ? await ctx.auth.getUserIdentity() : null;
+    const identity = mockRefundWorkflowEnabled() ? await ctx.auth.getUserIdentity() : null;
 
     const canReview =
       identity !== null && Boolean(await findRefundReviewer(ctx, identity.tokenIdentifier));
 
     return {
-      enabled: canReview || refundAuthUserId(identity) !== null,
+      enabled: canReview || coziAuthUserId(identity) !== null,
       canReview,
     };
   },
@@ -685,10 +685,11 @@ async function reviewEvidence(
     throw new ConvexError("No hay evidencia para revisar");
   }
 
-  // Only Support-authored summaries and separately reviewed redacted copies are released.
   const clean = summary?.trim();
 
-  if (summary !== null && (!clean || clean.length > 2000 || /\d(?:[\s.-]*\d){9}/.test(clean))) {
+  const bankNumberPattern = /\d(?:[\s.-]*\d){9}/;
+
+  if (summary !== null && (!clean || clean.length > 2000 || bankNumberPattern.test(clean))) {
     throw new ConvexError("Ingresa un resumen de hasta 2000 caracteres sin datos bancarios");
   }
 
@@ -768,6 +769,17 @@ export const checkEvidenceRelease = internalQuery({
   },
 });
 
+const pngSignatureStart = 0x89_50_4e_47;
+const pngSignatureEnd = 0x0d_0a_1a_0a;
+
+const pngChunk = {
+  IHDR: 0x49_48_44_52,
+  IEND: 0x49_45_4e_44,
+  IDAT: 0x49_44_41_54,
+  PLTE: 0x50_4c_54_45,
+  tRNS: 0x74_52_4e_53,
+};
+
 function isRedactedPng(buffer: ArrayBuffer) {
   if (buffer.byteLength < 45 || buffer.byteLength > 1024 * 1024) {
     return false;
@@ -776,10 +788,10 @@ function isRedactedPng(buffer: ArrayBuffer) {
   const view = new DataView(buffer);
 
   if (
-    view.getUint32(0) !== 0x89_50_4e_47 ||
-    view.getUint32(4) !== 0x0d_0a_1a_0a ||
+    view.getUint32(0) !== pngSignatureStart ||
+    view.getUint32(4) !== pngSignatureEnd ||
     view.getUint32(8) !== 13 ||
-    view.getUint32(12) !== 0x49_48_44_52
+    view.getUint32(12) !== pngChunk.IHDR
   ) {
     return false;
   }
@@ -802,16 +814,13 @@ function isRedactedPng(buffer: ArrayBuffer) {
       return false;
     }
 
-    if (type === 0x49_45_4e_44) {
-      // IEND
+    if (type === pngChunk.IEND) {
       return hasImageData && size === 0 && end === buffer.byteLength;
     }
 
-    if (type === 0x49_44_41_54) {
-      // IDAT
+    if (type === pngChunk.IDAT) {
       hasImageData = true;
-    } else if (type !== 0x50_4c_54_45 && type !== 0x74_52_4e_53) {
-      // PLTE and tRNS
+    } else if (type !== pngChunk.PLTE && type !== pngChunk.tRNS) {
       return false;
     }
 
@@ -923,23 +932,16 @@ async function requireRefundPayment(ctx: QueryCtx, refund: Doc<"refunds">) {
   }
 }
 
-const providerEventValidator = v.union(
-  v.literal("instruction_available"),
-  v.literal("transfer_sent"),
-);
-
 async function applyMockProviderEvent(
   ctx: MutationCtx,
   refund: Doc<"refunds">,
-  providerReference: string,
   event: "instruction_available" | "transfer_sent",
 ) {
   requireRefundWorkflow();
 
-  if (
-    providerReference !== `mock:${refund._id}` ||
-    (refund.providerReference && refund.providerReference !== providerReference)
-  ) {
+  const providerReference = `mock:${refund._id}`;
+
+  if (refund.providerReference && refund.providerReference !== providerReference) {
     throw new ConvexError("La referencia del reembolso no coincide");
   }
 
@@ -988,28 +990,13 @@ async function applyMockProviderEvent(
   return { applied: true, status: "sent" as const };
 }
 
-// An adapter may call this from trusted server code. No HTTP callback or live adapter is registered.
-export const recordProviderEvent = internalMutation({
-  args: { refundId: v.id("refunds"), providerReference: v.string(), event: providerEventValidator },
-  handler: async (ctx, { refundId, providerReference, event }) => {
-    requireRefundWorkflow();
-    const refund = await ctx.db.get("refunds", refundId);
-
-    if (!refund) {
-      throw new ConvexError("Reembolso no encontrado");
-    }
-
-    return applyMockProviderEvent(ctx, refund, providerReference, event);
-  },
-});
-
 export const issueMockInstruction = mutation({
   args: { publicId: v.string() },
   handler: async (ctx, { publicId }) => {
     const { order } = await assignedSupportCase(ctx, publicId);
     const refund = await requireOrderRefund(ctx, order._id);
 
-    return applyMockProviderEvent(ctx, refund, `mock:${refund._id}`, "instruction_available");
+    return applyMockProviderEvent(ctx, refund, "instruction_available");
   },
 });
 
@@ -1019,7 +1006,7 @@ export const markMockSent = mutation({
     const { order } = await assignedSupportCase(ctx, publicId);
     const refund = await requireOrderRefund(ctx, order._id);
 
-    return applyMockProviderEvent(ctx, refund, `mock:${refund._id}`, "transfer_sent");
+    return applyMockProviderEvent(ctx, refund, "transfer_sent");
   },
 });
 
@@ -1170,7 +1157,7 @@ const DEADLINE_BATCH = 100;
 export const advanceDeadlines = internalMutation({
   args: {},
   handler: async (ctx) => {
-    if (!refundWorkflowEnabled()) {
+    if (!mockRefundWorkflowEnabled()) {
       return;
     }
 
@@ -1226,7 +1213,7 @@ export const advanceDeadlines = internalMutation({
 export const materializePriorCases = internalMutation({
   args: {},
   handler: async (ctx) => {
-    if (!refundWorkflowEnabled()) {
+    if (!mockRefundWorkflowEnabled()) {
       return;
     }
 

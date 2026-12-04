@@ -9,7 +9,7 @@ import {
   orderRefund,
   orderRefundRequest,
   orderRefundSupportCase,
-  refundWorkflowEnabled,
+  mockRefundWorkflowEnabled,
 } from "./lib/refundWorkflow";
 
 const defaults = { businessMessages: false, paidOrders: false };
@@ -230,7 +230,7 @@ async function getTarget(
   }
 
   if (source.kind === "refundProposalReminder") {
-    if (!refundWorkflowEnabled()) {
+    if (!mockRefundWorkflowEnabled()) {
       return null;
     }
 
@@ -249,7 +249,7 @@ async function getTarget(
   }
 
   if (source.kind === "refundUpdate") {
-    if (!refundWorkflowEnabled()) {
+    if (!mockRefundWorkflowEnabled()) {
       return null;
     }
 

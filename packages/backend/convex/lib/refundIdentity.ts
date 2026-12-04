@@ -3,9 +3,7 @@ import type { UserIdentity } from "convex/server";
 import { env } from "../_generated/server";
 import type { QueryCtx } from "../_generated/server";
 
-// Cozi profiles store the Better Auth user ID. Only that provider's canonical token
-// identifier can be mapped back to the legacy profile key.
-export function refundAuthUserId(identity: UserIdentity | null) {
+export function coziAuthUserId(identity: UserIdentity | null) {
   const issuer = env.CONVEX_SITE_URL;
 
   if (!issuer || !identity || identity.issuer !== issuer) {
@@ -16,7 +14,7 @@ export function refundAuthUserId(identity: UserIdentity | null) {
 }
 
 export async function refundViewer(ctx: QueryCtx) {
-  const authUserId = refundAuthUserId(await ctx.auth.getUserIdentity());
+  const authUserId = coziAuthUserId(await ctx.auth.getUserIdentity());
 
   return authUserId
     ? ctx.db

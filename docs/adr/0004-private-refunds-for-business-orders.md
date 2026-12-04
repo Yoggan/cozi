@@ -20,7 +20,7 @@ Both parties can see shared case evidence. Support requests sensitive bank docum
 
 ## Authenticated API for the order and Support screens
 
-The workflow is available when `PEY_MODE=mock`. The provider simulator issues a seller authorization step and records when a simulated transfer was sent. It uses the original order and payment binding. The internal `refunds.recordProviderEvent` accepts only the matching mock reference. A live provider and its authenticated event mapping are part of #74.
+The workflow is available when `PEY_MODE=mock`. The provider simulator uses the original order and payment binding when assigned Support issues an authorization step or marks a simulated transfer sent. Provider privacy verification is tracked in #74. Live integration is tracked in #71.
 
 - `orders.getByPublicId` returns `refundEligibility` with the full payment amount, `canRequest` and `canStart`. It returns distinct `refundRequest` and `refund` records, each with a status and timeline. The request includes the seller's response deadline, alternative, escalation reason, linked refund ID and Support decision where applicable. `financialStatus` reports `unpaid`, `paid`, `refund_sent` or `refunded` alongside the existing fulfillment `status`.
 - `refund` reports `approved`, `awaiting_seller_action`, `processing`, `sent` or `refunded`. The seller sees the mock authorization instruction while action is due. Both participants see the seller deadline, receipt deadline, follow-up status and the receipt summary once sent. The summary contains the full amount, currency, sent and confirmed timestamps, and who confirmed receipt.

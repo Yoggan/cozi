@@ -19,7 +19,7 @@ import { normalizeHistoryPaginationOpts } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
-import { refundAuthUserId, refundViewer } from "./lib/refundIdentity";
+import { coziAuthUserId, refundViewer } from "./lib/refundIdentity";
 import {
   advanceSellerResponseDeadline,
   canLinkSellerRefund,
@@ -33,7 +33,7 @@ import {
   refundSettlement,
   refundTimeline,
   refundView,
-  refundWorkflowEnabled,
+  mockRefundWorkflowEnabled,
   refreshRefundCase,
   requireRefundWorkflow,
   sellerResponseDeadline,
@@ -133,7 +133,7 @@ async function getViewer(ctx: QueryCtx | MutationCtx) {
   return {
     user,
     handle: handle?.handle ?? null,
-    refundIdentity: refundAuthUserId(identity) !== null,
+    hasCoziAuthIdentity: coziAuthUserId(identity) !== null,
   };
 }
 
@@ -728,7 +728,7 @@ export const reopenRefundRequest = mutation({
 export const advanceRefundRequestDeadlines = internalMutation({
   args: {},
   handler: async (ctx) => {
-    if (!refundWorkflowEnabled()) {
+    if (!mockRefundWorkflowEnabled()) {
       return;
     }
 
@@ -885,11 +885,13 @@ export const getByPublicId = query({
     const activeSplit = splits.find((split) => split.status !== "cancelled") ?? null;
     const deadline = orderDeadline(order);
 
-    const workflow = await readOrderRefundWorkflow(ctx, order, viewer.refundIdentity);
+    const workflow = await readOrderRefundWorkflow(ctx, order, viewer.hasCoziAuthIdentity);
     const { request: refundRequest, refund, supportCase } = workflow;
 
     const refundablePayment =
-      viewer.refundIdentity && refundWorkflowEnabled() ? await refundSettlement(ctx, order) : null;
+      viewer.hasCoziAuthIdentity && mockRefundWorkflowEnabled()
+        ? await refundSettlement(ctx, order)
+        : null;
 
     const reviews = supportCase ? await refundEvidenceReviews(ctx, order._id) : [];
     const intakeReviewed = reviews.some((review) => review.source.kind === "buyer_intake");
@@ -984,7 +986,6 @@ export const getByPublicId = query({
               : null,
             timeline: refundTimeline(refundRequest),
             amountCents: refundRequest.amountCents,
-            // Unreviewed case material may contain bank details. Never mint a download URL here.
             reasonCode: refundRequest.reasonCode ?? null,
             reason: isBuyer ? refundRequest.reason : null,
             notes: isBuyer ? refundRequest.notes : releasedSummary("buyer_intake"),
@@ -1030,7 +1031,7 @@ export const listBusinessOrders = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { businessId, refundIdentity } = await requireOwnedBusiness(ctx, args.businessId);
+    const { businessId, hasCoziAuthIdentity } = await requireOwnedBusiness(ctx, args.businessId);
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 20), 1), 50);
     const statusFilter = args.status;
 
@@ -1059,7 +1060,9 @@ export const listBusinessOrders = query({
       )
       .slice(0, limit);
 
-    return Promise.all(matching.map((order) => businessOrderItem(ctx, order, now, refundIdentity)));
+    return Promise.all(
+      matching.map((order) => businessOrderItem(ctx, order, now, hasCoziAuthIdentity)),
+    );
   },
 });
 
@@ -1095,7 +1098,7 @@ export const listBusinessOrdersPage = query({
     }),
   ),
   handler: async (ctx, args) => {
-    const { businessId, refundIdentity } = await requireOwnedBusiness(ctx, args.businessId);
+    const { businessId, hasCoziAuthIdentity } = await requireOwnedBusiness(ctx, args.businessId);
     const orders = stream(ctx.db, schema).query("orders");
     const { status, asOf, paginationOpts, refundActionNeeded } = args;
 
@@ -1130,7 +1133,7 @@ export const listBusinessOrdersPage = query({
     const visible = refundActionNeeded
       ? matches.filterWith(
           async (order) =>
-            (await readOrderRefundWorkflow(ctx, order, refundIdentity)).sellerActionNeeded,
+            (await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity)).sellerActionNeeded,
         )
       : matches;
 
@@ -1139,7 +1142,7 @@ export const listBusinessOrdersPage = query({
     return {
       ...result,
       page: await Promise.all(
-        result.page.map((order) => businessOrderItem(ctx, order, asOf, refundIdentity)),
+        result.page.map((order) => businessOrderItem(ctx, order, asOf, hasCoziAuthIdentity)),
       ),
     };
   },
@@ -1153,17 +1156,17 @@ async function requireOwnedBusiness(ctx: QueryCtx, businessId: Id<"businesses">)
     throw new ConvexError("Negocio no encontrado");
   }
 
-  return { businessId: business._id, refundIdentity: viewer.refundIdentity };
+  return { businessId: business._id, hasCoziAuthIdentity: viewer.hasCoziAuthIdentity };
 }
 
 async function businessOrderItem(
   ctx: QueryCtx,
   order: Doc<"orders">,
   now: number,
-  refundIdentity: boolean,
+  hasCoziAuthIdentity: boolean,
 ) {
   const deadline = orderDeadline(order);
-  const workflow = await readOrderRefundWorkflow(ctx, order, refundIdentity);
+  const workflow = await readOrderRefundWorkflow(ctx, order, hasCoziAuthIdentity);
 
   return {
     orderId: order._id,

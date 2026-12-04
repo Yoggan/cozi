@@ -5,13 +5,12 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isExplicitMockMode } from "../pey/client";
 import { isOrderPaid } from "./stateMachines";
 
-export function refundWorkflowEnabled() {
-  // Real settlement remains disabled until the bank/provider route is verified.
+export function mockRefundWorkflowEnabled() {
   return isExplicitMockMode();
 }
 
 export function requireRefundWorkflow() {
-  if (!refundWorkflowEnabled()) {
+  if (!mockRefundWorkflowEnabled()) {
     throw new ConvexError("Las solicitudes de reembolso aún no están disponibles");
   }
 }
@@ -236,10 +235,10 @@ export function refundEvidenceReviews(ctx: QueryCtx, orderId: Id<"orders">) {
 export async function readOrderRefundWorkflow(
   ctx: QueryCtx,
   order: Doc<"orders">,
-  refundIdentity: boolean,
+  hasCoziAuthIdentity: boolean,
 ) {
   const [request, refund, supportCase] =
-    refundIdentity && order.businessId && refundWorkflowEnabled()
+    hasCoziAuthIdentity && order.businessId && mockRefundWorkflowEnabled()
       ? await Promise.all([
           orderRefundRequest(ctx, order._id),
           orderRefund(ctx, order._id),

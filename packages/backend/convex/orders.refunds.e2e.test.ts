@@ -142,7 +142,8 @@ test("live mode hides eligibility and existing requests and blocks participant a
   const { t, buyer, seller, publicId } = order;
   const support = await refundSupport(t);
   await submitRequest(order);
-  const { refundId } = await seller.client.mutation(api.refunds.startRefund, { publicId });
+  await seller.client.mutation(api.refunds.startRefund, { publicId });
+  await support.mutation(api.refunds.claimSupportCase, { publicId });
   vi.stubEnv("PEY_MODE", "live");
 
   await expect(submitRequest(order)).rejects.toThrow("aún no están disponibles");
@@ -159,13 +160,9 @@ test("live mode hides eligibility and existing requests and blocks participant a
     refundActionNeeded: false,
   });
   await expect(support.query(api.refunds.getSupportCase, { publicId })).rejects.toThrow();
-  await expect(
-    t.mutation(internal.refunds.recordProviderEvent, {
-      refundId,
-      providerReference: `mock:${refundId}`,
-      event: "instruction_available",
-    }),
-  ).rejects.toThrow("aún no están disponibles");
+  await expect(support.mutation(api.refunds.issueMockInstruction, { publicId })).rejects.toThrow(
+    "aún no están disponibles",
+  );
 });
 
 test("a seller decline sends the buyer's request to Support review", async () => {
