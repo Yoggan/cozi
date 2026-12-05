@@ -213,6 +213,31 @@ describe("releasing an abandoned share", () => {
     expect((await claim(t, publicId, "6449990000", 50_000)).status).toBe("unavailable");
   });
 
+  test("the first claim locks the terms even after every share becomes available again", async () => {
+    const t = createTestBackend();
+    const { publicId, orderId, requester } = await setup(t, 2);
+    const old = await claimed(t, publicId, PHONE_A, 50_000);
+
+    await age(t, SHARE_ABANDONED_MS + 1000);
+    expect((await claim(t, publicId, PHONE_B, 40_000)).status).toBe("unavailable");
+    expect(await getShare(t, publicId, old)).toBeNull();
+    expect(await available(t, publicId)).toEqual([{ amountCents: 50_000, available: 2 }]);
+
+    await expect(
+      requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        amountsCents: [40_000, 60_000],
+      }),
+    ).rejects.toThrow("ya no se pueden cambiar");
+    expect(
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        orderId,
+        displayNow: Date.now(),
+      }),
+    ).toMatchObject({ reservedCount: 0, hasClaim: true });
+    expect((await claim(t, publicId, PHONE_B, 50_000)).status).toBe("claimed");
+  });
+
   test("a published QR is never released by time, a local expiry or a failed/expired report", async () => {
     const t = createTestBackend();
     const { publicId } = await setup(t, 2);
