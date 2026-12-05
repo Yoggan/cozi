@@ -542,7 +542,7 @@ export const getOrder = query({
 
     // Un intento fallido no debe reaparecer como link pagable.
     const payment = isOrderPaid(order.status)
-      ? latestPayment
+      ? ((order.paymentId ? await ctx.db.get(order.paymentId) : null) ?? latestPayment)
       : await findActivePayment(ctx.db, order._id);
 
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id);

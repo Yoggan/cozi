@@ -84,8 +84,10 @@ export interface NormalizedPeyWebhook {
   eventId: string;
   type: string;
   references: Array<string>;
+  transactionId: string | null;
   status: PaymentStatus | null;
   amountCents: number | null;
+  paidAt: number | null;
   currency: string | null;
 }
 
@@ -146,6 +148,7 @@ export interface PeyPaymentUpdate {
   amountCents?: number;
   paidAt?: number;
   failureReason?: string;
+  transactionId?: string;
 }
 
 /** Referencias mínimas para consultar el estado real de un pago. */

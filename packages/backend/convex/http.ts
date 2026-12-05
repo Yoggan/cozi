@@ -148,8 +148,10 @@ http.route({
         type: event.type,
         payloadHash,
         references: event.references,
+        transactionId: event.transactionId ?? undefined,
         status: event.status ?? undefined,
         amountCents: event.amountCents ?? undefined,
+        paidAt: event.paidAt ?? undefined,
         currency: event.currency ?? undefined,
       });
 
