@@ -72,7 +72,6 @@ export async function splitProgress(ctx: QueryCtx, parent: Doc<"orders">, now: n
 
   return {
     groupSize: rows.length,
-    hasClaim: shares.some((share) => share.claimId !== undefined),
     shares: rows,
     confirmedCents,
     confirmedCount: paid.length,
