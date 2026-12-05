@@ -156,15 +156,20 @@ function GuestCheckoutPage() {
             ...input,
           });
 
-          if (result.status === "unavailable") {
-            return "unavailable";
+          try {
+            if (result.status !== "unavailable") {
+              window.localStorage.setItem(tokenKey, result.sessionToken);
+            }
+
+            if (window.localStorage.getItem(keyName) === operationKey) {
+              window.localStorage.removeItem(keyName);
+            }
+          } catch {
+            // Private mode: this page keeps the session in memory.
           }
 
-          try {
-            window.localStorage.setItem(tokenKey, result.sessionToken);
-            window.localStorage.removeItem(keyName);
-          } catch {
-            // Private mode: this page keeps the new session in memory.
+          if (result.status === "unavailable") {
+            return "unavailable";
           }
 
           setToken(result.sessionToken);

@@ -283,18 +283,20 @@ async function releaseAbandoned(ctx: MutationCtx, parentId: Id<"orders">, now: n
   }
 }
 
-/** The phone's live claim: the unpaid one if any (it resumes), else the latest. Released ones are gone. */
+/** Finds the phone's unpaid claim or latest paid claim, and keeps its full history for retries. */
 async function currentClaim(ctx: MutationCtx, parentId: Id<"orders">, phoneHash: string) {
-  const claims = (
-    await ctx.db
-      .query("requestClaims")
-      .withIndex("by_parent_phone", (q) => q.eq("parentId", parentId).eq("phoneHash", phoneHash))
-      .collect()
-  ).filter((claim) => claim.releasedAt === undefined);
+  const claims = await ctx.db
+    .query("requestClaims")
+    .withIndex("by_parent_phone", (q) => q.eq("parentId", parentId).eq("phoneHash", phoneHash))
+    .collect();
 
   let latest: Doc<"requestClaims"> | null = null;
 
   for (const claim of claims) {
+    if (claim.releasedAt !== undefined) {
+      continue;
+    }
+
     const order = await ctx.db.get(claim.shareOrderId);
 
     if (order && !isOrderPaid(order.status)) {
@@ -496,10 +498,17 @@ export const claimAnotherShare = mutation({
     };
 
     const { open, claim: current, claims } = await currentClaim(ctx, parent._id, claim.phoneHash);
-    const repeated = claims.find((item) => item.operationKey === args.operationKey);
+
+    const repeated = claims.find(
+      (item) => item.operationKey === args.operationKey && item.releasedAt === undefined,
+    );
 
     if (repeated) {
       return await resume(repeated);
+    }
+
+    if (claims.some((item) => item.operationKey === args.operationKey)) {
+      return { status: "unavailable" as const };
     }
 
     if (open && current) {
@@ -509,7 +518,7 @@ export const claimAnotherShare = mutation({
     let paidCents = 0;
 
     for (const item of claims) {
-      const order = await ctx.db.get(item.shareOrderId);
+      const order = item.releasedAt === undefined ? await ctx.db.get(item.shareOrderId) : null;
 
       if (order && isOrderPaid(order.status)) {
         paidCents += order.totalCents;
