@@ -460,6 +460,49 @@ describe("Out-of-order and superseded charges", () => {
     expect((await getOrder(t, orderId)).paymentId).toBe(second.paymentId);
   });
 
+  test("two distinct transactions on the same CoDi QR retain the extra receipt and let the seller mark it returned", async () => {
+    const t = createTestBackend();
+    const { sender, receiver, publicId, orderId } = await setupSend(t);
+
+    const qr = await chargeQr(sender.client, orderId);
+    const anchor = await getPayment(t, qr.paymentId);
+
+    const first = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: { codiQrId: anchor.peyCodiId, transactionId: "tx_qr_1", amount: 250, currency: "MXN" },
+    });
+
+    expect(first.body).toEqual({ ok: true, outcome: "processed" });
+
+    const second = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: { codiQrId: anchor.peyCodiId, transactionId: "tx_qr_2", amount: 250, currency: "MXN" },
+    });
+
+    expect(second.body).toEqual({ ok: true, outcome: "settlement_exception" });
+
+    const view = await receiver.client.query(api.orders.getByPublicId, { publicId });
+    expect(view?.status).toBe("paid");
+    expect(view?.payment?.paymentId).toBe(qr.paymentId);
+    expect(view?.duplicatePayments).toHaveLength(1);
+
+    const duplicatePaymentId = view!.duplicatePayments[0]!.paymentId;
+    expect(duplicatePaymentId).not.toBe(qr.paymentId);
+    expect((await getPayment(t, duplicatePaymentId)).peyTransactionId).toBe("tx_qr_2");
+
+    await receiver.client.mutation(api.orders.markDuplicatePaymentReturned, {
+      paymentId: duplicatePaymentId,
+    });
+
+    const returned = await getPayment(t, duplicatePaymentId);
+    expect(returned).toMatchObject({
+      status: "refunded",
+      peyTransactionId: "tx_qr_2",
+    });
+    expect(returned.settlementException).toBeUndefined();
+    expect((await getPayment(t, qr.paymentId)).status).toBe("succeeded");
+  });
+
   test("a closed legacy payment link that is paid after the CoDi charge flags the CoDi payment", async () => {
     const t = createTestBackend();
     const { sender, orderId } = await setupSend(t);

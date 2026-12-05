@@ -114,7 +114,7 @@ async function settlePayment(
   ctx: MutationCtx,
   payment: Doc<"payments">,
   status: PaymentStatus,
-  options: { paidAt?: number; failureReason?: string } = {},
+  options: { paidAt?: number; failureReason?: string; peyTransactionId?: string } = {},
 ): Promise<{ settlementException?: SettlementExceptionKind }> {
   if (status === "pending") {
     return {};
@@ -171,6 +171,10 @@ async function settlePayment(
   await ctx.db.patch(payment._id, {
     ...clearReconciliation,
     status,
+    peyTransactionId:
+      status === "succeeded"
+        ? (options.peyTransactionId ?? payment.peyTransactionId)
+        : payment.peyTransactionId,
     paidAt:
       status === "succeeded"
         ? (options.paidAt ?? now)
@@ -204,14 +208,16 @@ async function settlePayment(
         orderId: order._id,
       });
 
-      await ctx.db.patch(order._id, {
-        settlementException: {
-          kind: "succeeded_after_release",
-          paymentId: payment._id,
-          detectedAt: now,
-        },
-        updatedAt: now,
-      });
+      if (!order.settlementException) {
+        await ctx.db.patch(order._id, {
+          settlementException: {
+            kind: "succeeded_after_release",
+            paymentId: payment._id,
+            detectedAt: now,
+          },
+          updatedAt: now,
+        });
+      }
 
       return { settlementException: "succeeded_after_release" };
     }
@@ -735,6 +741,7 @@ export const applyProviderStatus = internalMutation({
     amountCents: v.optional(v.number()),
     paidAt: v.optional(v.number()),
     failureReason: v.optional(v.string()),
+    transactionId: v.optional(v.string()),
     reconciliationAttempt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -763,6 +770,7 @@ export const applyProviderStatus = internalMutation({
       await settlePayment(ctx, payment, args.status, {
         paidAt: args.paidAt,
         failureReason: args.failureReason,
+        peyTransactionId: args.transactionId,
       });
     }
 
@@ -1014,8 +1022,10 @@ export const ingestWebhookEvent = internalMutation({
     type: v.string(),
     payloadHash: v.string(),
     references: v.array(v.string()),
+    transactionId: v.optional(v.string()),
     status: v.optional(paymentStatusValidator),
     amountCents: v.optional(v.number()),
+    paidAt: v.optional(v.number()),
     currency: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -1075,7 +1085,14 @@ export const ingestWebhookEvent = internalMutation({
       return { outcome: "ignored" as const };
     }
 
-    const payment = await findPaymentByReferences(ctx.db, args.references);
+    const byTransaction = args.transactionId
+      ? await ctx.db
+          .query("payments")
+          .withIndex("by_pey_transaction_id", (q) => q.eq("peyTransactionId", args.transactionId))
+          .first()
+      : null;
+
+    const payment = byTransaction ?? (await findPaymentByReferences(ctx.db, args.references));
 
     if (!payment) {
       // La acción pudo no haber guardado aún las referencias. Pey reintenta.
@@ -1138,7 +1155,65 @@ export const ingestWebhookEvent = internalMutation({
     let settlementException: SettlementExceptionKind | undefined;
 
     if (!isLinkTransactionFailure) {
-      const settled = await settlePayment(ctx, payment, args.status);
+      let target = payment;
+
+      if (
+        args.status === "succeeded" &&
+        args.transactionId &&
+        (payment.status === "succeeded" || payment.status === "refunded")
+      ) {
+        if (!payment.peyTransactionId) {
+          await ctx.db.patch(payment._id, { peyTransactionId: args.transactionId });
+        } else if (
+          payment.method === "codi_qr" &&
+          payment.peyTransactionId !== args.transactionId
+        ) {
+          // Pey allows multiple bank transfers on the same CoDi QR before expiry, each with
+          // a distinct transactionId. Retain every additional receipt for Support while
+          // keeping the Order/Share counted once.
+          const attemptId = `pey_qr_tx:${payment.peyCodiId ?? payment._id}:${args.transactionId}`;
+
+          const existingDuplicate = await ctx.db
+            .query("payments")
+            .withIndex("by_attempt_id", (q) => q.eq("attemptId", attemptId))
+            .unique();
+
+          if (existingDuplicate) {
+            target = existingDuplicate;
+          } else {
+            const duplicateId = await ctx.db.insert("payments", {
+              orderId: payment.orderId,
+              invoiceId: payment.invoiceId,
+              businessId: payment.businessId,
+              attemptId,
+              bankAccountId: payment.bankAccountId,
+              method: payment.method,
+              guestNotification: payment.guestNotification,
+              status: "pending",
+              amountCents: args.amountCents ?? payment.amountCents,
+              currency: payment.currency,
+              peyCodiId: payment.peyCodiId,
+              peyTransactionId: args.transactionId,
+              createdAt: now,
+              updatedAt: now,
+            });
+
+            const inserted = await ctx.db.get(duplicateId);
+
+            if (!inserted) {
+              throw new Error("No se pudo registrar el pago duplicado");
+            }
+
+            target = inserted;
+          }
+        }
+      }
+
+      const settled = await settlePayment(ctx, target, args.status, {
+        paidAt: args.paidAt,
+        peyTransactionId: args.transactionId,
+      });
+
       settlementException = settled.settlementException;
     }
 

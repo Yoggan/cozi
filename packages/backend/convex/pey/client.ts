@@ -473,5 +473,6 @@ function toUpdate(transaction: PeyPaymentUpdate): PeyPaymentUpdate {
     amountCents: transaction.amountCents,
     paidAt: transaction.paidAt,
     failureReason: transaction.failureReason,
+    transactionId: transaction.transactionId,
   };
 }

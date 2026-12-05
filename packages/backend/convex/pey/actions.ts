@@ -230,6 +230,7 @@ async function refreshPaymentRecord(
     amountCents: remote.amountCents,
     paidAt: remote.paidAt,
     failureReason: remote.failureReason,
+    transactionId: remote.transactionId,
   });
 
   if (result.settlementException) {

@@ -188,6 +188,7 @@ export const getRefreshTarget = internalQuery({
     // The attempt that may still settle is the one to ask Pey about, not merely the newest.
     return (
       (await findUnresolvedPayment(ctx.db, order._id, Date.now())) ??
+      (order.paymentId ? await ctx.db.get(order.paymentId) : null) ??
       (await latestPayment(ctx, order))
     );
   },

@@ -17,6 +17,7 @@ test("reads Pey's flat CoDi payload amount in pesos as exact centavos", () => {
         amount,
         codiQrId: "35a13c183a",
         transactionId: "01M3QR8H0RH0XBCKYYD242YXNV",
+        datePaid: 1_790_724_818,
       },
       "hash",
       "msg_1",
@@ -26,6 +27,8 @@ test("reads Pey's flat CoDi payload amount in pesos as exact centavos", () => {
       eventId: "msg_1",
       status: "succeeded",
       amountCents: cents,
+      transactionId: "01M3QR8H0RH0XBCKYYD242YXNV",
+      paidAt: 1_790_724_818 * 1000,
       references: ["35a13c183a", "01M3QR8H0RH0XBCKYYD242YXNV"],
     });
   }
