@@ -325,6 +325,89 @@ describe("guest checkout opt-in", () => {
 });
 
 describe("guest checkout for an unassigned Request", () => {
+  test("corrects the total on the same link and charges only the newly confirmed amount", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t);
+
+    const checkout = () =>
+      t.query(api.guestCheckout.getCheckout, { publicId, displayNow: Date.now() });
+
+    await expect(checkout()).resolves.toMatchObject({ totalCents: 75_000 });
+    await requester.client.mutation(api.p2p.correctRequestTotal, { orderId, totalCents: 80_001 });
+    await expect(checkout()).resolves.toMatchObject({
+      publicId,
+      totalCents: 80_001,
+      outstandingCents: 80_001,
+    });
+
+    await expect(t.action(api.pey.actions.createGuestCodiCharge, { publicId })).rejects.toThrow(
+      "Cambió el monto",
+    );
+    await expect(
+      t.action(api.pey.actions.createGuestCodiCharge, { publicId, expectedAmountCents: 75_000 }),
+    ).rejects.toThrow("Cambió el monto");
+    await expect(
+      t.action(api.pey.actions.createGuestPushCharge, {
+        publicId,
+        expectedAmountCents: 75_000,
+        phone: "6441234567",
+        optIn: true,
+      }),
+    ).rejects.toThrow("Cambió el monto");
+    expect(await payments(t)).toHaveLength(0);
+
+    await t.action(api.pey.actions.createGuestCodiCharge, {
+      publicId,
+      expectedAmountCents: 80_001,
+    });
+    await qrPaid(t, 800.01);
+    await expect(checkout()).resolves.toMatchObject({
+      state: "paid",
+      confirmedCents: 80_001,
+      outstandingCents: 0,
+    });
+  });
+
+  test("a published QR still blocks a total correction after local expiry", async () => {
+    const t = createTestBackend();
+    const { requester, publicId, orderId } = await setupRequest(t);
+    await t.action(api.pey.actions.createGuestCodiCharge, { publicId });
+    await lapseQr(t, 1000);
+
+    await expect(
+      requester.client.mutation(api.p2p.correctRequestTotal, { orderId, totalCents: 80_001 }),
+    ).rejects.toThrow("todavía podría pagarse");
+    expect(await payments(t)).toHaveLength(1);
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { publicId, displayNow: Date.now() }),
+    ).resolves.toMatchObject({ totalCents: 75_000, unresolved: true });
+
+    await qrPaid(t, 750);
+    await expect(
+      t.query(api.guestCheckout.getCheckout, { publicId, displayNow: Date.now() }),
+    ).resolves.toMatchObject({ state: "paid", confirmedCents: 75_000 });
+  });
+
+  test("correction and payment initiation recheck the same total in the write transaction", async () => {
+    const t = createTestBackend();
+    const { requester, orderId } = await setupRequest(t);
+
+    const correct = () =>
+      requester.client.mutation(api.p2p.correctRequestTotal, { orderId, totalCents: 80_001 });
+
+    const first = await issue(t, orderId, "before_correction");
+
+    await expect(correct()).rejects.toThrow("todavía podría pagarse");
+    await t.run((ctx) =>
+      ctx.db.patch(first.payment._id, { createdAt: Date.now() - 24 * 60 * 60_000 }),
+    );
+    await expect(correct()).resolves.toBeNull();
+    await expect(issue(t, orderId, "stale_after_correction")).rejects.toThrow(
+      "El monto no coincide",
+    );
+    expect(await payments(t)).toMatchObject([{ status: "failed", amountCents: 75_000 }]);
+  });
+
   test("a guest reads the summary without signing in and opening it creates no attempt", async () => {
     const t = createTestBackend();
     const { publicId } = await setupRequest(t);

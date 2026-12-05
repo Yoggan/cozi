@@ -99,10 +99,10 @@ function GuestCheckoutPage() {
       key={publicId}
       checkout={checkout}
       onStart={async () => {
-        await start({ publicId, supportsQrString: true });
+        await start({ publicId, expectedAmountCents: checkout.totalCents, supportsQrString: true });
       }}
       onNotify={async (phone) => {
-        await notify({ publicId, phone, optIn: true });
+        await notify({ publicId, expectedAmountCents: checkout.totalCents, phone, optIn: true });
       }}
       onRefresh={async () => {
         await refresh({ publicId });
