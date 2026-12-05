@@ -63,33 +63,61 @@ test("a paid order with a mismatched settlement cannot accept a full refund requ
   });
 });
 
-test("live mode hides eligibility and existing requests and blocks participant actions", async () => {
-  const order = await paidBusinessOrder();
-  const { t, buyer, seller, publicId } = order;
-  const support = await refundSupport(t);
-  await submitRequest(order);
-  await seller.client.mutation(api.refunds.startRefund, { publicId });
-  await support.mutation(api.refunds.claimSupportCase, { publicId });
-  vi.stubEnv("PEY_MODE", "live");
+test.each(["live", undefined])(
+  "Pey mode %s hides and blocks both refund entry points",
+  async (mode) => {
+    const order = await paidBusinessOrder();
+    const { t, buyer, seller, publicId, business } = order;
+    const support = await refundSupport(t);
+    const newOrder = await placePaidBusinessOrder(t, buyer, business);
+    await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject(
+      {
+        refundEligibility: { canRequest: true, canStart: false },
+      },
+    );
+    await expect(
+      seller.client.query(api.orders.getByPublicId, { publicId }),
+    ).resolves.toMatchObject({
+      refundEligibility: { canRequest: false, canStart: true },
+    });
 
-  await expect(submitRequest(order)).rejects.toThrow("aún no están disponibles");
-  await expect(
-    seller.client.mutation(api.orders.respondToRefundRequest, {
-      publicId,
-      decision: { kind: "approve" },
-    }),
-  ).rejects.toThrow("aún no están disponibles");
-  await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject({
-    refundEligibility: null,
-    refundRequest: null,
-    refund: null,
-    refundActionNeeded: false,
-  });
-  await expect(support.query(api.refunds.getSupportCase, { publicId })).rejects.toThrow();
-  await expect(support.mutation(api.refunds.issueMockInstruction, { publicId })).rejects.toThrow(
-    "aún no están disponibles",
-  );
-});
+    await submitRequest(order);
+    await seller.client.mutation(api.refunds.startRefund, { publicId });
+    await support.mutation(api.refunds.claimSupportCase, { publicId });
+    vi.stubEnv("PEY_MODE", mode);
+
+    await expect(submitRequest({ ...order, ...newOrder })).rejects.toThrow(
+      "aún no están disponibles",
+    );
+    await expect(
+      seller.client.mutation(api.refunds.startRefund, { publicId: newOrder.publicId }),
+    ).rejects.toThrow("aún no están disponibles");
+    await expect(
+      seller.client.mutation(api.orders.respondToRefundRequest, {
+        publicId,
+        decision: { kind: "approve" },
+      }),
+    ).rejects.toThrow("aún no están disponibles");
+
+    const hiddenRefundDetails = {
+      refundEligibility: null,
+      refundRequest: null,
+      refund: null,
+      refundActionNeeded: false,
+    };
+
+    await expect(buyer.client.query(api.orders.getByPublicId, { publicId })).resolves.toMatchObject(
+      hiddenRefundDetails,
+    );
+    await expect(
+      seller.client.query(api.orders.getByPublicId, { publicId }),
+    ).resolves.toMatchObject(hiddenRefundDetails);
+    await expect(support.query(api.refunds.getSupportCase, { publicId })).rejects.toThrow();
+    await expect(support.mutation(api.refunds.issueMockInstruction, { publicId })).rejects.toThrow(
+      "aún no están disponibles",
+    );
+  },
+);
 
 test("a seller decline sends the buyer's request to Support review", async () => {
   const order = await paidBusinessOrder();
