@@ -17,6 +17,7 @@ import {
   isReleasedShare,
   settleRequestShare,
 } from "../lib/requestClosure";
+import { neverIssued } from "../lib/shareRelease";
 import {
   BANK_ACCOUNT_TRANSITIONS,
   BILL_SPLIT_TRANSITIONS,
@@ -406,7 +407,7 @@ async function reconcileOrderInventoryOnSettlement(
 
 /**
  * A QR that never got a Pey reference was never shown to anyone; close it so a late publish
- * cannot make a second code payable. Used when a Request becomes (or already is) public.
+ * cannot make a second code payable. A push can reach the bank before its Pey reference arrives.
  */
 export async function closeUnpublishedAttempts(ctx: MutationCtx, orderId: Id<"orders">) {
   const attempts = await ctx.db
@@ -415,7 +416,7 @@ export async function closeUnpublishedAttempts(ctx: MutationCtx, orderId: Id<"or
     .collect();
 
   for (const payment of attempts) {
-    if (payment.status === "pending" && !payment.peyReference) {
+    if (payment.status === "pending" && neverIssued(payment)) {
       await settlePayment(ctx, payment, "failed", {
         failureReason: "Intento sin publicar cerrado antes de reemplazarlo",
       });

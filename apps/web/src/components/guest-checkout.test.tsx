@@ -3,6 +3,7 @@ import { it } from "node:test";
 
 import { GuestCheckout } from "./guest-checkout.tsx";
 import type { GuestCheckoutData } from "./guest-checkout.tsx";
+import { NotificationOptIn } from "./guest-payment.tsx";
 import type { SplitGuest } from "./guest-split.tsx";
 import { renderSection } from "./landing/test-utils.tsx";
 
@@ -115,6 +116,24 @@ void it("labels the explicit development stub so nobody mistakes it for a real c
   assert.match(await render({ mock: true }), /Modo de pruebas/);
   assert.doesNotMatch(await render({}), /Modo de pruebas/);
   assert.doesNotMatch(await render({ mock: true, state: "paid" }), /Modo de pruebas/);
+});
+
+void it("offers a verified phone only when supplied and keeps opt-in explicit", async () => {
+  const full = await render({ mock: true, pushAvailable: true });
+
+  assert.match(full, /¿No puedes importar el QR\?/);
+  assert.doesNotMatch(full, /Usar mi número verificado/);
+
+  const verifiedPhone = "0000000000";
+
+  const split = await renderSection(
+    <NotificationOptIn verifiedPhone={verifiedPhone} onSend={async () => undefined} />,
+  );
+
+  assert.match(split, /type="checkbox"[^>]*name="optIn"|name="optIn"[^>]*type="checkbox"/);
+  assert.match(split, /Usar mi número verificado/);
+  assert.match(split, /Celular activo en CoDi/);
+  assert.ok(!split.includes(verifiedPhone));
 });
 
 void it("derives waiting and confirming only from the attempt, never from the checkout click", async () => {
@@ -455,7 +474,7 @@ void it("a notification that may still be approved is never replaced or hidden",
   assert.doesNotMatch(html, /Usar un código QR|Celular activo|Pide una notificación/);
 });
 
-void it("split: the notification asks for the number again and never reuses a stored one", async () => {
+void it("split: a restored session can enter its CoDi number without a verified-number suggestion", async () => {
   const share = {
     amountCents: 33_334,
     state: "open" as const,
@@ -473,8 +492,8 @@ void it("split: the notification asks for the number again and never reuses a st
 
   assert.match(opt, /Usar un código QR/);
   assert.match(opt, /Pide una notificación a tu banco/);
-  assert.match(opt, /escríbelo de nuevo/);
-  assert.doesNotMatch(opt, /value="\+?52|value="\d{10}"/);
+  assert.match(opt, /Celular activo en CoDi/);
+  assert.doesNotMatch(opt, /Usar mi número verificado|value="\+?52|value="\d{10}"/);
 
   const sent = await render(splitData, {
     ...noClaim,

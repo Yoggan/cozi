@@ -10,6 +10,7 @@ Internal reference for **Pey** (`https://api.pey.mx`, docs at `https://docs.pey.
 - [Webhooks](./webhooks.md) — Standard Webhooks signature verification (`whsec_...`) and all 4 event payloads (`bank.account.updated`, `codi.qr.payment_received`, `codi.pn.payment_received`, `payment_link.status_updated`).
 - [Brand Assets & CoDi QR Rendering](./brand-assets.md) — Official logo/animation URLs and how to render scannable CoDi QR codes from `qrString`.
 - [Manual Testing](./manual-testing.md) — Testing a real transfer between two accounts on the nightly APK, and the mock-mode alternative.
+- [WhatsApp CoDi QR pilot](./whatsapp-qr-pilot.md) — Device matrix, provider evidence, and release criteria for guest Cobrar.
 
 ---
 
@@ -109,17 +110,17 @@ The requester can stop collecting a split Request even after a partial payment (
 
 `requestClosure:createReplacement` is an explicit, idempotent action available only once the closure is final: it creates a new private Request for the final unpaid balance, linked by `replacesOrderId`, where the requester sets corrected equal or custom shares. The old link stays closed. A published attempt with no provider evidence therefore blocks replacement, and that gap is the same one the release rules above already document.
 
-There is no SMS vendor. The only verification adapter is a deterministic test one (code `000000`) enabled solely by `PEY_MODE=mock`; anywhere else verification fails closed and no claim can be made. Not built yet: custom amounts, releasing abandoned claims, stop-collecting and correction.
+There is no SMS vendor. The only verification adapter is a deterministic test one (code `000000`) enabled solely by `PEY_MODE=mock`. Anywhere else verification fails closed, so live split claims depend on [#54](https://github.com/Yoggan/cozi/issues/54).
 
 ### Guest bank notification (CoDi push, #60)
 
-When a guest cannot import the QR, they may explicitly ask their bank for a CoDi notification (`pey/actions:createGuestPushCharge` for a full payment, `createGuestSharePushCharge` for a claimed share). The option sits behind an opt-in checkbox and asks for the number enrolled in CoDi at that moment. The number goes once to the provider and is never stored or returned, so a split guest, whose claim keeps only the Request-scoped hash of the verified phone, types it again (it may differ from the verified one). A per-number limit (3 per 10 minutes, keyed by that hash) stops repeated notifications.
+When a guest cannot import the QR, they may explicitly ask their bank for a CoDi notification (`pey/actions:createGuestPushCharge` for a full payment, `createGuestSharePushCharge` for a claimed share). The option asks for the number enrolled in CoDi and requires explicit opt-in. A split guest can choose the number they verified in the current page or enter a different CoDi-enrolled number. After a reload, the guest can enter the number manually. The verified number is held in page memory, and the claim keeps only the Request-scoped hash. A per-number limit (3 per 10 minutes, keyed by that hash) stops repeated notifications.
 
 - **One payable attempt, any method.** A QR and a notification share the same attempt rules (`beginPayment`), so they race safely: the second concurrent request reuses the first attempt or is refused, never a second charge. A published QR cannot switch to a notification, and a notification cannot switch to a QR, on a lapsed local timer, an empty lookup, a failed/expired report, or any other undocumented signal. The guest is told why, and nothing new is charged. The requester's own push is never shown to a guest as theirs or reused (`payments.guestNotification` marks only a guest's own opt-in).
 - **Status.** The guest sees what to do (approve in the bank app, compare amount and reference), then waiting, confirming and confirmed. Once its window lapses locally it shows as an earlier attempt that may still be approved.
 - **Fail-closed live.** `guestPushEnabled()` is true only under `PEY_MODE=mock`. No environment flag enables it against the real provider, and the checkout never offers or shows a notification there. Turning it on needs real-bank validation of delivery, approval, expiry and provider-backed settlement finality first (unmet; see the PR for #60).
 
-Collections stay off against the real provider until `COZI_GUEST_CHECKOUT_LIVE=true`. `PEY_MODE=mock` is the only mock: a missing `PEY_API_KEY` never turns the flag into a stub.
+Keep `COZI_GUEST_CHECKOUT_LIVE` unset or false for live collections until the [pilot release criteria](./whatsapp-qr-pilot.md#release-decision) are met. Pey documents that [a saved QR can receive multiple payments before it expires](https://docs.pey.mx/docs/webhooks/codi/qr/), including fixed-amount QRs. Cozi's attempt guard prevents minting a second QR while the first is unresolved. The bank can still process a second transfer using the same saved image. `PEY_MODE=mock` is the only guest mock: a missing `PEY_API_KEY` never turns the flag into a stub.
 
 These Pey behaviors are undocumented and must be answered before the pilot trusts them. Until then an attempt that never pays stays unresolved and surfaces as a reconciliation issue (`pey/queries:listReconciliationIssues`) for support, with no timer that releases it:
 
