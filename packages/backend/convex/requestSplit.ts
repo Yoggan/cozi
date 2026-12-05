@@ -14,6 +14,7 @@ import {
   isShareableRequest,
 } from "./lib/guestCheckout";
 import { makePublicId } from "./lib/identifiers";
+import { requestTotalPatch } from "./lib/p2pAmount";
 import {
   allocateEqual,
   customSplitProblem,
@@ -85,6 +86,7 @@ async function hasRequestClaim(ctx: QueryCtx, parentId: Id<"orders">) {
 async function saveSplit(
   ctx: MutationCtx,
   orderId: Id<"orders">,
+  totalCents: number | undefined,
   plan: (totalCents: number) => Array<number> | string,
 ) {
   const owner = await getOwner(ctx);
@@ -108,7 +110,12 @@ async function saveSplit(
     throw new ConvexError("Este cobro ya no está abierto");
   }
 
-  const amounts = plan(order.totalCents);
+  const totals =
+    totalCents !== undefined && totalCents !== order.totalCents
+      ? requestTotalPatch(order, totalCents)
+      : null;
+
+  const amounts = plan(totals?.totalCents ?? order.totalCents);
 
   if (typeof amounts === "string") {
     throw new ConvexError(amounts);
@@ -144,22 +151,25 @@ async function saveSplit(
     await ctx.db.insert("requestShares", { parentId: order._id, ordinal, amountCents });
   }
 
-  await ctx.db.patch(order._id, {
+  const split = {
     publicCheckout: true,
-    splitRole: "parent",
+    splitRole: "parent" as const,
     splitVersion: (order.splitVersion ?? 0) + 1,
     updatedAt: Date.now(),
-  });
+  };
+
+  await ctx.db.patch(order._id, totals ? { ...split, ...totals, requestTotalEdited: true } : split);
 
   return { publicId: order.publicId, shares: amounts };
 }
 
 export const configureEqualSplit = mutation({
-  args: { orderId: v.id("orders"), groupSize: v.number() },
+  args: { orderId: v.id("orders"), groupSize: v.number(), totalCents: v.optional(v.number()) },
   handler: async (ctx, args) =>
     await saveSplit(
       ctx,
       args.orderId,
+      args.totalCents,
       (total) =>
         allocateEqual(total, args.groupSize) ??
         `Elige entre ${MIN_GROUP_SIZE} y ${MAX_GROUP_SIZE} personas, con al menos $10 MXN por parte`,
@@ -168,11 +178,16 @@ export const configureEqualSplit = mutation({
 
 /** Exact custom amounts in centavos: each chargeable, and together exactly the total. */
 export const configureCustomSplit = mutation({
-  args: { orderId: v.id("orders"), amountsCents: v.array(v.number()) },
+  args: {
+    orderId: v.id("orders"),
+    amountsCents: v.array(v.number()),
+    totalCents: v.optional(v.number()),
+  },
   handler: async (ctx, args) =>
     await saveSplit(
       ctx,
       args.orderId,
+      args.totalCents,
       (total) => customSplitProblem(total, args.amountsCents) ?? args.amountsCents,
     ),
 });
@@ -407,7 +422,7 @@ export const claimShare = internalMutation({
     // terms before resuming any existing claim, in the same transaction as the reservation.
     if (
       args.amountCents !== 0 &&
-      args.version !== undefined &&
+      (args.version !== undefined || parent.requestTotalEdited) &&
       args.version !== (parent.splitVersion ?? 0)
     ) {
       return { status: "unavailable" as const, changed: true };
