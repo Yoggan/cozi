@@ -64,6 +64,16 @@ export async function getOwner(ctx: QueryCtx | MutationCtx) {
   return user;
 }
 
+async function hasRequestClaim(ctx: QueryCtx, parentId: Id<"orders">) {
+  // Releasing a claim makes its share available again but keeps the original terms locked.
+  const claim = await ctx.db
+    .query("requestClaims")
+    .withIndex("by_parent_phone", (q) => q.eq("parentId", parentId))
+    .first();
+
+  return claim !== null;
+}
+
 /**
  * The requester splits an unassigned Request and, in the same step, makes it shareable.
  * `plan` turns the total into the exact shares, or into a message saying why it cannot.
@@ -104,14 +114,14 @@ async function saveSplit(
     throw new ConvexError(amounts);
   }
 
+  if (await hasRequestClaim(ctx, order._id)) {
+    throw new ConvexError("Alguien ya reservó una parte, así que ya no se pueden cambiar");
+  }
+
   const existing = await ctx.db
     .query("requestShares")
     .withIndex("by_parent", (q) => q.eq("parentId", order._id))
     .collect();
-
-  if (existing.some((share) => share.claimId)) {
-    throw new ConvexError("Alguien ya reservó una parte, así que ya no se pueden cambiar");
-  }
 
   // The whole total may have been shown to a payer, whatever its local status says.
   if (
@@ -178,7 +188,12 @@ export const getRequesterProgress = query({
       return null;
     }
 
-    const progress = await splitProgress(ctx, order, args.displayNow);
+    const [split, hasClaim] = await Promise.all([
+      splitProgress(ctx, order, args.displayNow),
+      hasRequestClaim(ctx, order._id),
+    ]);
+
+    const progress = { ...split, hasClaim };
     const closure = order.closure;
 
     if (!closure || isOrderPaid(order.status)) {
@@ -285,7 +300,6 @@ async function reserveShare(
   amountCents: number,
   now: number,
   operationKey?: string,
-  version?: number,
 ) {
   const status = effectiveOrderStatus(parent.status, orderDeadline(parent), now);
 
@@ -300,12 +314,6 @@ async function reserveShare(
   // The same eligibility rule as every other charge: the requester's verified personal account.
   if (!(await getReceivingBankAccount(ctx, parent, null))) {
     throw new ConvexError("Este cobro aún no puede recibir pagos");
-  }
-
-  // The guest chose under older terms: claim nothing, so the amount can never differ from
-  // what they saw. Read in the same transaction as the claim, so an edit cannot slip between.
-  if (version !== undefined && version !== (parent.splitVersion ?? 0)) {
-    return "changed" as const;
   }
 
   await releaseAbandoned(ctx, parent._id, now);
@@ -393,6 +401,16 @@ export const claimShare = internalMutation({
       throw new ConvexError("No encontramos este cobro");
     }
 
+    // An explicit recovery (zero) has no selected amount. For a new selection, check the
+    // terms before resuming any existing claim, in the same transaction as the reservation.
+    if (
+      args.amountCents !== 0 &&
+      args.version !== undefined &&
+      args.version !== (parent.splitVersion ?? 0)
+    ) {
+      return { status: "unavailable" as const, changed: true };
+    }
+
     const now = Date.now();
     const { claim: existing } = await currentClaim(ctx, parent._id, args.phoneHash);
 
@@ -403,19 +421,7 @@ export const claimShare = internalMutation({
       };
     }
 
-    const claimId = await reserveShare(
-      ctx,
-      parent,
-      args.phoneHash,
-      args.amountCents,
-      now,
-      undefined,
-      args.version,
-    );
-
-    if (claimId === "changed") {
-      return { status: "unavailable" as const, changed: true };
-    }
+    const claimId = await reserveShare(ctx, parent, args.phoneHash, args.amountCents, now);
 
     if (!claimId) {
       return { status: "unavailable" as const };
@@ -508,8 +514,7 @@ export const claimAnotherShare = mutation({
       args.operationKey,
     );
 
-    // No version is sent here, so "changed" cannot happen: the amount is re-checked server-side.
-    if (!claimId || claimId === "changed") {
+    if (!claimId) {
       return { status: "unavailable" as const };
     }
 

@@ -824,7 +824,7 @@ describe("stale choices after an edit", () => {
     expect(await claimAt(t, publicId, PHONE_A, 33_334, seen)).toMatchObject({ changed: true });
   });
 
-  test("a guest who already holds a share recovers it after the terms locked", async () => {
+  test("rejects a stale choice for a claimed phone and still allows explicit recovery", async () => {
     const t = createTestBackend();
     const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
 
@@ -833,10 +833,18 @@ describe("stale choices after an edit", () => {
       amountsCents: CUSTOM,
     });
 
+    const seen = await versionOf(t, publicId);
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: [30_000, 35_000, 35_001],
+    });
     const version = await versionOf(t, publicId);
-
     await claimAt(t, publicId, PHONE_A, 30_000, version);
-    expect(await claimAt(t, publicId, PHONE_A, 0, version + 5)).toMatchObject({
+    expect(await claimAt(t, publicId, PHONE_A, 60_001, seen)).toEqual({
+      status: "unavailable",
+      changed: true,
+    });
+    expect(await claimAt(t, publicId, PHONE_A, 0, seen)).toMatchObject({
       status: "recovered",
     });
   });
