@@ -33,7 +33,6 @@ export type SplitGuest = {
   /** Explicit "Pagar otra parte": the amounts were confirmed on screen and are re-checked server-side. */
   onPayAnother: (input: PayAnotherInput) => Promise<"claimed" | "resumed" | "unavailable">;
   onPay: () => Promise<void>;
-  /** Explicit opt-in to a bank notification. The claim keeps only a hash, so the number is typed again. */
   onNotify: (phone: string) => Promise<void>;
   onRefresh: () => Promise<void>;
 };
@@ -51,6 +50,8 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
   const [recovering, setRecovering] = useState(false);
   const [taken, setTaken] = useState(false);
   const [changed, setChanged] = useState(false);
+  // Available only after successful verification in this checkout, without storing the number.
+  const [verifiedPhone, setVerifiedPhone] = useState<string>();
   // The terms the choice was made under, so a later edit is detected instead of charged.
   const [chosenVersion, setChosenVersion] = useState(split.version);
 
@@ -162,10 +163,7 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
               onSubmit={guest.onPay}
             />
             {share.pushAvailable && (
-              <NotificationOptIn
-                onSend={guest.onNotify}
-                hint="Puede ser el mismo celular que verificaste: escríbelo de nuevo. Lo usamos solo para esta notificación y no lo guardamos."
-              />
+              <NotificationOptIn onSend={guest.onNotify} verifiedPhone={verifiedPhone} />
             )}
           </section>
         )}
@@ -254,12 +252,18 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
           submit={recovering ? "Verificar y recuperar" : "Verificar y reservar mi parte"}
           fallback="No pudimos verificar tu número. Intenta de nuevo."
           onSubmit={async (data) => {
+            const phone = field(data, "phone");
+
             const outcome = await guest.onClaim({
-              phone: field(data, "phone"),
+              phone,
               code: field(data, "code"),
               amountCents: recovering ? 0 : (chosen ?? 0),
               version: recovering ? split.version : chosenVersion,
             });
+
+            if (checkout.pushAvailable && (outcome === "claimed" || outcome === "recovered")) {
+              setVerifiedPhone(phone);
+            }
 
             if (outcome === "changed" && !recovering) {
               setChanged(true);
