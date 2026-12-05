@@ -549,6 +549,29 @@ describe("Pagar otra parte", () => {
     ).toHaveLength(2);
   });
 
+  test("a retry after the additional claim was released must be confirmed again", async () => {
+    const t = createTestBackend();
+    const { publicId, token } = await paidFirst(t);
+    const first = await another(t, publicId, token);
+
+    if (first.status === "unavailable") {
+      throw new Error("expected a claim");
+    }
+
+    await age(t, SHARE_ABANDONED_MS + 1000);
+    await claimed(t, publicId, PHONE_B);
+    expect(await getShare(t, publicId, first.sessionToken)).toBeNull();
+
+    // Identically priced shares are still available, but the old confirmation is spent.
+    expect(await available(t, publicId)).toEqual([{ amountCents: SHARE, available: 2 }]);
+    expect(await another(t, publicId, token)).toEqual({ status: "unavailable" });
+    expect(await allClaims(t)).toHaveLength(3);
+
+    expect(await another(t, publicId, token, { operationKey: "operation-two" })).toMatchObject({
+      status: "claimed",
+    });
+  });
+
   test("the same phone recovers its unpaid extra share, not the paid one", async () => {
     const t = createTestBackend();
     const { publicId, token } = await paidFirst(t);
