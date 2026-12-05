@@ -148,7 +148,9 @@ async function settlePayment(
   const isLateSuccessAfterRelease =
     status === "succeeded" &&
     !alreadyPaid &&
-    (releasedShare || (Boolean(payment.reservedItems?.length) && !heldInventory));
+    (releasedShare ||
+      order?.settlementException?.kind === "succeeded_after_release" ||
+      (Boolean(payment.reservedItems?.length) && !heldInventory));
 
   // Another payment already paid this order: the money arrived twice.
   const isDuplicate = status === "succeeded" && alreadyPaid;
@@ -1160,52 +1162,57 @@ export const ingestWebhookEvent = internalMutation({
       if (
         args.status === "succeeded" &&
         args.transactionId &&
-        (payment.status === "succeeded" || payment.status === "refunded")
+        payment.method === "codi_qr" &&
+        (payment.status === "succeeded" || payment.status === "refunded") &&
+        payment.peyTransactionId !== args.transactionId
       ) {
-        if (!payment.peyTransactionId) {
-          await ctx.db.patch(payment._id, { peyTransactionId: args.transactionId });
-        } else if (
-          payment.method === "codi_qr" &&
-          payment.peyTransactionId !== args.transactionId
-        ) {
-          // Pey allows multiple bank transfers on the same CoDi QR before expiry, each with
-          // a distinct transactionId. Retain every additional receipt for Support while
-          // keeping the Order/Share counted once.
-          const attemptId = `pey_qr_tx:${payment.peyCodiId ?? payment._id}:${args.transactionId}`;
+        // Pey allows multiple bank transfers on the same CoDi QR before expiry, each with
+        // a distinct transactionId. Retain every additional receipt for Support while
+        // keeping the Order/Share counted once, without guessing a legacy settlement's id.
+        const attemptId = `pey_qr_tx:${payment.peyCodiId ?? payment._id}:${args.transactionId}`;
 
-          const existingDuplicate = await ctx.db
-            .query("payments")
-            .withIndex("by_attempt_id", (q) => q.eq("attemptId", attemptId))
-            .unique();
+        const existingDuplicate = await ctx.db
+          .query("payments")
+          .withIndex("by_attempt_id", (q) => q.eq("attemptId", attemptId))
+          .unique();
 
-          if (existingDuplicate) {
-            target = existingDuplicate;
-          } else {
-            const duplicateId = await ctx.db.insert("payments", {
-              orderId: payment.orderId,
-              invoiceId: payment.invoiceId,
-              businessId: payment.businessId,
-              attemptId,
-              bankAccountId: payment.bankAccountId,
-              method: payment.method,
-              guestNotification: payment.guestNotification,
-              status: "pending",
-              amountCents: args.amountCents ?? payment.amountCents,
-              currency: payment.currency,
-              peyCodiId: payment.peyCodiId,
-              peyTransactionId: args.transactionId,
-              createdAt: now,
-              updatedAt: now,
-            });
+        if (existingDuplicate) {
+          target = existingDuplicate;
+        } else {
+          const closedReservation =
+            payment.reservedItems?.length && payment.reservationClosedAt !== undefined
+              ? {
+                  reservedItems: payment.reservedItems,
+                  reservationClosedAt: payment.reservationClosedAt,
+                }
+              : undefined;
 
-            const inserted = await ctx.db.get(duplicateId);
+          const duplicateId = await ctx.db.insert("payments", {
+            orderId: payment.orderId,
+            invoiceId: payment.invoiceId,
+            businessId: payment.businessId,
+            attemptId,
+            bankAccountId: payment.bankAccountId,
+            method: payment.method,
+            guestNotification: payment.guestNotification,
+            status: "pending",
+            amountCents: args.amountCents ?? payment.amountCents,
+            currency: payment.currency,
+            peyCodiId: payment.peyCodiId,
+            peyTransactionId: args.transactionId,
+            reservedItems: closedReservation?.reservedItems,
+            reservationClosedAt: closedReservation?.reservationClosedAt,
+            createdAt: now,
+            updatedAt: now,
+          });
 
-            if (!inserted) {
-              throw new Error("No se pudo registrar el pago duplicado");
-            }
+          const inserted = await ctx.db.get(duplicateId);
 
-            target = inserted;
+          if (!inserted) {
+            throw new Error("No se pudo registrar el pago duplicado");
           }
+
+          target = inserted;
         }
       }
 

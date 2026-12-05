@@ -503,6 +503,127 @@ describe("Out-of-order and superseded charges", () => {
     expect((await getPayment(t, qr.paymentId)).status).toBe("succeeded");
   });
 
+  test("a settled legacy QR without a transactionId retains an incoming receipt instead of overwriting its identity", async () => {
+    const t = createTestBackend();
+    const { sender, orderId } = await setupSend(t);
+
+    const qr = await chargeQr(sender.client, orderId);
+    const anchor = await getPayment(t, qr.paymentId);
+
+    // Settled before peyTransactionId persistence existed.
+    await qrPaid(t, qr.paymentId, 250);
+    expect((await getPayment(t, qr.paymentId)).peyTransactionId).toBeUndefined();
+
+    const incoming = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: anchor.peyCodiId,
+        transactionId: "tx_after_legacy",
+        amount: 250,
+        currency: "MXN",
+      },
+    });
+
+    expect(incoming.body).toEqual({ ok: true, outcome: "settlement_exception" });
+    expect((await getPayment(t, qr.paymentId)).peyTransactionId).toBeUndefined();
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(exceptions.page).toEqual([
+      expect.objectContaining({
+        orderId,
+        exception: "duplicate_payment",
+        peyCodiId: anchor.peyCodiId,
+        peyTransactionId: "tx_after_legacy",
+      }),
+    ]);
+  });
+
+  test("a second late QR transfer on an inventory-released business order stays succeeded_after_release without deducting stock", async () => {
+    const t = createTestBackend();
+
+    const owner = await createUser(t, {
+      subject: "auth_late_inventory_owner",
+      name: "Rosa Ibarra",
+      email: "rosa@fondarosa.mx",
+      handle: "rosa_fonda_late",
+    });
+
+    const business = await setupMealBusiness(owner.client, {
+      name: "Fonda Rosa",
+      handle: "fonda_rosa_late",
+      clabe: "012180015826225713",
+      menu: [{ name: "Pozole", priceCents: 10_000, stock: 5 }],
+    });
+
+    const productId = business.products[0].productId;
+
+    const order = await owner.client.mutation(api.orders.createBusinessOrder, {
+      businessId: business.businessId,
+      channel: "pos",
+      items: [{ productId, quantity: 2 }],
+    });
+
+    const qr = await chargeQr(owner.client, order.orderId);
+    const anchor = await getPayment(t, qr.paymentId);
+
+    // Expire the QR so its inventory reservation closes and stock returns to 5.
+    await t.mutation(internal.pey.mutations.applyProviderStatus, {
+      paymentId: qr.paymentId,
+      status: "expired",
+    });
+
+    const releasedProduct = await t.run((ctx) => ctx.db.get(productId));
+    expect(releasedProduct?.stock).toBe(5);
+    expect(releasedProduct?.reservedStock ?? 0).toBe(0);
+
+    const firstLate = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: anchor.peyCodiId,
+        transactionId: "tx_inv_late_1",
+        amount: 200,
+        currency: "MXN",
+      },
+    });
+
+    const secondLate = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: anchor.peyCodiId,
+        transactionId: "tx_inv_late_2",
+        amount: 200,
+        currency: "MXN",
+      },
+    });
+
+    expect(firstLate.body).toEqual({ ok: true, outcome: "settlement_exception" });
+    expect(secondLate.body).toEqual({ ok: true, outcome: "settlement_exception" });
+
+    // Neither late transfer marks the order paid or deducts released inventory.
+    expect(await getOrder(t, order.orderId)).toMatchObject({
+      status: "draft",
+      settlementException: { kind: "succeeded_after_release", paymentId: qr.paymentId },
+    });
+
+    const finalProduct = await t.run((ctx) => ctx.db.get(productId));
+    expect(finalProduct?.stock).toBe(5);
+    expect(finalProduct?.reservedStock ?? 0).toBe(0);
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(
+      exceptions.page
+        .map((row) => row.peyTransactionId ?? "")
+        .toSorted((left, right) => left.localeCompare(right)),
+    ).toEqual(["tx_inv_late_1", "tx_inv_late_2"]);
+    expect(exceptions.page.every((row) => row.exception === "succeeded_after_release")).toBe(true);
+  });
+
   test("a closed legacy payment link that is paid after the CoDi charge flags the CoDi payment", async () => {
     const t = createTestBackend();
     const { sender, orderId } = await setupSend(t);
