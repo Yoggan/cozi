@@ -14,6 +14,7 @@ const convexModules = import.meta.glob([
 ]);
 
 export const TEST_WEBHOOK_SECRET = "whsec_dGVzdF9zZWNyZXRfZm9yX2NvemlfZTJlX3Rlc3Rz";
+const TEST_CONVEX_SITE_URL = "https://cozi-test.convex.site";
 
 export type BackendTest = TestConvex<typeof schema>;
 
@@ -24,7 +25,7 @@ export function configureTestEnv() {
   process.env.PEY_MODE = "mock";
   process.env.PEY_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
   process.env.SITE_URL = "https://cozi.app";
-  process.env.CONVEX_SITE_URL = "https://cozi-test.convex.site";
+  process.env.CONVEX_SITE_URL = TEST_CONVEX_SITE_URL;
 }
 
 export function createTestBackend(): BackendTest {
@@ -175,6 +176,7 @@ export async function createUser(
   },
 ) {
   const client = t.withIdentity({
+    issuer: TEST_CONVEX_SITE_URL,
     subject: input.subject,
     name: input.name,
     email: input.email,

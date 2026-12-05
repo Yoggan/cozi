@@ -328,7 +328,11 @@ async function guestPushNumber(
  * cerrarlo, no el reloj local.
  */
 export const createGuestCodiCharge = action({
-  args: { publicId: v.string(), supportsQrString: v.optional(v.boolean()) },
+  args: {
+    publicId: v.string(),
+    expectedAmountCents: v.optional(v.number()),
+    supportsQrString: v.optional(v.boolean()),
+  },
   handler: async (ctx, args): Promise<{ reused: boolean }> => {
     if (!guestCheckoutEnabled()) {
       throw new ConvexError("Los pagos desde este enlace aún no están disponibles.");
@@ -342,6 +346,7 @@ export const createGuestCodiCharge = action({
 
     const data = await ctx.runQuery(internal.guestCheckout.getChargeContext, {
       publicId: args.publicId,
+      expectedAmountCents: args.expectedAmountCents,
     });
 
     // The vigente attempt may be a push: never hand it to a guest as a QR.
@@ -355,7 +360,12 @@ export const createGuestCodiCharge = action({
  * and never switches method, so a QR already out can never be paid alongside a push.
  */
 export const createGuestPushCharge = action({
-  args: { publicId: v.string(), phone: v.string(), optIn: v.literal(true) },
+  args: {
+    publicId: v.string(),
+    expectedAmountCents: v.optional(v.number()),
+    phone: v.string(),
+    optIn: v.literal(true),
+  },
   handler: async (ctx, args): Promise<{ reused: boolean }> => {
     const payerPhone = await guestPushNumber(ctx, args);
 
@@ -367,6 +377,7 @@ export const createGuestPushCharge = action({
 
     const data = await ctx.runQuery(internal.guestCheckout.getChargeContext, {
       publicId: args.publicId,
+      expectedAmountCents: args.expectedAmountCents,
     });
 
     return await issueGuestCharge(ctx, data, "push", { payerPhone });

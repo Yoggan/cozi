@@ -300,6 +300,54 @@ describe("stopping against concurrent claims and attempts", () => {
       }),
     ).rejects.toThrow("dejó de cobrar");
   });
+
+  test("a bank notification in flight can still be reconciled after the stop", async () => {
+    const t = createTestBackend();
+    const { publicId, orderId, requester } = await setup(t);
+    const token = await claimed(t, publicId, PHONES[0]!);
+    const { shareOrderId } = await claimOf(t, token);
+
+    const { payment } = await t.mutation(internal.pey.mutations.beginPayment, {
+      orderId: shareOrderId,
+      method: "codi_push",
+      attemptId: "notification-in-flight",
+      amountCents: SHARE,
+      shareCharge: true,
+      guestNotification: true,
+    });
+
+    expect(await requester.client.mutation(api.requestClosure.stopCollecting, { orderId })).toEqual(
+      { closed: false, pendingPayments: 1 },
+    );
+
+    // The bank notification can already be visible before the provider responds.
+    const peyCodiId = "notification-reference";
+
+    const attached = await t.mutation(internal.pey.mutations.attachProvider, {
+      paymentId: payment._id,
+      status: "pending",
+      peyReference: peyCodiId,
+      peyCodiId,
+    });
+
+    expect(attached).toMatchObject({ status: "pending", peyCodiId });
+    expect(await getShare(t, publicId, token)).toMatchObject({
+      state: "closed",
+      unresolved: true,
+      attempt: null,
+    });
+
+    const webhook = await sendSignedPeyWebhook(t, {
+      type: "codi.pn.payment_received",
+      data: { codiQrId: peyCodiId, amount: SHARE / 100, currency: "MXN" },
+    });
+
+    expect(webhook.body).toEqual({ ok: true, outcome: "processed" });
+    expect(await progress(requester, orderId)).toMatchObject({
+      confirmedCount: 1,
+      closure: { state: "closed", remainingCents: TOTAL - SHARE },
+    });
+  });
 });
 
 describe("outstanding published attempts", () => {
@@ -461,10 +509,12 @@ describe("outstanding published attempts", () => {
     await charge(t, publicId, b);
     await settle(t, await paymentOf(t, a));
     await requester.client.mutation(api.requestClosure.stopCollecting, { orderId });
+    expect(await progress(requester, orderId)).toMatchObject({ closure: { state: "closing" } });
     await settle(t, await paymentOf(t, b));
 
     expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({ status: "paid" });
     expect(await checkout(t, publicId)).toMatchObject({ state: "paid", closure: null });
+    expect(await progress(requester, orderId)).toMatchObject({ closure: null });
     await expect(
       requester.client.mutation(api.requestClosure.createReplacement, { orderId }),
     ).rejects.toThrow("ya está pagado");

@@ -215,7 +215,12 @@ export function MobileNotificationsProvider({ children }: PropsWithChildren) {
     supportsMobileNotifications && effectiveStartupReady && authUserId ? { authUserId } : "skip",
   );
 
-  const isOptedIn = Boolean(settings?.businessMessages || settings?.paidOrders);
+  const isOptedIn = Boolean(
+    settings?.businessMessages ||
+    settings?.paidOrders ||
+    (settings && "refundUpdates" in settings && settings.refundUpdates === true),
+  );
+
   const settingsReady = Boolean(settings);
 
   // Sync device token binding for the active account after startup settles.

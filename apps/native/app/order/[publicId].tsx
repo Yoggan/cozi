@@ -11,11 +11,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CodiPayment } from "@/components/codi-payment";
 import { Container } from "@/components/container";
 import { DuplicatePaymentNotice } from "@/components/duplicate-payment-notice";
+import { BusinessOrderActivity, OrderRefund } from "@/components/order-refund";
 import { PaymentHeader } from "@/components/payment-controls";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { refundStatus } from "../../../shared/refund-order";
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
   draft: "Pendiente",
@@ -107,7 +109,10 @@ export default function OrderScreen() {
 
   const header = (
     <View style={{ paddingTop: insets.top + 8 }}>
-      <PaymentHeader title="Pago" onBack={() => router.back()} />
+      <PaymentHeader
+        title={businessOrder && businessOrder.channel !== "p2p" ? "Detalle del pedido" : "Pago"}
+        onBack={() => router.back()}
+      />
     </View>
   );
 
@@ -216,6 +221,12 @@ export default function OrderScreen() {
           <Text className="mt-4 text-sm text-muted">
             {businessOrder.business?.name ?? "Pedido del negocio"}
           </Text>
+          <Text className="mt-1 text-base font-semibold text-foreground">
+            Pedido {businessOrder.publicId}
+          </Text>
+          <Text className="mt-2 text-sm text-muted">
+            {businessPaid ? "Pago original" : "Total del pedido"}
+          </Text>
           <Text className="mt-1 text-5xl font-bold tracking-tight text-foreground">
             {formatMxn(businessOrder.totalCents)}
           </Text>
@@ -227,6 +238,12 @@ export default function OrderScreen() {
           >
             <Chip.Label>{STATUS_LABELS[businessOrder.status] ?? businessOrder.status}</Chip.Label>
           </Chip>
+          {businessOrder.financialStatus === "refund_sent" && (
+            <Text className="mt-2 text-sm">{refundStatus.sent}</Text>
+          )}
+          {businessOrder.financialStatus === "refunded" && (
+            <Text className="mt-2 text-sm">{refundStatus.refunded}</Text>
+          )}
         </View>
 
         <View className="gap-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
@@ -272,23 +289,10 @@ export default function OrderScreen() {
               </Text>
             </View>
           ) : null}
-          {businessOrder.fulfilledAt ? (
-            <View className="flex-row justify-between">
-              <Text className="text-sm text-muted">Completado</Text>
-              <Text className="text-sm font-medium text-foreground">
-                {formatDate(businessOrder.fulfilledAt)}
-              </Text>
-            </View>
-          ) : null}
-          {businessOrder.cancelledAt ? (
-            <View className="flex-row justify-between">
-              <Text className="text-sm text-muted">Cancelado</Text>
-              <Text className="text-sm font-medium text-foreground">
-                {formatDate(businessOrder.cancelledAt)}
-              </Text>
-            </View>
-          ) : null}
         </View>
+
+        <OrderRefund key={businessOrder.publicId} order={businessOrder} />
+        <BusinessOrderActivity order={businessOrder} />
 
         <View className="mt-3 gap-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
           <Text className="text-sm font-semibold text-foreground">Artículos</Text>
@@ -425,7 +429,7 @@ export default function OrderScreen() {
               Pedido completado.
             </Text>
           </View>
-        ) : businessPaid ? (
+        ) : businessPaid && businessOrder.financialStatus === "paid" && isBusinessSeller ? (
           <View className="mt-6 items-center rounded-2xl bg-success-soft p-4">
             <Text className="text-center text-sm font-medium text-success-soft-foreground">
               Pago recibido. Marca el pedido como completado cuando lo entregues.

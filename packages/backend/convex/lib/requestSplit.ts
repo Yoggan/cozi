@@ -1,10 +1,11 @@
 import { guestCheckoutMock } from "./guestCheckout";
+import { MIN_P2P_AMOUNT_CENTS } from "./p2pAmount";
 
 export const MIN_GROUP_SIZE = 2;
 export const MAX_GROUP_SIZE = 12;
 
-// Same floor as a whole Request (`MIN_AMOUNT_CENTS` in p2p.ts): a share is a chargeable CoDi amount.
-export const MIN_SHARE_CENTS = 1000;
+// A share is payable on its own and has the same floor as a whole Request.
+export const MIN_SHARE_CENTS = MIN_P2P_AMOUNT_CENTS;
 
 /**
  * Exact-centavo equal split. The remainder goes one centavo each to the first shares, so the

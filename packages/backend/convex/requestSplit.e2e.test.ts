@@ -615,6 +615,63 @@ describe("custom amounts validation", () => {
 });
 
 describe("custom setup and correction on the same link", () => {
+  test("updates the total and exact shares together, and requires a fresh selection", async () => {
+    const t = createTestBackend();
+    const { requester, orderId, publicId } = await setup(t);
+
+    const checkout = () =>
+      t.query(api.guestCheckout.getCheckout, { publicId, displayNow: Date.now() });
+
+    const original = await checkout();
+
+    const correctEqual = (totalCents: number) =>
+      requester.client.mutation(api.requestSplit.configureEqualSplit, {
+        orderId,
+        totalCents,
+        groupSize: 3,
+      });
+
+    await expect(correctEqual(99_999)).resolves.toEqual({
+      publicId,
+      shares: [33_333, 33_333, 33_333],
+    });
+
+    const correctCustom = (amountsCents: Array<number>) =>
+      requester.client.mutation(api.requestSplit.configureCustomSplit, {
+        orderId,
+        totalCents: 90_001,
+        amountsCents,
+      });
+
+    await expect(correctCustom([33_333, 56_667])).rejects.toThrow("Faltan");
+    await expect(checkout()).resolves.toMatchObject({ totalCents: 99_999 });
+
+    await expect(correctCustom([33_333, 56_668])).resolves.toEqual({
+      publicId,
+      shares: [33_333, 56_668],
+    });
+    const updated = await checkout();
+    expect(updated).toMatchObject({ publicId, totalCents: 90_001, outstandingCents: 90_001 });
+
+    const select = (version?: number) =>
+      t.action(api.requestSplit.verifyAndClaim, {
+        publicId,
+        version,
+        phone: PHONE_A,
+        code: TEST_VERIFICATION_CODE,
+        amountCents: 33_333,
+      });
+
+    await expect(select(original?.split?.version)).resolves.toEqual({
+      status: "unavailable",
+      changed: true,
+    });
+    await expect(select()).resolves.toEqual({ status: "unavailable", changed: true });
+    await expect(select(updated?.split?.version)).resolves.toMatchObject({ status: "claimed" });
+    await expect(correctEqual(95_000)).rejects.toThrow("ya reservó una parte");
+    await expect(checkout()).resolves.toMatchObject({ totalCents: 90_001 });
+  });
+
   test("stores exact custom shares and corrects them on the same link before any claim", async () => {
     const t = createTestBackend();
     const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
@@ -824,7 +881,7 @@ describe("stale choices after an edit", () => {
     expect(await claimAt(t, publicId, PHONE_A, 33_334, seen)).toMatchObject({ changed: true });
   });
 
-  test("a guest who already holds a share recovers it after the terms locked", async () => {
+  test("rejects a stale choice for a claimed phone and still allows explicit recovery", async () => {
     const t = createTestBackend();
     const { requester, orderId, publicId } = await setup(t, { groupSize: 0 });
 
@@ -833,10 +890,18 @@ describe("stale choices after an edit", () => {
       amountsCents: CUSTOM,
     });
 
+    const seen = await versionOf(t, publicId);
+    await requester.client.mutation(api.requestSplit.configureCustomSplit, {
+      orderId,
+      amountsCents: [30_000, 35_000, 35_001],
+    });
     const version = await versionOf(t, publicId);
-
     await claimAt(t, publicId, PHONE_A, 30_000, version);
-    expect(await claimAt(t, publicId, PHONE_A, 0, version + 5)).toMatchObject({
+    expect(await claimAt(t, publicId, PHONE_A, 60_001, seen)).toEqual({
+      status: "unavailable",
+      changed: true,
+    });
+    expect(await claimAt(t, publicId, PHONE_A, 0, seen)).toMatchObject({
       status: "recovered",
     });
   });

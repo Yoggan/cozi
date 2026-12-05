@@ -14,6 +14,7 @@ import {
   isShareableRequest,
 } from "./lib/guestCheckout";
 import { makePublicId } from "./lib/identifiers";
+import { requestTotalPatch } from "./lib/p2pAmount";
 import {
   allocateEqual,
   customSplitProblem,
@@ -64,6 +65,16 @@ export async function getOwner(ctx: QueryCtx | MutationCtx) {
   return user;
 }
 
+async function hasRequestClaim(ctx: QueryCtx, parentId: Id<"orders">) {
+  // Releasing a claim makes its share available again but keeps the original terms locked.
+  const claim = await ctx.db
+    .query("requestClaims")
+    .withIndex("by_parent_phone", (q) => q.eq("parentId", parentId))
+    .first();
+
+  return claim !== null;
+}
+
 /**
  * The requester splits an unassigned Request and, in the same step, makes it shareable.
  * `plan` turns the total into the exact shares, or into a message saying why it cannot.
@@ -75,6 +86,7 @@ export async function getOwner(ctx: QueryCtx | MutationCtx) {
 async function saveSplit(
   ctx: MutationCtx,
   orderId: Id<"orders">,
+  totalCents: number | undefined,
   plan: (totalCents: number) => Array<number> | string,
 ) {
   const owner = await getOwner(ctx);
@@ -98,20 +110,25 @@ async function saveSplit(
     throw new ConvexError("Este cobro ya no está abierto");
   }
 
-  const amounts = plan(order.totalCents);
+  const totals =
+    totalCents !== undefined && totalCents !== order.totalCents
+      ? requestTotalPatch(order, totalCents)
+      : null;
+
+  const amounts = plan(totals?.totalCents ?? order.totalCents);
 
   if (typeof amounts === "string") {
     throw new ConvexError(amounts);
+  }
+
+  if (await hasRequestClaim(ctx, order._id)) {
+    throw new ConvexError("Alguien ya reservó una parte, así que ya no se pueden cambiar");
   }
 
   const existing = await ctx.db
     .query("requestShares")
     .withIndex("by_parent", (q) => q.eq("parentId", order._id))
     .collect();
-
-  if (existing.some((share) => share.claimId)) {
-    throw new ConvexError("Alguien ya reservó una parte, así que ya no se pueden cambiar");
-  }
 
   // The whole total may have been shown to a payer, whatever its local status says.
   if (
@@ -134,22 +151,25 @@ async function saveSplit(
     await ctx.db.insert("requestShares", { parentId: order._id, ordinal, amountCents });
   }
 
-  await ctx.db.patch(order._id, {
+  const split = {
     publicCheckout: true,
-    splitRole: "parent",
+    splitRole: "parent" as const,
     splitVersion: (order.splitVersion ?? 0) + 1,
     updatedAt: Date.now(),
-  });
+  };
+
+  await ctx.db.patch(order._id, totals ? { ...split, ...totals, requestTotalEdited: true } : split);
 
   return { publicId: order.publicId, shares: amounts };
 }
 
 export const configureEqualSplit = mutation({
-  args: { orderId: v.id("orders"), groupSize: v.number() },
+  args: { orderId: v.id("orders"), groupSize: v.number(), totalCents: v.optional(v.number()) },
   handler: async (ctx, args) =>
     await saveSplit(
       ctx,
       args.orderId,
+      args.totalCents,
       (total) =>
         allocateEqual(total, args.groupSize) ??
         `Elige entre ${MIN_GROUP_SIZE} y ${MAX_GROUP_SIZE} personas, con al menos $10 MXN por parte`,
@@ -158,11 +178,16 @@ export const configureEqualSplit = mutation({
 
 /** Exact custom amounts in centavos: each chargeable, and together exactly the total. */
 export const configureCustomSplit = mutation({
-  args: { orderId: v.id("orders"), amountsCents: v.array(v.number()) },
+  args: {
+    orderId: v.id("orders"),
+    amountsCents: v.array(v.number()),
+    totalCents: v.optional(v.number()),
+  },
   handler: async (ctx, args) =>
     await saveSplit(
       ctx,
       args.orderId,
+      args.totalCents,
       (total) => customSplitProblem(total, args.amountsCents) ?? args.amountsCents,
     ),
 });
@@ -178,10 +203,15 @@ export const getRequesterProgress = query({
       return null;
     }
 
-    const progress = await splitProgress(ctx, order, args.displayNow);
+    const [split, hasClaim] = await Promise.all([
+      splitProgress(ctx, order, args.displayNow),
+      hasRequestClaim(ctx, order._id),
+    ]);
+
+    const progress = { ...split, hasClaim };
     const closure = order.closure;
 
-    if (!closure) {
+    if (!closure || isOrderPaid(order.status)) {
       return { ...progress, closure: null };
     }
 
@@ -253,18 +283,20 @@ async function releaseAbandoned(ctx: MutationCtx, parentId: Id<"orders">, now: n
   }
 }
 
-/** The phone's live claim: the unpaid one if any (it resumes), else the latest. Released ones are gone. */
+/** Finds the phone's unpaid claim or latest paid claim, and keeps its full history for retries. */
 async function currentClaim(ctx: MutationCtx, parentId: Id<"orders">, phoneHash: string) {
-  const claims = (
-    await ctx.db
-      .query("requestClaims")
-      .withIndex("by_parent_phone", (q) => q.eq("parentId", parentId).eq("phoneHash", phoneHash))
-      .collect()
-  ).filter((claim) => claim.releasedAt === undefined);
+  const claims = await ctx.db
+    .query("requestClaims")
+    .withIndex("by_parent_phone", (q) => q.eq("parentId", parentId).eq("phoneHash", phoneHash))
+    .collect();
 
   let latest: Doc<"requestClaims"> | null = null;
 
   for (const claim of claims) {
+    if (claim.releasedAt !== undefined) {
+      continue;
+    }
+
     const order = await ctx.db.get(claim.shareOrderId);
 
     if (order && !isOrderPaid(order.status)) {
@@ -285,7 +317,6 @@ async function reserveShare(
   amountCents: number,
   now: number,
   operationKey?: string,
-  version?: number,
 ) {
   const status = effectiveOrderStatus(parent.status, orderDeadline(parent), now);
 
@@ -300,12 +331,6 @@ async function reserveShare(
   // The same eligibility rule as every other charge: the requester's verified personal account.
   if (!(await getReceivingBankAccount(ctx, parent, null))) {
     throw new ConvexError("Este cobro aún no puede recibir pagos");
-  }
-
-  // The guest chose under older terms: claim nothing, so the amount can never differ from
-  // what they saw. Read in the same transaction as the claim, so an edit cannot slip between.
-  if (version !== undefined && version !== (parent.splitVersion ?? 0)) {
-    return "changed" as const;
   }
 
   await releaseAbandoned(ctx, parent._id, now);
@@ -393,6 +418,16 @@ export const claimShare = internalMutation({
       throw new ConvexError("No encontramos este cobro");
     }
 
+    // An explicit recovery (zero) has no selected amount. For a new selection, check the
+    // terms before resuming any existing claim, in the same transaction as the reservation.
+    if (
+      args.amountCents !== 0 &&
+      (args.version !== undefined || parent.requestTotalEdited) &&
+      args.version !== (parent.splitVersion ?? 0)
+    ) {
+      return { status: "unavailable" as const, changed: true };
+    }
+
     const now = Date.now();
     const { claim: existing } = await currentClaim(ctx, parent._id, args.phoneHash);
 
@@ -403,19 +438,7 @@ export const claimShare = internalMutation({
       };
     }
 
-    const claimId = await reserveShare(
-      ctx,
-      parent,
-      args.phoneHash,
-      args.amountCents,
-      now,
-      undefined,
-      args.version,
-    );
-
-    if (claimId === "changed") {
-      return { status: "unavailable" as const, changed: true };
-    }
+    const claimId = await reserveShare(ctx, parent, args.phoneHash, args.amountCents, now);
 
     if (!claimId) {
       return { status: "unavailable" as const };
@@ -475,10 +498,17 @@ export const claimAnotherShare = mutation({
     };
 
     const { open, claim: current, claims } = await currentClaim(ctx, parent._id, claim.phoneHash);
-    const repeated = claims.find((item) => item.operationKey === args.operationKey);
+
+    const repeated = claims.find(
+      (item) => item.operationKey === args.operationKey && item.releasedAt === undefined,
+    );
 
     if (repeated) {
       return await resume(repeated);
+    }
+
+    if (claims.some((item) => item.operationKey === args.operationKey)) {
+      return { status: "unavailable" as const };
     }
 
     if (open && current) {
@@ -488,7 +518,7 @@ export const claimAnotherShare = mutation({
     let paidCents = 0;
 
     for (const item of claims) {
-      const order = await ctx.db.get(item.shareOrderId);
+      const order = item.releasedAt === undefined ? await ctx.db.get(item.shareOrderId) : null;
 
       if (order && isOrderPaid(order.status)) {
         paidCents += order.totalCents;
@@ -508,8 +538,7 @@ export const claimAnotherShare = mutation({
       args.operationKey,
     );
 
-    // No version is sent here, so "changed" cannot happen: the amount is re-checked server-side.
-    if (!claimId || claimId === "changed") {
+    if (!claimId) {
       return { status: "unavailable" as const };
     }
 

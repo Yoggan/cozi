@@ -8,6 +8,7 @@ import { usePaginatedQuery } from "convex-helpers/react";
 
 import { Amount, Empty, Loading } from "@/components/cozi";
 import { dateTime, orderLabels, paid } from "@/lib/cozi";
+import { refundStatus } from "../../../shared/refund-order";
 
 type Status = keyof typeof orderLabels;
 
@@ -28,15 +29,17 @@ export function RecentBusinessOrders({
 export function BusinessOrderList({
   businessId,
   orderStatus,
+  refundActionNeeded,
   asOf,
 }: {
   businessId: Id<"businesses">;
   orderStatus?: Status;
+  refundActionNeeded?: boolean;
   asOf: number;
 }) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.orders.listBusinessOrdersPage,
-    { businessId, status: orderStatus, asOf },
+    { businessId, status: orderStatus, refundActionNeeded, asOf },
     { initialNumItems: PAGE_SIZE },
   );
 
@@ -50,7 +53,11 @@ export function BusinessOrderList({
         <BusinessOrderRows
           orders={results}
           emptyMessage={
-            orderStatus ? "No hay pedidos con este estado." : "No hay pedidos para mostrar."
+            refundActionNeeded
+              ? "No hay pedidos que requieran tu acción."
+              : orderStatus
+                ? "No hay pedidos con este estado."
+                : "No hay pedidos para mostrar."
           }
         />
       ) : (
@@ -102,6 +109,9 @@ function BusinessOrderRows({
                 {order.itemCount} {order.itemCount === 1 ? "artículo" : "artículos"}
               </p>
               <p className="text-xs text-muted-foreground">{dateTime(order.createdAt)}</p>
+              {order.refundActionNeeded && (
+                <p className="mt-1 text-xs font-semibold text-foreground">Acción necesaria</p>
+              )}
             </div>
             <div className="shrink-0 text-right">
               <Amount
@@ -109,6 +119,12 @@ function BusinessOrderRows({
                 className={paid(order.status) ? "text-success" : ""}
               />
               <p className="text-xs text-muted-foreground">{orderLabels[order.status]}</p>
+              {order.financialStatus === "refund_sent" && (
+                <p className="text-xs">{refundStatus.sent}</p>
+              )}
+              {order.financialStatus === "refunded" && (
+                <p className="text-xs">{refundStatus.refunded}</p>
+              )}
             </div>
           </Link>
         </li>

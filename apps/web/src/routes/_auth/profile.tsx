@@ -43,6 +43,11 @@ function ProfilePage() {
         <Link to="/business" className={buttonVariants({ variant: "secondary" })}>
           Mi negocio
         </Link>
+        {profile.refundAccess?.canReview && (
+          <Link to="/refund-support" className={buttonVariants({ variant: "secondary" })}>
+            Casos de reembolso
+          </Link>
+        )}
       </nav>
       <Form
         submit="Guardar perfil"
