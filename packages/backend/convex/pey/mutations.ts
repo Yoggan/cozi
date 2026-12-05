@@ -148,9 +148,7 @@ async function settlePayment(
   const isLateSuccessAfterRelease =
     status === "succeeded" &&
     !alreadyPaid &&
-    (releasedShare ||
-      order?.settlementException?.kind === "succeeded_after_release" ||
-      (Boolean(payment.reservedItems?.length) && !heldInventory));
+    (releasedShare || (Boolean(payment.reservedItems?.length) && !heldInventory));
 
   // Another payment already paid this order: the money arrived twice.
   const isDuplicate = status === "succeeded" && alreadyPaid;
