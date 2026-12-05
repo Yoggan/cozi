@@ -1,7 +1,7 @@
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { Button } from "@cozi/ui/components/button";
 import qrcode from "qrcode-generator";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { CodiActivationHelp } from "@/components/codi-activation-help";
@@ -87,17 +87,16 @@ export function QrPayment({
   );
 }
 
-/**
- * Explicit opt-in to a CoDi notification when the QR cannot be imported. The number is typed
- * here, used once for this notification and not kept.
- */
+/** Explicit opt-in to a CoDi notification when the QR cannot be imported. */
 export function NotificationOptIn({
   onSend,
-  hint,
+  verifiedPhone,
 }: {
   onSend: (phone: string) => Promise<void>;
-  hint?: string;
+  verifiedPhone?: string;
 }) {
+  const [phone, setPhone] = useState("");
+
   return (
     <details>
       <summary className="cursor-pointer text-sm font-semibold">
@@ -124,6 +123,11 @@ export function NotificationOptIn({
           <input type="checkbox" name="optIn" required className="mt-1" />
           <span>Quiero que mi banco me envíe una notificación de CoDi para este cobro.</span>
         </label>
+        {verifiedPhone && (
+          <Button type="button" variant="secondary" onClick={() => setPhone(verifiedPhone)}>
+            Usar mi número verificado
+          </Button>
+        )}
         <Field
           name="phone"
           label="Celular activo en CoDi"
@@ -131,7 +135,9 @@ export function NotificationOptIn({
           inputMode="tel"
           autoComplete="tel"
           required
-          hint={hint ?? "Lo usamos solo para enviar esta notificación y no lo guardamos."}
+          value={phone}
+          onChange={(event) => setPhone(event.currentTarget.value)}
+          hint="Lo usamos solo para enviar esta notificación y no lo guardamos."
         />
       </Form>
     </details>
