@@ -626,6 +626,7 @@ export const getRefreshTarget = internalQuery({
 
     return (
       (await findUnresolvedPayment(ctx.db, found.shareOrder._id, Date.now())) ??
+      (found.shareOrder.paymentId ? await ctx.db.get(found.shareOrder.paymentId) : null) ??
       (await ctx.db
         .query("payments")
         .withIndex("by_order", (q) => q.eq("orderId", found.shareOrder._id))

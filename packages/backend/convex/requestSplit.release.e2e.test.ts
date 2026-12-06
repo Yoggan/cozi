@@ -407,6 +407,154 @@ describe("releasing an abandoned share", () => {
         ?.confirmedCents,
     ).toBe(50_000);
   });
+
+  test("distinct transfers on the same Share QR count the Share once and retain each extra receipt for Support", async () => {
+    const t = createTestBackend();
+    const { publicId, orderId, requester } = await setup(t, 2);
+    const token = await claimed(t, publicId, PHONE_A, 50_000);
+
+    await charge(t, publicId, token);
+
+    const payment = await paymentOf(t, token);
+    const firstPaidAt = 1_790_724_818;
+    const secondPaidAt = 1_790_724_900;
+
+    const first = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: payment.peyCodiId ?? "",
+        transactionId: "tx_share_1",
+        amount: 500,
+        currency: "MXN",
+        datePaid: firstPaidAt,
+      },
+    });
+
+    expect(first.body).toEqual({ ok: true, outcome: "processed" });
+
+    // A second transfer arrives on the same saved QR with a distinct transactionId.
+    const second = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: payment.peyCodiId ?? "",
+        transactionId: "tx_share_2",
+        amount: 500,
+        currency: "MXN",
+        datePaid: secondPaidAt,
+      },
+    });
+
+    expect(second.body).toEqual({ ok: true, outcome: "settlement_exception" });
+
+    // Replaying the second transfer under a new webhook-id does not create a third row.
+    const replaySecond = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: payment.peyCodiId ?? "",
+        transactionId: "tx_share_2",
+        amount: 500,
+        currency: "MXN",
+        datePaid: secondPaidAt,
+      },
+    });
+
+    expect(replaySecond.body).toEqual({ ok: true, outcome: "settlement_exception" });
+
+    expect(
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
+    ).toMatchObject({ confirmedCount: 1, confirmedCents: 50_000 });
+    expect(await getShare(t, publicId, token)).toMatchObject({
+      state: "paid",
+      paidCents: 50_000,
+    });
+
+    const payments = await allPayments(t);
+    const anchor = payments.find((row) => row._id === payment._id);
+    expect(payments).toHaveLength(2);
+    expect(anchor).toMatchObject({
+      status: "succeeded",
+      peyTransactionId: "tx_share_1",
+      paidAt: firstPaidAt * 1000,
+    });
+    expect(anchor?.settlementException).toBeUndefined();
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(exceptions.page).toEqual([
+      expect.objectContaining({
+        orderId: payment.orderId,
+        exception: "duplicate_payment",
+        amountCents: 50_000,
+        paidAt: secondPaidAt * 1000,
+        peyCodiId: payment.peyCodiId,
+        peyTransactionId: "tx_share_2",
+      }),
+    ]);
+  });
+
+  test("distinct late transfers on a released Share QR preserve every receipt for Support", async () => {
+    const t = createTestBackend();
+    const { publicId, orderId, requester } = await setup(t, 2);
+    const token = await claimed(t, publicId, PHONE_A, 50_000);
+
+    await charge(t, publicId, token);
+
+    const payment = await paymentOf(t, token);
+
+    await t.mutation(internal.requestSplit.simulateProviderClosure, { paymentId: payment._id });
+    await claimed(t, publicId, PHONE_B, 50_000);
+
+    const firstLate = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: payment.peyCodiId ?? "",
+        transactionId: "tx_late_1",
+        amount: 500,
+        currency: "MXN",
+      },
+    });
+
+    const secondLate = await sendSignedPeyWebhook(t, {
+      type: "codi.qr.payment_received",
+      data: {
+        codiQrId: payment.peyCodiId ?? "",
+        transactionId: "tx_late_2",
+        amount: 500,
+        currency: "MXN",
+      },
+    });
+
+    expect(firstLate.body).toEqual({ ok: true, outcome: "settlement_exception" });
+    expect(secondLate.body).toEqual({ ok: true, outcome: "settlement_exception" });
+
+    // Neither late receipt counts toward the Request totals, and the first pointer stays intact.
+    expect(
+      await requester.client.query(api.requestSplit.getRequesterProgress, {
+        displayNow: Date.now(),
+        orderId,
+      }),
+    ).toMatchObject({ confirmedCount: 0, confirmedCents: 0 });
+    expect(await t.run((ctx) => ctx.db.get(payment.orderId!))).toMatchObject({
+      status: "cancelled",
+      settlementException: { kind: "succeeded_after_release", paymentId: payment._id },
+    });
+
+    const exceptions = await t.query(internal.pey.queries.listSettlementExceptions, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+
+    expect(
+      exceptions.page
+        .map((row) => row.peyTransactionId ?? "")
+        .toSorted((left, right) => left.localeCompare(right)),
+    ).toEqual(["tx_late_1", "tx_late_2"]);
+    expect(exceptions.page.every((row) => row.exception === "succeeded_after_release")).toBe(true);
+  });
 });
 
 async function paidFirst(t: BackendTest) {
