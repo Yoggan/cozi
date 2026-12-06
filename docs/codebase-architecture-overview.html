@@ -1,0 +1,2036 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cozi — system map</title>
+    <style>
+      :root {
+        --client: var(--chart-1);
+        --core: var(--chart-2);
+        --provider: var(--chart-3);
+        --async: var(--chart-4);
+        --support: var(--chart-5);
+        --soft: color-mix(in oklab, var(--foreground) 5%, transparent);
+        --softer: color-mix(in oklab, var(--foreground) 3%, transparent);
+        --hair: color-mix(in oklab, var(--border) 75%, transparent);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        font-family: var(--font-sans);
+        color: var(--foreground);
+        font-size: 15px;
+        line-height: 1.55;
+        font-feature-settings: "ss01";
+      }
+      code,
+      .mono,
+      .kicker,
+      .num,
+      .lane,
+      .tag {
+        font-family: var(--font-mono);
+        font-size: 0.78em;
+        letter-spacing: 0.01em;
+      }
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      a {
+        color: inherit;
+      }
+
+      /* ---------- header ---------- */
+      .hero {
+        padding: 8px 0 26px;
+      }
+      .kicker {
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+        font-size: 10.5px;
+        color: var(--muted-foreground);
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .kicker .dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--core);
+        display: inline-block;
+      }
+      h1 {
+        margin-top: 14px;
+        font-size: clamp(32px, 6vw, 46px);
+        line-height: 1.02;
+        letter-spacing: -0.035em;
+        max-width: 22ch;
+      }
+      .lede {
+        margin-top: 16px;
+        max-width: 58ch;
+        color: var(--muted-foreground);
+        font-size: 15.5px;
+      }
+      .lede strong {
+        color: var(--foreground);
+        font-weight: 600;
+      }
+      .stats {
+        margin-top: 26px;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+      .stat {
+        padding: 12px 14px 12px 0;
+      }
+      .stat b {
+        display: block;
+        font-family: var(--font-mono);
+        font-weight: 500;
+        font-size: 17px;
+        letter-spacing: -0.02em;
+      }
+      .stat span {
+        display: block;
+        font-size: 11px;
+        color: var(--muted-foreground);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin-top: 2px;
+      }
+      .legend {
+        margin-top: 14px;
+        display: flex;
+        gap: 16px;
+        flex-wrap: wrap;
+        align-items: center;
+        font-size: 11.5px;
+        color: var(--muted-foreground);
+      }
+      .legend .pair {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--lane);
+        display: inline-block;
+      }
+
+      nav.jump {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 16px 0 8px;
+      }
+      nav.jump a {
+        text-decoration: none;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.02em;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 5px 10px;
+        color: var(--muted-foreground);
+      }
+      nav.jump a:hover {
+        color: var(--foreground);
+        border-color: var(--muted-foreground);
+      }
+
+      /* ---------- sections ---------- */
+      section {
+        padding-top: 18px;
+      }
+      .sec-head {
+        border-top: 1px solid var(--border);
+        padding-top: 14px;
+        margin-bottom: 18px;
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        column-gap: 10px;
+        row-gap: 4px;
+      }
+      .sec-head .num {
+        grid-row: 1 / span 2;
+        color: var(--muted-foreground);
+        font-size: 12px;
+        padding-top: 5px;
+      }
+      .sec-head h2 {
+        font-size: 24px;
+        line-height: 1.15;
+      }
+      .sec-head p {
+        color: var(--muted-foreground);
+        font-size: 13.5px;
+        max-width: 62ch;
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 16px;
+        min-width: 0;
+      }
+      .card h3 {
+        font-size: 14.5px;
+        margin-bottom: 2px;
+      }
+      .card .sub {
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .tags {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      .tags span {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--muted-foreground);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 2px 6px;
+      }
+
+      /* ---------- architecture ---------- */
+      .arch {
+        display: grid;
+        grid-template-columns: 1fr 26px 1.18fr 26px 1fr;
+        gap: 0;
+        align-items: stretch;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+      .col-title {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: var(--muted-foreground);
+        padding-bottom: 2px;
+      }
+      .arch-link {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .wire {
+        width: 1px;
+        height: 82%;
+        background: var(--border);
+        position: relative;
+      }
+      .wire::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: -2.5px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--muted-foreground);
+      }
+      .layer {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 0;
+        border-top: 1px solid var(--hair);
+      }
+      .layer:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .layer:last-child {
+        padding-bottom: 0;
+      }
+      .layer .tag {
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        font-size: 9.5px;
+        color: var(--muted-foreground);
+      }
+      .layer p {
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+      .arch-note {
+        margin-top: 14px;
+        color: var(--muted-foreground);
+        font-size: 12.5px;
+      }
+      .arch-note code {
+        color: var(--foreground);
+      }
+
+      /* ---------- domain ---------- */
+      .domains {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 10px;
+      }
+      .domain header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 10px;
+        gap: 8px;
+      }
+      .domain header .tag {
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        font-size: 9.5px;
+        color: var(--muted-foreground);
+      }
+      .domain .count {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--muted-foreground);
+      }
+      .domain ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .domain li {
+        display: grid;
+        grid-template-columns: 118px 1fr;
+        gap: 8px;
+        align-items: baseline;
+      }
+      .domain li code {
+        color: var(--foreground);
+        font-size: 10.5px;
+        overflow-wrap: anywhere;
+      }
+      .domain li span {
+        color: var(--muted-foreground);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+
+      .spine {
+        margin-top: 10px;
+      }
+      .spine h3 {
+        font-size: 13px;
+        margin-bottom: 8px;
+        color: var(--muted-foreground);
+        font-weight: 500;
+      }
+      .rel {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 7px 0;
+        border-top: 1px solid var(--hair);
+        font-size: 11.5px;
+      }
+      .rel code {
+        font-size: 11px;
+      }
+      .rel .arrow {
+        color: var(--muted-foreground);
+        font-family: var(--font-mono);
+        font-size: 10px;
+      }
+      .rel .why {
+        color: var(--muted-foreground);
+      }
+
+      /* ---------- flows ---------- */
+      .tabs {
+        display: flex;
+        gap: 5px;
+        overflow-x: auto;
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+        scrollbar-width: thin;
+      }
+      .tabs button {
+        appearance: none;
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--muted-foreground);
+        border-radius: 999px;
+        padding: 5px 9px;
+        cursor: pointer;
+        white-space: nowrap;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.01em;
+      }
+      .tabs button:hover {
+        color: var(--foreground);
+      }
+      .tabs button[aria-selected="true"] {
+        background: var(--foreground);
+        color: var(--background);
+        border-color: var(--foreground);
+      }
+      .flow[hidden] {
+        display: none;
+      }
+      .flow-head {
+        margin-bottom: 14px;
+      }
+      .flow-sum {
+        color: var(--muted-foreground);
+        font-size: 13px;
+        max-width: 64ch;
+      }
+      .actors {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .actor {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.02em;
+        border: 1px solid color-mix(in oklab, var(--lane) 35%, var(--border));
+        color: var(--lane);
+        border-radius: 999px;
+        padding: 2px 8px 2px 6px;
+      }
+      .actor::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--lane);
+      }
+
+      ol.steps {
+        list-style: none;
+        margin: 0;
+        padding: 0 0 0 20px;
+        position: relative;
+      }
+      ol.steps::before {
+        content: "";
+        position: absolute;
+        left: 5px;
+        top: 8px;
+        bottom: 14px;
+        width: 1px;
+        background: var(--border);
+      }
+      ol.steps li {
+        position: relative;
+        padding: 0 0 16px 4px;
+      }
+      ol.steps li::before {
+        content: "";
+        position: absolute;
+        left: -18.5px;
+        top: 7px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--lane);
+        box-shadow: 0 0 0 3px var(--card);
+      }
+      .step-top {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        flex-wrap: wrap;
+        margin-bottom: 3px;
+      }
+      .step-n {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--muted-foreground);
+      }
+      .lane {
+        text-transform: uppercase;
+        letter-spacing: 0.09em;
+        font-size: 9px;
+        color: var(--lane);
+        background: color-mix(in oklab, var(--lane) 12%, transparent);
+        padding: 1px 6px;
+        border-radius: 3px;
+      }
+      .step-body {
+        font-size: 13.5px;
+        line-height: 1.5;
+      }
+      .step-body .ref {
+        display: block;
+        margin-top: 4px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--muted-foreground);
+        overflow-wrap: anywhere;
+      }
+      .step-body strong {
+        font-weight: 600;
+      }
+      .step-body code {
+        color: var(--foreground);
+        background: var(--soft);
+        padding: 0 3px;
+        border-radius: 3px;
+      }
+
+      .note {
+        border: 1px dashed color-mix(in oklab, var(--warning) 45%, var(--border));
+        background: color-mix(in oklab, var(--warning) 7%, transparent);
+        border-radius: var(--radius);
+        padding: 12px 14px;
+        margin-top: 4px;
+      }
+      .note .tag {
+        display: block;
+        text-transform: uppercase;
+        letter-spacing: 0.11em;
+        font-size: 9px;
+        color: var(--warning);
+        margin-bottom: 4px;
+      }
+      .note p {
+        font-size: 12.5px;
+        color: var(--muted-foreground);
+      }
+      .note p + p {
+        margin-top: 6px;
+      }
+      .note strong {
+        color: var(--foreground);
+        font-weight: 600;
+      }
+
+      /* ---------- state machines ---------- */
+      .machines {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 10px;
+      }
+      .machine h3 {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .machine h3 .tag {
+        color: var(--muted-foreground);
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+      .chain {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        margin-top: 10px;
+      }
+      .chain .arr {
+        color: var(--muted-foreground);
+        font-family: var(--font-mono);
+        font-size: 10px;
+      }
+      .n {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--softer);
+        white-space: nowrap;
+      }
+      .n.ok {
+        color: var(--success);
+        border-color: color-mix(in oklab, var(--success) 40%, var(--border));
+      }
+      .n.bad {
+        color: var(--destructive);
+        border-color: color-mix(in oklab, var(--destructive) 35%, var(--border));
+      }
+      .branch {
+        margin-top: 7px;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        font-size: 10.5px;
+        color: var(--muted-foreground);
+      }
+      .machine .foot {
+        margin-top: 9px;
+        font-size: 11.5px;
+        color: var(--muted-foreground);
+      }
+
+      /* ---------- files ---------- */
+      .files {
+        display: grid;
+        grid-template-columns: 1.05fr 1fr;
+        gap: 10px;
+      }
+      .file-list {
+        display: flex;
+        flex-direction: column;
+      }
+      .file-row {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 10px;
+        align-items: baseline;
+        padding: 7px 0;
+        border-top: 1px solid var(--hair);
+      }
+      .file-row:first-of-type {
+        border-top: 0;
+      }
+      .file-row code {
+        font-size: 10.5px;
+        overflow-wrap: anywhere;
+      }
+      .file-row span {
+        font-size: 11.5px;
+        color: var(--muted-foreground);
+        line-height: 1.4;
+      }
+      .read-order {
+        margin-top: 10px;
+      }
+      .read-order ol {
+        margin: 8px 0 0;
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .read-order li {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .read-order li code {
+        color: var(--foreground);
+        font-size: 10.5px;
+      }
+      .read-order .why {
+        color: var(--muted-foreground);
+      }
+
+      /* ---------- guardrails ---------- */
+      .guards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 10px;
+      }
+      .guard .tag {
+        display: block;
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--muted-foreground);
+        margin-bottom: 6px;
+      }
+      .guard p {
+        font-size: 12.5px;
+        color: var(--muted-foreground);
+      }
+      .guard strong {
+        color: var(--foreground);
+        font-weight: 600;
+      }
+
+      footer {
+        margin-top: 34px;
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--muted-foreground);
+      }
+
+      @media (max-width: 720px) {
+        .stats {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .stat:nth-child(4),
+        .stat:nth-child(5) {
+          border-top: 1px solid var(--hair);
+        }
+        .arch {
+          grid-template-columns: 1fr;
+        }
+        .arch-link {
+          height: 26px;
+        }
+        .wire {
+          width: 82%;
+          height: 1px;
+        }
+        .wire::after {
+          top: -2.5px;
+          left: 50%;
+        }
+        .files {
+          grid-template-columns: 1fr;
+        }
+        .domain li {
+          grid-template-columns: 104px 1fr;
+        }
+        .file-row {
+          grid-template-columns: 1fr;
+          gap: 2px;
+        }
+        .sec-head {
+          grid-template-columns: 34px 1fr;
+        }
+        h1 {
+          max-width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="kicker"><span class="dot"></span> Cozi · system map · commit 0d02dad</div>
+      <h1>How Cozi works.</h1>
+      <p class="lede">
+        A Mexican payments and lightweight commerce app. People send and collect money (<strong
+          >Enviar / Cobrar</strong
+        >), businesses sell with <strong>CoDi QR</strong>, and everyone can split, chat, refund, and
+        reconcile. Two clients talk to <strong>one Convex backend</strong>, which is the only thing
+        that talks to the payment provider, <strong>Pey</strong>.
+      </p>
+      <div class="stats">
+        <div class="stat"><b>31</b><span>schema tables</span></div>
+        <div class="stat"><b>63</b><span>backend modules</span></div>
+        <div class="stat"><b>12.2k</b><span>backend LOC</span></div>
+        <div class="stat"><b>9</b><span>cron jobs</span></div>
+        <div class="stat"><b>2</b><span>clients</span></div>
+      </div>
+      <div class="legend">
+        <span class="pair" style="--lane: var(--client)"><i></i> Client / person</span>
+        <span class="pair" style="--lane: var(--core)"><i></i> Convex</span>
+        <span class="pair" style="--lane: var(--provider)"><i></i> Provider (Pey)</span>
+        <span class="pair" style="--lane: var(--async)"><i></i> Async / cron</span>
+        <span class="pair" style="--lane: var(--support)"><i></i> Support</span>
+      </div>
+    </header>
+
+    <nav class="jump" aria-label="Sections">
+      <a href="#system">01 System</a>
+      <a href="#domain">02 Domain</a>
+      <a href="#flows">03 Flows</a>
+      <a href="#states">04 States</a>
+      <a href="#files">05 Files</a>
+      <a href="#guardrails">06 Guardrails</a>
+    </nav>
+
+    <section id="system">
+      <div class="sec-head">
+        <span class="num">01</span>
+        <h2>System</h2>
+        <p>
+          Three layers, one rule: clients never touch money directly. Every charge, settlement and
+          secret lives in Convex.
+        </p>
+      </div>
+
+      <div class="arch">
+        <div class="col">
+          <div class="col-title">Clients</div>
+          <article class="card">
+            <h3>Native app</h3>
+            <div class="sub mono">apps/native · Expo / React Native</div>
+            <p class="sub" style="margin-top: 8px">
+              The full product in Spanish: activity, send, collect, POS, catalog, split, refunds,
+              messages, profile.
+            </p>
+            <div class="tags">
+              <span>expo-router</span><span>Convex client</span><span>push</span
+              ><span>app lock</span>
+            </div>
+          </article>
+          <article class="card">
+            <h3>Web</h3>
+            <div class="sub mono">apps/web · TanStack Start on Cloudflare</div>
+            <p class="sub" style="margin-top: 8px">
+              Landing, waitlist, public business pages <code>/b/:handle</code>, guest Cobrar
+              <code>/cobro/:id</code>, and a signed-in mirror of the app.
+            </p>
+            <div class="tags">
+              <span>SSR</span><span>Workers</span><span>guest checkout</span
+              ><span>support queue</span>
+            </div>
+          </article>
+          <article class="card">
+            <h3>Shared UI</h3>
+            <div class="sub mono">packages/ui · apps/shared</div>
+            <p class="sub" style="margin-top: 8px">
+              shadcn primitives and Spanish refund status labels used by both clients.
+            </p>
+          </article>
+        </div>
+
+        <div class="arch-link" aria-hidden="true"><div class="wire"></div></div>
+
+        <div class="col">
+          <div class="col-title">Convex backend</div>
+          <article class="card">
+            <div class="layer">
+              <span class="tag">Public API</span>
+              <p>
+                Queries subscribe, mutations write transactionally, actions call the outside world.
+              </p>
+            </div>
+            <div class="layer">
+              <span class="tag">Domain modules</span>
+              <p>
+                orders · p2p · requestSplit / requestClosure · splits · refundWorkflow · businesses
+                · products · closeout · billing · messages · notifications
+              </p>
+            </div>
+            <div class="layer">
+              <span class="tag">Data</span>
+              <p>
+                31 tables with purpose-built indexes. Better Auth owns credentials and sessions;
+                <code>users.authUserId</code> joins identity to the domain.
+              </p>
+            </div>
+            <div class="layer">
+              <span class="tag">Async &amp; HTTP</span>
+              <p>
+                9 crons for deadlines, reconciliation, reminders, invoicing and pruning. HTTP routes
+                serve <code>POST /webhooks/pey</code> and Better Auth.
+              </p>
+            </div>
+          </article>
+        </div>
+
+        <div class="arch-link" aria-hidden="true"><div class="wire"></div></div>
+
+        <div class="col">
+          <div class="col-title">Providers</div>
+          <article class="card">
+            <h3>Pey</h3>
+            <div class="sub mono">api.pey.mx · CoDi</div>
+            <p class="sub" style="margin-top: 6px">
+              Bank accounts and charges: CoDi QR, CoDi push, payment links. Funds move bank-to-bank;
+              Cozi never holds them.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Resend</h3>
+            <div class="sub mono">email, opt-in</div>
+            <p class="sub" style="margin-top: 6px">
+              Waitlist confirmation and password reset. Off unless a verified sender and key are
+              configured.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Expo Push</h3>
+            <div class="sub mono">APNs / FCM</div>
+            <p class="sub" style="margin-top: 6px">
+              Business messages, paid orders, refund updates. Tokens are registered per installation
+              and pruned when invalid.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Cloudflare</h3>
+            <div class="sub mono">Workers + wrangler</div>
+            <p class="sub" style="margin-top: 6px">
+              Hosts the web app on <code>cozi.yoggan.dev</code>; secrets are resolved by Varlock at
+              deploy time.
+            </p>
+          </article>
+        </div>
+      </div>
+      <p class="arch-note">
+        Clients hold <strong>live Convex subscriptions</strong> for reads and call mutations/actions
+        for writes. Only Convex calls Pey; the provider secret and the webhook secret never leave
+        the backend.
+      </p>
+    </section>
+
+    <section id="domain">
+      <div class="sec-head">
+        <span class="num">02</span>
+        <h2>Domain</h2>
+        <p>
+          31 tables in eight clusters. The order is the contract; payments are attempts; refunds are
+          a parallel workflow around the original payment.
+        </p>
+      </div>
+
+      <div class="domains">
+        <article class="card domain">
+          <header>
+            <span class="tag">Identity &amp; access</span><span class="count">5</span>
+          </header>
+          <ul>
+            <li><code>users</code><span>domain profile; links Better Auth identity</span></li>
+            <li>
+              <code>handles</code
+              ><span>one namespace for <code>@user</code> and <code>@business</code></span>
+            </li>
+            <li><code>waitlist</code><span>handle reservation + email confirmation</span></li>
+            <li><code>contacts</code><span>private agenda entry with nickname</span></li>
+            <li>
+              <code>bankAccounts</code
+              ><span>masked receiving account; Pey holds the real data</span>
+            </li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header>
+            <span class="tag">Business &amp; catalog</span><span class="count">3 + 1</span>
+          </header>
+          <ul>
+            <li>
+              <code>businesses</code
+              ><span>profile, switches, time zone, channels, default account</span>
+            </li>
+            <li>
+              <code>products</code><span>price snapshot, SKU, stock, reserved stock, photo</span>
+            </li>
+            <li><code>pendingProductPhotos</code><span>temporary uploads with expiry</span></li>
+            <li>
+              <code>chatSessions</code><span>schema only: WhatsApp / Instagram sales chat</span>
+            </li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header><span class="tag">Orders &amp; money</span><span class="count">3</span></header>
+          <ul>
+            <li><code>orders</code><span>sale or P2P obligation, amount snapshot, status</span></li>
+            <li><code>payments</code><span>one charge attempt: method, refs, QR, expiry</span></li>
+            <li><code>peyWebhookEvents</code><span>event log and webhook idempotency</span></li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header>
+            <span class="tag">Requests &amp; splits</span><span class="count">4</span>
+          </header>
+          <ul>
+            <li><code>requestShares</code><span>fixed portions of a split Cobrar</span></li>
+            <li><code>requestClaims</code><span>a phone's claim on one share (hash only)</span></li>
+            <li><code>requestSessions</code><span>opaque guest token for a claim</span></li>
+            <li>
+              <code>billSplits</code
+              ><span>split an already-paid order into child P2P requests</span>
+            </li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header>
+            <span class="tag">Refunds &amp; support</span><span class="count">6</span>
+          </header>
+          <ul>
+            <li>
+              <code>refundRequests</code><span>buyer's claim, seller response, timeline</span>
+            </li>
+            <li><code>refunds</code><span>actual return: seller action → sent → received</span></li>
+            <li><code>refundSupportCases</code><span>open case grouping request + refund</span></li>
+            <li><code>refundEvidence</code><span>submitted files, shareable or private</span></li>
+            <li>
+              <code>refundEvidenceReviews</code><span>support release / withhold decision</span>
+            </li>
+            <li><code>refundSupportReviewers</code><span>provisioned access rows</span></li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header><span class="tag">Messaging</span><span class="count">5</span></header>
+          <ul>
+            <li>
+              <code>messageThreads</code><span>order or business conversation, unread counts</span>
+            </li>
+            <li><code>messages</code><span>plain text, sender, timestamp</span></li>
+            <li><code>messageBlocks</code><span>one-way block between two accounts</span></li>
+            <li><code>messageReports</code><span>pending → reviewed, evidence snapshot</span></li>
+            <li><code>messageSupportReviewers</code><span>who can review reports</span></li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header><span class="tag">Notifications</span><span class="count">3</span></header>
+          <ul>
+            <li><code>mobileNotificationPreferences</code><span>per-user toggles</span></li>
+            <li><code>mobileNotificationDevices</code><span>installation + expo token</span></li>
+            <li>
+              <code>mobileNotificationEvents</code><span>queued deliveries with dedupe keys</span>
+            </li>
+          </ul>
+        </article>
+
+        <article class="card domain">
+          <header><span class="tag">Billing</span><span class="count">1</span></header>
+          <ul>
+            <li>
+              <code>businessInvoices</code
+              ><span>monthly Cozi charge, one per business + month</span>
+            </li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="card spine" style="margin-top: 10px">
+        <h3>The relationships that matter</h3>
+        <div class="rel">
+          <code>users</code><span class="arrow">1—n</span><code>businesses</code
+          ><span class="why">owner</span><span class="arrow">·</span><code>users / businesses</code
+          ><span class="arrow">1—0..1</span><code>handles</code
+          ><span class="why">public address</span>
+        </div>
+        <div class="rel">
+          <code>businesses</code><span class="arrow">1—n</span><code>products</code
+          ><span class="why">catalog</span><span class="arrow">·</span><code>businesses</code
+          ><span class="arrow">1—n</span><code>orders</code><span class="why">sales</span>
+        </div>
+        <div class="rel">
+          <code>orders</code><span class="arrow">1—n</span><code>payments</code
+          ><span class="why">every attempt; many can fail before one settles</span>
+        </div>
+        <div class="rel">
+          <code>orders</code><span class="arrow">parent</span><span class="arrow">1—n</span
+          ><code>orders</code
+          ><span class="why">split shares and bill-split participant requests</span>
+        </div>
+        <div class="rel">
+          <code>orders</code><span class="arrow">1—n</span><code>refundRequests</code
+          ><span class="arrow">1—0..1</span><code>refunds</code><span class="arrow">1—n</span
+          ><code>refundEvidence</code>
+        </div>
+        <div class="rel">
+          <code>orders</code><span class="arrow">1—n</span><code>messageThreads</code
+          ><span class="arrow">1—n</span><code>messages</code
+          ><span class="why">never a cold DM</span>
+        </div>
+        <div class="rel">
+          <code>businesses</code><span class="arrow">1—n</span><code>businessInvoices</code
+          ><span class="arrow">charged by</span><code>payments</code
+          ><span class="why">invoiceId instead of orderId</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="flows">
+      <div class="sec-head">
+        <span class="num">03</span>
+        <h2>Flows</h2>
+        <p>
+          Seven paths through the system. Each step names the layer that owns it and the file to
+          open.
+        </p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Flows">
+        <button role="tab" id="tab-sale" aria-controls="flow-sale" aria-selected="true">
+          01 Sale
+        </button>
+        <button role="tab" id="tab-p2p" aria-controls="flow-p2p" aria-selected="false">
+          02 Enviar / Cobrar
+        </button>
+        <button role="tab" id="tab-splitreq" aria-controls="flow-splitreq" aria-selected="false">
+          03 Split request
+        </button>
+        <button role="tab" id="tab-billsplit" aria-controls="flow-billsplit" aria-selected="false">
+          04 Bill split
+        </button>
+        <button role="tab" id="tab-refunds" aria-controls="flow-refunds" aria-selected="false">
+          05 Refunds
+        </button>
+        <button role="tab" id="tab-billing" aria-controls="flow-billing" aria-selected="false">
+          06 Billing
+        </button>
+        <button role="tab" id="tab-messages" aria-controls="flow-messages" aria-selected="false">
+          07 Messages
+        </button>
+      </div>
+
+      <!-- SALE -->
+      <div class="flow" id="flow-sale" role="tabpanel" aria-labelledby="tab-sale">
+        <div class="flow-head">
+          <p class="flow-sum">
+            A business order: snapshot the sale, open one payable attempt, let Pey move the money,
+            settle once, then fulfill.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--client)">Owner</span>
+            <span class="actor" style="--lane: var(--client)">Buyer</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+            <span class="actor" style="--lane: var(--provider)">Pey</span>
+            <span class="actor" style="--lane: var(--async)">Cron</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              Owner creates the sale in the POS or web panel.
+              <strong>createBusinessOrder</strong> snapshots item names, unit prices, quantity,
+              discount, tip and customer, and stores it as <code>draft</code>.
+              <span class="ref">convex/orders.ts:127</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              Owner picks QR or push. The <strong>createCodiCharge</strong> action calls
+              <strong>beginPayment</strong>, which opens one payment attempt, moves the order to
+              <code>awaiting_payment</code>, and reserves tracked stock atomically.
+              <span class="ref">convex/pey/actions.ts:178 · convex/pey/mutations.ts:477</span>
+            </div>
+          </li>
+          <li style="--lane: var(--provider)">
+            <div class="step-top"><span class="step-n">03</span><span class="lane">Pey</span></div>
+            <div class="step-body">
+              Convex posts to Pey. The response's references, QR string, deep link and expiry are
+              saved on the attempt.
+              <span class="ref">convex/pey/actions.ts:125 · convex/pey/client.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--provider)">
+            <div class="step-top"><span class="step-n">04</span><span class="lane">Pey</span></div>
+            <div class="step-body">
+              The buyer scans or approves in their bank app. Pey sends a signed event to
+              <strong>POST /webhooks/pey</strong>. <span class="ref">convex/http.ts:99</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">05</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              The route verifies HMAC, dedupes by event id and payload hash, matches the reference,
+              then <strong>applyProviderStatus → settlePayment</strong>. A successful settlement
+              patches the payment, the order to <code>paid</code>, consumes reserved stock and
+              queues notifications. Replays change nothing.
+              <span class="ref">convex/pey/mutations.ts:113</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">06</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              Owner marks the order <code>fulfilled</code>, exports the daily
+              <strong>Corte</strong>, and the buyer can split the bill with friends.
+              <span class="ref">convex/orders.ts:716 · convex/closeout.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--async)">
+            <div class="step-top">
+              <span class="step-n">07</span><span class="lane">Async</span>
+            </div>
+            <div class="step-body">
+              If no webhook arrives, <strong>refreshPayment</strong> checks on demand and the
+              5-minute <strong>reconcilePayments</strong> cron retries with backoff, then flags an
+              issue for support.
+              <span class="ref"
+                >convex/pey/actions.ts · convex/pey/reconciliation.ts · crons.ts</span
+              >
+            </div>
+          </li>
+        </ol>
+        <div class="note">
+          <span class="tag">Watch out</span>
+          <p>
+            <strong>One payable attempt at a time.</strong> While an attempt may still settle, Cozi
+            refuses a replacement charge. A local "failed" or "expired" is not proof: only Pey can
+            close an attempt.
+          </p>
+          <p>
+            <strong>Late money is real.</strong> A success after a released reservation becomes
+            <code>succeeded_after_release</code>; a second success on a paid order becomes
+            <code>duplicate_payment</code>. Both block new attempts and go to support.
+          </p>
+        </div>
+      </div>
+
+      <!-- P2P -->
+      <div class="flow" id="flow-p2p" role="tabpanel" aria-labelledby="tab-p2p" hidden>
+        <div class="flow-head">
+          <p class="flow-sum">
+            The same order + payment machinery, from a person instead of a business: payer-initiated
+            Enviar, receiver-initiated Cobrar, and a public guest link.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--client)">Payer</span>
+            <span class="actor" style="--lane: var(--client)">Receiver</span>
+            <span class="actor" style="--lane: var(--client)">Guest</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+            <span class="actor" style="--lane: var(--provider)">Pey</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              <strong>Enviar:</strong> the payer picks a <code>@handle</code> and a verified
+              receiving account. <strong>createTransfer</strong> creates a <code>send</code> order.
+              <span class="ref">convex/p2p.ts:88</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              <strong>Cobrar:</strong> the receiver creates a <code>request</code> order and shares
+              <code>cozi.mx/cobro/:publicId</code>. The payer can be signed in or a guest.
+              <span class="ref">convex/p2p.ts:159 · apps/native/app/request.tsx</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">03</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              Both kinds run the same pipeline as a sale:
+              <strong>beginPayment → Pey charge → webhook / reconciliation → settlePayment</strong>.
+              P2P is always free and never counted for billing.
+              <span class="ref">convex/pey/actions.ts · convex/pey/mutations.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">04</span><span class="lane">Guest</span>
+            </div>
+            <div class="step-body">
+              A guest opens <code>/cobro/:id</code>. <strong>getCheckout</strong> resolves amount
+              and receiving account server-side; no account, name or phone is required to pay.
+              <span class="ref"
+                >convex/guestCheckout.ts · apps/web/src/routes/cobro/$publicId.tsx</span
+              >
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">05</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              A public link exists only when the owner opted in with
+              <strong>enablePublicCheckout</strong> (one-way). Total corrections and renewals are
+              refused while an attempt could still be paid.
+              <span class="ref">convex/p2p.ts:239 · lib/requestSplit.ts rules</span>
+            </div>
+          </li>
+          <li style="--lane: var(--provider)">
+            <div class="step-top"><span class="step-n">06</span><span class="lane">Pey</span></div>
+            <div class="step-body">
+              Guest pays by CoDi QR, or by guest push where the mock-gated flag allows it.
+              Settlement is the same webhook path.
+              <span class="ref">convex/pey/actions.ts:createGuestCodiCharge</span>
+            </div>
+          </li>
+        </ol>
+        <div class="note">
+          <span class="tag">Watch out</span>
+          <p>
+            <strong>No takesies-backs.</strong> Once an attempt is published, Cozi will not mint a
+            second charge, change the total, or opt the Request back out. The UI tells both sides to
+            wait; unresolved attempts surface as reconciliation issues, never as automatic releases.
+          </p>
+        </div>
+      </div>
+
+      <!-- SPLIT REQUEST -->
+      <div class="flow" id="flow-splitreq" role="tabpanel" aria-labelledby="tab-splitreq" hidden>
+        <div class="flow-head">
+          <p class="flow-sum">
+            One Cobrar split into 2–12 shares that different guests can claim and pay independently.
+            The parent is never payable as a whole.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--client)">Requester</span>
+            <span class="actor" style="--lane: var(--client)">Guest</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+            <span class="actor" style="--lane: var(--provider)">Pey</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              Requester configures <strong>configureEqualSplit</strong> or
+              <strong>configureCustomSplit</strong> on an unassigned Request, at least $10 MXN per
+              share. It becomes public in the same step; the parent gets
+              <code>splitRole: "parent"</code>. <span class="ref">convex/requestSplit.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Guest</span>
+            </div>
+            <div class="step-body">
+              A guest opens the link and sees available amounts before being asked for anything.
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">03</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              <strong>verifyAndClaim</strong> checks the phone code, then
+              <strong>claimShare</strong> creates a claim, a guest session token, and a child share
+              order. Only a Request-scoped SHA-256 of the phone is stored.
+              <span class="ref">convex/requestSplit.ts · requestClaims / requestSessions</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">04</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              The same phone on another device recovers the same claim, never a second share. "Pagar
+              otra parte" re-checks the paid amount and the extra amount.
+            </div>
+          </li>
+          <li style="--lane: var(--provider)">
+            <div class="step-top"><span class="step-n">05</span><span class="lane">Pey</span></div>
+            <div class="step-body">
+              The claimed share is paid through <strong>createGuestShareCharge</strong> (or share
+              push), then the normal QR/webhook settlement. The parent shows confirmed, reserved and
+              confirming totals separately.
+              <span class="ref">convex/pey/actions.ts · requestSplit:getRequesterProgress</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">06</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              Parent is <code>paid</code> only when every share is confirmed. The requester can
+              <strong>stopCollecting</strong>, wait for finalization, then
+              <strong>createReplacement</strong> for the unpaid balance.
+              <span class="ref">convex/requestClosure.ts</span>
+            </div>
+          </li>
+        </ol>
+        <div class="note">
+          <span class="tag">Watch out</span>
+          <p>
+            <strong>Abandoned claims do not expire by timer.</strong> A share reopens only with
+            affirmative provider closure evidence; today that simulation exists only in
+            <code>PEY_MODE=mock</code>. A published QR stays unavailable until Pey provides proof.
+          </p>
+          <p>
+            <strong>Live gaps:</strong> phone verification and guest push are mock-only. The test
+            adapter accepts <code>000000</code>; live verification is issue #54, guest push is #60.
+          </p>
+        </div>
+      </div>
+
+      <!-- BILL SPLIT -->
+      <div class="flow" id="flow-billsplit" role="tabpanel" aria-labelledby="tab-billsplit" hidden>
+        <div class="flow-head">
+          <p class="flow-sum">
+            A different feature from Split request: after the buyer already paid a business order,
+            they split that bill among friends and collect each share.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--client)">Buyer</span>
+            <span class="actor" style="--lane: var(--client)">Participants</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              From a paid order, the buyer runs <strong>createForOrder</strong>: equal split or
+              exact amounts, participants added by saved <code>@handle</code>.
+              <span class="ref">convex/splits.ts · apps/native/app/split.tsx</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              Creates a <code>billSplits</code> row plus one child P2P Request order per
+              participant. The creator's own share is tracked on the split, not collected from
+              themselves.
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">03</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              Each participant pays their child order with CoDi, through the ordinary payment
+              pipeline.
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">04</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              Progress recomputes from paid child orders: <code>collectedCents</code>,
+              <code>paidParticipantCount</code>, status
+              <code>open → partially_paid → settled</code>. Cancel works only while nobody has paid.
+              <span class="ref">lib/splitProgress.ts</span>
+            </div>
+          </li>
+        </ol>
+        <div class="note">
+          <span class="tag">Naming</span>
+          <p>
+            <strong>Split request</strong> collects a new Cobrar in shares.
+            <strong>Bill split</strong> divides a payment that already happened. They share status
+            vocabulary, not tables.
+          </p>
+        </div>
+      </div>
+
+      <!-- REFUNDS -->
+      <div class="flow" id="flow-refunds" role="tabpanel" aria-labelledby="tab-refunds" hidden>
+        <div class="flow-head">
+          <p class="flow-sum">
+            A full refund of the original payment, coordinated between buyer, seller and support.
+            The money moves outside Cozi; Cozi tracks the agreement, deadlines and evidence.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--client)">Buyer</span>
+            <span class="actor" style="--lane: var(--client)">Seller</span>
+            <span class="actor" style="--lane: var(--support)">Support</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+            <span class="actor" style="--lane: var(--async)">Cron</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              The order detail exposes <code>refundEligibility</code> (full original payment,
+              verified buyer). The buyer submits <strong>requestRefund</strong> with reason, notes
+              and evidence.
+              <span class="ref">refundWorkflow/requests.ts · orders.getByPublicId</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Seller</span>
+            </div>
+            <div class="step-body">
+              Within 48 hours the seller approves (<strong>startRefund</strong>), proposes an
+              alternative, or declines with a reason. The buyer accepts an alternative (closes) or
+              rejects it (Support). Silence gets one reminder and closes after 7 days; reopening
+              goes to Support.
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">03</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              The refund record moves
+              <code>approved → awaiting_seller_action → processing → sent → refunded</code>. "Sent"
+              is not "refunded": the buyer confirms receipt or Support verifies it.
+              <span class="ref">refundWorkflow/settlement.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--support)">
+            <div class="step-top">
+              <span class="step-n">04</span><span class="lane">Support</span>
+            </div>
+            <div class="step-body">
+              Provisioned reviewers claim the case, request private evidence, release redacted
+              shared evidence, decide the outcome, and verify receipt. Private bank documents are
+              never shown to the counterparty.
+              <span class="ref">refundWorkflow/supportReview.ts · evidence.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--async)">
+            <div class="step-top">
+              <span class="step-n">05</span><span class="lane">Async</span>
+            </div>
+            <div class="step-body">
+              Per-minute crons advance seller, buyer and receipt deadlines; reminders, escalation,
+              prior-case materialization and seller-action backfills run automatically.
+              <span class="ref">crons.ts</span>
+            </div>
+          </li>
+        </ol>
+        <div class="note">
+          <span class="tag">Watch out</span>
+          <p>
+            <strong>Gated today.</strong> The whole refund workflow runs only when
+            <code>PEY_MODE=mock</code>. Live provider integration is #71 and privacy verification is
+            #74, per ADR-0004.
+          </p>
+        </div>
+      </div>
+
+      <!-- BILLING -->
+      <div class="flow" id="flow-billing" role="tabpanel" aria-labelledby="tab-billing" hidden>
+        <div class="flow-head">
+          <p class="flow-sum">
+            The "Cozi negocios" monthly plan: first 30 paid orders free, then MXN $1 per order,
+            capped at $199 IVA included. Charged in arrears through CoDi, like any payment.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--async)">Cron</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+            <span class="actor" style="--lane: var(--client)">Owner</span>
+            <span class="actor" style="--lane: var(--provider)">Pey</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--async)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Async</span>
+            </div>
+            <div class="step-body">
+              Day 1 at 09:00 America/Hermosillo (16:00 UTC),
+              <strong>runMonthlyInvoicing</strong> bills the previous closed month.
+              <span class="ref">convex/crons.ts · convex/billing/actions.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              Counts paid business orders with <code>by_business_paid_at</code>. One invoice per
+              business + <code>periodKey</code>; rerunning the cron cannot duplicate it.
+              <span class="ref">convex/billing/invoices.ts · lib/billing.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">03</span><span class="lane">Owner</span>
+            </div>
+            <div class="step-body">
+              Gets a CoDi push if they have a phone; can request a QR or resend from the billing
+              panel. Due date is 10 days after issue.
+            </div>
+          </li>
+          <li style="--lane: var(--provider)">
+            <div class="step-top"><span class="step-n">04</span><span class="lane">Pey</span></div>
+            <div class="step-body">
+              Payment goes through the normal pipeline with <code>payments.invoiceId</code> instead
+              of <code>orderId</code>; the invoice becomes <code>paid</code> and is terminal.
+            </div>
+          </li>
+          <li style="--lane: var(--async)">
+            <div class="step-top">
+              <span class="step-n">05</span><span class="lane">Async</span>
+            </div>
+            <div class="step-body">
+              Every 6 hours, pending invoices past due become <code>overdue</code>. Nothing is
+              blocked: the business keeps selling. <code>COZI_BILLING_ENABLED</code> is off by
+              default. <span class="ref">docs/billing.md</span>
+            </div>
+          </li>
+        </ol>
+        <div class="note">
+          <span class="tag">Not built</span>
+          <p>
+            <strong>CFDI and auto-charge.</strong> The invoice table already stores RFC, legal name
+            and factura fields, but fiscal invoicing is future work. CoDi push always needs the
+            owner's approval in their bank app.
+          </p>
+        </div>
+      </div>
+
+      <!-- MESSAGES -->
+      <div class="flow" id="flow-messages" role="tabpanel" aria-labelledby="tab-messages" hidden>
+        <div class="flow-head">
+          <p class="flow-sum">
+            A small, intentionally closed inbox: threads are born from an order or a business, never
+            from a handle search. Push notifications are queued, deduped and delivered separately.
+          </p>
+          <div class="actors">
+            <span class="actor" style="--lane: var(--client)">Customer</span>
+            <span class="actor" style="--lane: var(--client)">Owner</span>
+            <span class="actor" style="--lane: var(--support)">Support</span>
+            <span class="actor" style="--lane: var(--core)">Convex</span>
+            <span class="actor" style="--lane: var(--async)">Push</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">01</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              A thread is created only from an order or business. No handle search, no unsolicited
+              DMs, no listing someone else's threads. Unread counts are kept per side.
+              <span class="ref">convex/messages.ts</span>
+            </div>
+          </li>
+          <li style="--lane: var(--core)">
+            <div class="step-top">
+              <span class="step-n">02</span><span class="lane">Convex</span>
+            </div>
+            <div class="step-body">
+              Text only, participant-checked. Sending shares a rate allowance: 10 message burst,
+              replenished at 20 per minute across order and business threads.
+            </div>
+          </li>
+          <li style="--lane: var(--client)">
+            <div class="step-top">
+              <span class="step-n">03</span><span class="lane">Client</span>
+            </div>
+            <div class="step-body">
+              Block disables sending both ways and prevents new threads; existing threads stay
+              readable. One pending report per conversation.
+            </div>
+          </li>
+          <li style="--lane: var(--support)">
+            <div class="step-top">
+              <span class="step-n">04</span><span class="lane">Support</span>
+            </div>
+            <div class="step-body">
+              The reviewer queue shows the 10 oldest pending reports with up to 20 messages of
+              evidence; reviewing advances the queue.
+              <span class="ref"
+                >convex/messageSupport.ts ·
+                apps/web/src/routes/_auth/support/message-reports.tsx</span
+              >
+            </div>
+          </li>
+          <li style="--lane: var(--async)">
+            <div class="step-top"><span class="step-n">05</span><span class="lane">Push</span></div>
+            <div class="step-body">
+              Events are queued in <code>mobileNotificationEvents</code> with dedupe keys; the
+              <strong>deliver</strong> action sends through Expo, respects per-user preferences, and
+              removes invalid tokens. <span class="ref">convex/mobileNotifications.ts</span>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="states">
+      <div class="sec-head">
+        <span class="num">04</span>
+        <h2>States</h2>
+        <p>
+          Transitions are declared in one place and enforced everywhere. Grep
+          <code>lib/stateMachines.ts</code> when in doubt.
+        </p>
+      </div>
+      <div class="machines">
+        <article class="card machine">
+          <h3>Order <span class="tag">orders.status</span></h3>
+          <div class="chain">
+            <code class="n">draft</code><span class="arr">→</span
+            ><code class="n">awaiting_payment</code><span class="arr">→</span
+            ><code class="n ok">paid</code><span class="arr">→</span
+            ><code class="n">fulfilled</code>
+          </div>
+          <div class="branch">
+            <span>late money:</span><code class="n">cancelled</code><span class="arr">→</span
+            ><code class="n ok">paid</code><span class="arr">·</span><code class="n">expired</code
+            ><span class="arr">→</span><code class="n ok">paid</code>
+          </div>
+          <p class="foot">
+            <code>paid</code> and <code>fulfilled</code> both count as paid. <code>expired</code> is
+            derived at read time and no longer stored.
+          </p>
+        </article>
+
+        <article class="card machine">
+          <h3>Payment <span class="tag">payments.status</span></h3>
+          <div class="chain">
+            <code class="n">pending</code><span class="arr">→</span><code class="n">processing</code
+            ><span class="arr">→</span><code class="n ok">succeeded</code><span class="arr">→</span
+            ><code class="n">refunded</code>
+          </div>
+          <div class="branch">
+            <span>can still succeed:</span><code class="n">failed</code><span class="arr">→</span
+            ><code class="n ok">succeeded</code><span class="arr">·</span
+            ><code class="n">expired</code><span class="arr">→</span
+            ><code class="n ok">succeeded</code>
+          </div>
+          <p class="foot">
+            <code>refunded</code> is the only terminal state. Stale reports and repeats are ignored,
+            never thrown, so Pey does not retry forever.
+          </p>
+        </article>
+
+        <article class="card machine">
+          <h3>Refund <span class="tag">refunds.status</span></h3>
+          <div class="chain">
+            <code class="n">approved</code><span class="arr">→</span
+            ><code class="n">awaiting_seller_action</code><span class="arr">→</span
+            ><code class="n">processing</code><span class="arr">→</span><code class="n">sent</code
+            ><span class="arr">→</span><code class="n ok">refunded</code>
+          </div>
+          <p class="foot">
+            "Sent" waits for buyer confirmation or support verification. "Refunded" is the confirmed
+            end.
+          </p>
+        </article>
+
+        <article class="card machine">
+          <h3>Refund request <span class="tag">refundRequests.status</span></h3>
+          <div class="chain">
+            <code class="n">awaiting_seller</code><span class="arr">→</span
+            ><code class="n">awaiting_buyer</code><span class="arr">·</span
+            ><code class="n">refund_due</code><span class="arr">·</span
+            ><code class="n">support_review</code>
+          </div>
+          <div class="branch">
+            <span>ends:</span><code class="n ok">resolved_refunded</code><span class="arr">·</span
+            ><code class="n">closed_alternative_accepted</code><span class="arr">·</span
+            ><code class="n bad">closed_support_denied</code><span class="arr">·</span
+            ><code class="n">closed_without_confirmation</code>
+          </div>
+          <p class="foot">
+            Escalation reasons: seller declined, deadline elapsed, buyer rejected alternative,
+            reopened after silence, seller linked refund, settlement changed.
+          </p>
+        </article>
+
+        <article class="card machine">
+          <h3>Bill split <span class="tag">billSplits.status</span></h3>
+          <div class="chain">
+            <code class="n">open</code><span class="arr">→</span
+            ><code class="n">partially_paid</code><span class="arr">→</span
+            ><code class="n ok">settled</code>
+          </div>
+          <div class="branch">
+            <span>cancel only while untouched:</span><code class="n bad">cancelled</code>
+          </div>
+          <p class="foot">Recomputed from paid child orders; only moves forward.</p>
+        </article>
+
+        <article class="card machine">
+          <h3>Invoice <span class="tag">businessInvoices.status</span></h3>
+          <div class="chain">
+            <code class="n">pending</code><span class="arr">→</span><code class="n ok">paid</code>
+          </div>
+          <div class="branch">
+            <span>time only:</span><code class="n">pending</code><span class="arr">→</span
+            ><code class="n">overdue</code><span class="arr">→</span><code class="n ok">paid</code
+            ><span class="arr">·</span><code class="n bad">void</code>
+          </div>
+          <p class="foot">
+            Paid and void are terminal; a repeated webhook cannot unpay an invoice.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section id="files">
+      <div class="sec-head">
+        <span class="num">05</span>
+        <h2>Files</h2>
+        <p>Where to open the code. The backend is the story; the clients are thin views over it.</p>
+      </div>
+      <div class="files">
+        <article class="card">
+          <h3>Backend modules</h3>
+          <div class="file-list" style="margin-top: 8px">
+            <div class="file-row">
+              <code>convex/schema.ts</code
+              ><span>31 tables, validators, indexes; the domain model in one file</span>
+            </div>
+            <div class="file-row">
+              <code>convex/orders.ts</code
+              ><span>business orders, detail read model, fulfill, cancel, refund eligibility</span>
+            </div>
+            <div class="file-row">
+              <code>convex/p2p.ts</code
+              ><span>Enviar, Cobrar, public opt-in, activity, total corrections</span>
+            </div>
+            <div class="file-row">
+              <code>convex/requestSplit.ts</code
+              ><span>shares, claims, sessions, guest share charging</span>
+            </div>
+            <div class="file-row">
+              <code>convex/requestClosure.ts</code
+              ><span>stop collecting + replacement Request</span>
+            </div>
+            <div class="file-row">
+              <code>convex/splits.ts</code><span>bill split after a paid order</span>
+            </div>
+            <div class="file-row">
+              <code>convex/pey/</code
+              ><span>client, actions, settlement, webhook parser, reconciliation</span>
+            </div>
+            <div class="file-row">
+              <code>refundWorkflow/</code
+              ><span
+                >backend-root workflow: requests, evidence, settlement, support review; re-exported
+                by <code>convex/refunds.ts</code></span
+              >
+            </div>
+            <div class="file-row">
+              <code>convex/businesses.ts</code
+              ><span>profiles, switches, receiving accounts, readiness</span>
+            </div>
+            <div class="file-row">
+              <code>convex/products.ts</code><span>catalog, photos, stock, staging uploads</span>
+            </div>
+            <div class="file-row">
+              <code>convex/closeout.ts</code
+              ><span>daily summary, awaiting fulfillment, CSV export</span>
+            </div>
+            <div class="file-row">
+              <code>convex/billing/</code><span>monthly invoicing, charging, overdue switch</span>
+            </div>
+            <div class="file-row">
+              <code>convex/messages.ts</code><span>threads, unread counters, blocks, reports</span>
+            </div>
+            <div class="file-row">
+              <code>convex/mobileNotifications.ts</code
+              ><span>preferences, devices, queue, Expo delivery</span>
+            </div>
+            <div class="file-row">
+              <code>convex/http.ts · crons.ts</code
+              ><span>provider webhook + auth routes; the 9 scheduled jobs</span>
+            </div>
+            <div class="file-row">
+              <code>convex/lib/</code
+              ><span>state machines, inventory, shares, billing math, time zones</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <h3>Client surfaces</h3>
+          <div class="file-list" style="margin-top: 8px">
+            <div class="file-row">
+              <code>apps/native/app/(app)/</code><span>home, activity, orders, messages tabs</span>
+            </div>
+            <div class="file-row">
+              <code>apps/native/app/send.tsx</code><span>Enviar flow</span>
+            </div>
+            <div class="file-row">
+              <code>apps/native/app/request.tsx</code><span>Cobrar flow + split setup</span>
+            </div>
+            <div class="file-row">
+              <code>apps/native/app/order/[publicId].tsx</code
+              ><span>order detail: pay, fulfill, refunds, split</span>
+            </div>
+            <div class="file-row">
+              <code>apps/native/app/business*.tsx</code
+              ><span>POS, catalog, orders, closeout, billing</span>
+            </div>
+            <div class="file-row">
+              <code>apps/native/app/business/[handle].tsx</code
+              ><span>buyer-side profile + checkout</span>
+            </div>
+            <div class="file-row">
+              <code>apps/native/app/contacts.tsx</code><span>agenda + suggestions</span>
+            </div>
+            <div class="file-row">
+              <code>apps/web/src/routes/index.tsx</code><span>landing</span>
+            </div>
+            <div class="file-row">
+              <code>apps/web/src/routes/b/$handle.tsx</code><span>public business page</span>
+            </div>
+            <div class="file-row">
+              <code>apps/web/src/routes/cobro/$publicId.tsx</code
+              ><span>guest Cobrar / split checkout</span>
+            </div>
+            <div class="file-row">
+              <code>apps/web/src/routes/_auth/</code><span>signed-in mirror + support queue</span>
+            </div>
+            <div class="file-row">
+              <code>packages/ui · apps/shared</code
+              ><span>shared primitives and Spanish status labels</span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="card read-order">
+        <h3>Reading order</h3>
+        <ol>
+          <li><code>convex/schema.ts</code> <span class="why">— the nouns</span></li>
+          <li>
+            <code>convex/orders.ts</code>
+            <span class="why">— the central contract and read model</span>
+          </li>
+          <li><code>convex/pey/actions.ts</code> <span class="why">— how a charge starts</span></li>
+          <li>
+            <code>convex/pey/mutations.ts</code>
+            <span class="why">— <code>settlePayment</code>, the single settlement path</span>
+          </li>
+          <li>
+            <code>convex/http.ts</code> <span class="why">— the signed webhook that calls it</span>
+          </li>
+          <li>
+            <code>convex/p2p.ts → requestSplit.ts → requestClosure.ts</code>
+            <span class="why">— people and shares</span>
+          </li>
+          <li>
+            <code>refundWorkflow/requests.ts → settlement.ts</code>
+            <span class="why">— the parallel refund life</span>
+          </li>
+          <li>
+            <code>convex/crons.ts</code>
+            <span class="why">— everything that happens without a request</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="guardrails">
+      <div class="sec-head">
+        <span class="num">06</span>
+        <h2>Guardrails</h2>
+        <p>
+          The rules that keep money safe. These are the invariants to preserve when changing
+          anything.
+        </p>
+      </div>
+      <div class="guards">
+        <article class="card guard">
+          <span class="tag">01 · Auth</span>
+          <p>
+            <strong>Identity is linked, not duplicated.</strong> Better Auth owns credentials and
+            sessions. <code>users.authUserId</code> joins the domain profile. Support access is
+            granted by inserting reviewer rows, not by roles in code.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">02 · Webhook</span>
+          <p>
+            <strong>Fail closed.</strong> No <code>PEY_WEBHOOK_SECRET</code> → 503. Bad HMAC → 401.
+            Events are deduped by id and payload hash. 5xx only when a retry can help; impossible
+            events get a 200 and a logged mismatch.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">03 · Attempts</span>
+          <p>
+            <strong>One payable attempt.</strong> <code>beginPayment</code> refuses a second attempt
+            while one could settle. This is the double-charge guard. Renewal and total edits are
+            blocked by the same rule.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">04 · Late money</span>
+          <p>
+            <strong>Never drop a confirmed peso.</strong> A success after failure, expiry or release
+            is preserved and flagged (<code>succeeded_after_release</code>,
+            <code>duplicate_payment</code>) for support instead of being silently ignored.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">05 · Inventory</span>
+          <p>
+            <strong>Reserve, consume once, release once.</strong> Stock is reserved when a payment
+            starts, consumed on settlement, and released only on definitive failure. Reservation
+            closing is idempotent.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">06 · Async</span>
+          <p>
+            <strong>Crons are load-bearing.</strong> Refund deadlines, reconciliation, reminders,
+            monthly invoicing, notification pruning and waitlist pruning all depend on
+            <code>crons.ts</code>. A missing run shows up as a stuck status.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">07 · Mock mode</span>
+          <p>
+            <strong>The boundary is explicit.</strong> <code>PEY_MODE=mock</code> enables guest
+            push, phone verification and the refund simulator. Live guest checkout stays behind
+            <code>COZI_GUEST_CHECKOUT_LIVE</code>, which should stay off until the pilot criteria
+            are met.
+          </p>
+        </article>
+        <article class="card guard">
+          <span class="tag">08 · Privacy</span>
+          <p>
+            <strong>Collect the minimum.</strong> Bank details are masked references; phones are
+            hashed per Request; evidence is separated into shareable and private; the counterparty
+            never sees private bank documents.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <footer>
+      <span>Cozi · commit 0d02dad · generated from code and docs</span>
+      <span>README · GLOSSARY · docs/pey · docs/adr · docs/billing.md</span>
+    </footer>
+
+    <script>
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+      const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+      function select(tab) {
+        tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+        panels.forEach((p) => {
+          p.hidden = p.id !== tab.getAttribute("aria-controls");
+        });
+      }
+      tabs.forEach((tab) => tab.addEventListener("click", () => select(tab)));
+      tabs.forEach((tab, i) =>
+        tab.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          e.preventDefault();
+          const next = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+          next.focus();
+          select(next);
+        }),
+      );
+    </script>
+  </body>
+</html>
