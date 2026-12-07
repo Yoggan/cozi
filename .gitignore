@@ -47,6 +47,9 @@ lerna-debug.log*
 .alchemy
 .vercel
 
+# Local mock checkout for the #59 no-money device pass (tools/start-pilot-lan.mjs)
+pilot/
+
 # Testing
 coverage
 .nyc_output

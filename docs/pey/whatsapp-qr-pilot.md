@@ -21,6 +21,42 @@
 
 For each scenario, record a case ID, the configuration, pass, fail or blocked, the step reached and a sanitized observation. Keep checkout opened, payment initiated and provider-confirmed settlement as separate outcomes. Use case IDs in GitHub. Keep actual checkout links, QR images and payloads, account and personal information, transaction identifiers and bank receipts in the approved private evidence location.
 
+## No-money device pass
+
+Run the checkout from a local backend in `PEY_MODE=mock` and reach it from the test phones over the PC's LAN. It needs no deploy, no Pey key and no bank app: the QR is a dummy code, so no transfer can move money. Use it to qualify the WhatsApp link, save and reload steps on iOS and Android before the real-bank sessions, and record the outcome as `PILOT-MOCK-IOS-01` and `PILOT-MOCK-AND-01`.
+
+Prerequisites:
+
+- An up-to-date checkout with dependencies installed (`pnpm install`) and the Convex local backend binary already cached, which happens on the first `pnpm dev:server` or `convex dev`.
+- The Windows network profile set to **Private** for the network the phones use (Settings → Network & internet → the adapter → Network profile type). On a Public profile Windows blocks the ports even with a firewall rule.
+- Allow Node.js and the Convex local backend on **Private networks** when Windows Firewall asks, or add the rules manually.
+- The PC and both phones on the same Wi-Fi or LAN.
+
+Launch from the repository root:
+
+```sh
+node tools/start-pilot-lan.mjs                 # auto-detects a 192.168, 10 or 172.16-31 address
+node tools/start-pilot-lan.mjs 192.168.0.57    # explicit address
+```
+
+The first run creates `pilot/` with the instance secret, `convex.env` (the local admin key), the mock-mode env and the backend database; later runs reuse it. `pilot/` is gitignored and can be deleted to start from an empty database. Wait for `Mock checkout ready` (1–3 minutes) and copy the printed `http://<lan-ip>:3001/cobro/…` link. Each run creates a fresh Request with an empty payment history and a full 24-hour expiry. Ctrl+C stops both servers.
+
+Per phone:
+
+1. Send the link to the test phone over WhatsApp and note the chat preview. Only the title is expected; the page has no preview tags.
+2. Tap the link. Pass if it opens signed out, without asking for a phone number, showing the requester, `$250.00` total, `$0.00` paid, `$250.00` remaining and the test-mode banner. The **Usar un código QR** button must still be there; a QR shown before tapping means the preview created a payment attempt.
+3. Tap **Usar un código QR** and check the QR, the exact amount and the bank reference.
+4. Tap **Guardar QR para pagar** and record where the image landed: Photos/Gallery, Files/Downloads, or nowhere. If it does not save, long-press the image; if that also fails, open the link in the phone browser. Record which method worked.
+5. Close WhatsApp's browser and reopen the link from the chat. The same reference and `Esperando tu pago` must show, with no second QR.
+6. Do not import the image into a bank app.
+
+| Case                | Device / OS | WhatsApp version | Preview | Signed-out launch | One QR | Save method / result | Same reference on reload | Result                | Observation |
+| ------------------- | ----------- | ---------------- | ------- | ----------------- | ------ | -------------------- | ------------------------ | --------------------- | ----------- |
+| `PILOT-MOCK-IOS-01` |             |                  |         |                   |        |                      |                          | pass / fail / blocked |             |
+| `PILOT-MOCK-AND-01` |             |                  |         |                   |        |                      |                          | pass / fail / blocked |             |
+
+Record the launcher's Request ID and the sanitized observations on [#59](https://github.com/Yoggan/cozi/issues/59). Keep links, QR images and phone details in the approved private evidence location, as with the real-bank cases.
+
 ## Provider finality
 
 Cozi requests a 600-second QR expiry. Pey documents that a fixed-amount QR can receive multiple transfers while valid. Each payment has a distinct `transactionId`. The QR identifier (IDC) is the creation response's `id`, the history lookup's path parameter and `codiQrId` in the `codi.qr.payment_received` webhook. The history lists transfer statuses `PENDING` and `PAID`. The public API documents no QR-scoped terminal lookup, event or cancellation operation that establishes when a saved copy cannot settle. An empty history or a 404 gives no such proof. [QR creation](https://docs.pey.mx/docs/api/create-qr/) · [QR webhook](https://docs.pey.mx/docs/webhooks/codi/qr/) · [QR history](https://docs.pey.mx/docs/api/get-co-di-qr-transactions/)
