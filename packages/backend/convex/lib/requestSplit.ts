@@ -1,5 +1,5 @@
-import { MAX_GROUP_SIZE, MIN_GROUP_SIZE, MIN_SHARE_CENTS } from "./equalShares";
 import { guestCheckoutMock } from "./guestCheckout";
+import { MAX_GROUP_SIZE, MIN_GROUP_SIZE, MIN_SHARE_CENTS } from "./equalShares";
 
 export { allocateEqual, MAX_GROUP_SIZE, MIN_GROUP_SIZE, MIN_SHARE_CENTS } from "./equalShares";
 

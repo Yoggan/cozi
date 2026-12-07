@@ -25,6 +25,12 @@ export function usePaymentTheme() {
   const muted = useThemeColor("muted");
   const background = useThemeColor("background");
   const dark = isImmersive || isDark;
+  const tintFill = isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(9, 9, 11, 0.04)";
+  const tintFocusFill = isDark ? "rgba(255, 255, 255, 0.11)" : "rgba(9, 9, 11, 0.05)";
+
+  // A white tint lets a busy photo show through, so fields on backdrops get a dark scrim.
+  const fieldFill = isImmersive ? "rgba(0, 0, 0, 0.42)" : tintFill;
+  const fieldFocusFill = isImmersive ? "rgba(0, 0, 0, 0.52)" : tintFocusFill;
 
   return {
     isImmersive,
@@ -33,16 +39,16 @@ export function usePaymentTheme() {
     background,
     dark,
     text: dark ? "#FFFFFF" : foreground,
-    textMuted: dark ? "rgba(255, 255, 255, 0.55)" : muted,
-    caption: dark ? "rgba(255, 255, 255, 0.50)" : muted,
-    icon: dark ? "rgba(255, 255, 255, 0.62)" : muted,
-    placeholder: dark ? "rgba(255, 255, 255, 0.48)" : "rgba(9, 9, 11, 0.40)",
-    fieldFill: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(9, 9, 11, 0.04)",
-    fieldBorder: dark ? "rgba(255, 255, 255, 0.16)" : "rgba(9, 9, 11, 0.09)",
-    fieldFocusFill: dark ? "rgba(255, 255, 255, 0.11)" : "rgba(9, 9, 11, 0.05)",
-    fieldFocusBorder: dark ? "rgba(255, 255, 255, 0.42)" : "rgba(9, 9, 11, 0.32)",
-    noteFill: dark ? "rgba(255, 255, 255, 0.08)" : "rgba(9, 9, 11, 0.035)",
-    noteBorder: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(9, 9, 11, 0.08)",
+    textMuted: dark ? "rgba(255, 255, 255, 0.72)" : muted,
+    caption: dark ? "rgba(255, 255, 255, 0.66)" : muted,
+    icon: dark ? "rgba(255, 255, 255, 0.75)" : muted,
+    placeholder: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(9, 9, 11, 0.50)",
+    fieldFill,
+    fieldBorder: dark ? "rgba(255, 255, 255, 0.22)" : "rgba(9, 9, 11, 0.12)",
+    fieldFocusFill,
+    fieldFocusBorder: dark ? "rgba(255, 255, 255, 0.55)" : "rgba(9, 9, 11, 0.40)",
+    noteFill: fieldFill,
+    noteBorder: dark ? "rgba(255, 255, 255, 0.22)" : "rgba(9, 9, 11, 0.12)",
     pillFill: dark ? "rgba(255, 255, 255, 0.11)" : "rgba(9, 9, 11, 0.05)",
     pillBorder: dark ? "rgba(255, 255, 255, 0.18)" : "rgba(9, 9, 11, 0.08)",
     headerFill: dark ? "rgba(255, 255, 255, 0.12)" : "rgba(9, 9, 11, 0.05)",
@@ -126,10 +132,11 @@ export function GlassField({
   const [focused, setFocused] = useState(false);
   const fill = multiline ? theme.noteFill : theme.fieldFill;
   const border = multiline ? theme.noteBorder : theme.fieldBorder;
+  const onPhoto = theme.isImmersive ? styles.photoTextShadow : undefined;
 
   return (
     <View style={styles.group}>
-      <Text style={[styles.label, { color: theme.textMuted }]}>{label}</Text>
+      <Text style={[styles.label, { color: theme.textMuted }, onPhoto]}>{label}</Text>
       <View
         style={[
           styles.field,
@@ -165,7 +172,7 @@ export function GlassField({
           style={[styles.input, multiline && styles.noteInput, { color: theme.text }]}
         />
       </View>
-      {hint ? <Text style={[styles.hint, { color: theme.textMuted }]}>{hint}</Text> : null}
+      {hint ? <Text style={[styles.hint, { color: theme.textMuted }, onPhoto]}>{hint}</Text> : null}
     </View>
   );
 }
@@ -346,6 +353,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     paddingHorizontal: 4,
+  },
+  photoTextShadow: {
+    textShadowColor: "rgba(0, 0, 0, 0.6)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   field: {
     borderRadius: 18,

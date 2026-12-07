@@ -397,9 +397,8 @@ export const getByPublicId = query({
     const payment = order.settlementException
       ? await ctx.db.get(order.settlementException.paymentId)
       : isOrderPaid(order.status)
-        ? ((order.businessId && order.paymentId
-            ? await ctx.db.get("payments", order.paymentId)
-            : null) ?? latestPayment)
+        ? ((order.paymentId ? await ctx.db.get("payments", order.paymentId) : null) ??
+          latestPayment)
         : await findActivePayment(ctx.db, order._id);
 
     const businessSummary = await readOrderBusiness(ctx, order.businessId);

@@ -366,6 +366,8 @@ export default defineSchema({
     // Owner opt-in: anyone with the link may pay this unassigned Request. One-way, never
     // implied by being unassigned, and says nothing about who the payer is.
     publicCheckout: v.optional(v.boolean()),
+    // Once the total changes, guests must send the amount or split version they saw.
+    requestTotalEdited: v.optional(v.boolean()),
     // "parent" is a Request collected in shares (never payable as a whole); "share" is the
     // fixed portion a guest claimed. Neither can use the full checkout or an owner whole-total QR.
     splitRole: v.optional(v.union(v.literal("parent"), v.literal("share"))),

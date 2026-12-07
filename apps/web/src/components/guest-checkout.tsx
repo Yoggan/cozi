@@ -167,7 +167,7 @@ export function GuestCheckout({
                 fallback="No pudimos generar el QR. Intenta de nuevo."
                 onSubmit={onStart}
               />
-              {checkout.pushAvailable && <NotificationOptIn onSend={onNotify} />}
+              {checkout.pushAvailable && <NotificationOptIn key={totalCents} onSend={onNotify} />}
             </>
           ) : (
             <p role="status" className="text-sm text-muted-foreground">

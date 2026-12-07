@@ -15,27 +15,11 @@ import {
 } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
+import { requestTotalPatch, validateP2pAmount } from "./lib/p2pAmount";
 import { closeUnpublishedAttempts } from "./pey/mutations";
 import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
-
-const MIN_AMOUNT_CENTS = 1000;
-const MAX_AMOUNT_CENTS = 2_000_000;
-
-function validateAmount(amountCents: number): number {
-  const normalized = Math.round(amountCents);
-
-  if (!Number.isInteger(normalized) || normalized < MIN_AMOUNT_CENTS) {
-    throw new ConvexError("El monto mínimo es de $10 MXN");
-  }
-
-  if (normalized > MAX_AMOUNT_CENTS) {
-    throw new ConvexError("El monto máximo es de $20,000 MXN");
-  }
-
-  return normalized;
-}
 
 function cleanNote(note: string | undefined): string | undefined {
   const value = note?.trim();
@@ -120,7 +104,7 @@ export const createTransfer = mutation({
       throw new ConvexError("No puedes enviarte dinero a ti mismo");
     }
 
-    const amountCents = validateAmount(args.amountCents);
+    const amountCents = validateP2pAmount(args.amountCents);
     const note = cleanNote(args.note);
     const now = Date.now();
     const publicId = makePublicId();
@@ -192,7 +176,7 @@ export const createRequest = mutation({
       throw new ConvexError("No puedes cobrarte a ti mismo");
     }
 
-    const amountCents = validateAmount(args.amountCents);
+    const amountCents = validateP2pAmount(args.amountCents);
     const note = cleanNote(args.note);
     const now = Date.now();
     const expiresAt = expiryFromMinutes(args.expiresInMinutes, now);
@@ -295,6 +279,48 @@ export const enablePublicCheckout = mutation({
     await ctx.db.patch(order._id, { publicCheckout: true, updatedAt: Date.now() });
 
     return { publicId: order.publicId };
+  },
+});
+
+/** Corrects a shared full Request before a payable attempt can conflict with the new total. */
+export const correctRequestTotal = mutation({
+  args: { orderId: v.id("orders"), totalCents: v.number() },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+    const order = await ctx.db.get(args.orderId);
+
+    if (!order || order.sellerId !== viewer.user._id) {
+      throw new ConvexError("Orden no encontrada");
+    }
+
+    if (!isPublicObligation(order) || order.splitRole) {
+      throw new ConvexError("Solo se puede corregir aquí un cobro compartido sin dividir");
+    }
+
+    const now = Date.now();
+    const status = effectiveOrderStatus(order.status, orderDeadline(order), now);
+
+    if (!isOrderOpen(status) || order.settlementException) {
+      throw new ConvexError("Este cobro ya no está abierto");
+    }
+
+    if (order.totalCents === args.totalCents) {
+      return;
+    }
+
+    const totals = requestTotalPatch(order, args.totalCents);
+
+    if (
+      (await findUnresolvedPayment(ctx.db, order._id, now)) ||
+      (await findExposedAttempt(ctx.db, order._id))
+    ) {
+      throw new ConvexError(
+        "Ya se generó un pago que todavía podría pagarse. Revisa su estado antes de corregir el monto.",
+      );
+    }
+
+    await closeUnpublishedAttempts(ctx, order._id);
+    await ctx.db.patch(order._id, { ...totals, requestTotalEdited: true, updatedAt: now });
   },
 });
 
@@ -516,7 +542,7 @@ export const getOrder = query({
 
     // Un intento fallido no debe reaparecer como link pagable.
     const payment = isOrderPaid(order.status)
-      ? latestPayment
+      ? ((order.paymentId ? await ctx.db.get(order.paymentId) : null) ?? latestPayment)
       : await findActivePayment(ctx.db, order._id);
 
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id);

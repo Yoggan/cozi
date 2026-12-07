@@ -197,6 +197,16 @@ export function parsePeyWebhook(
     ...pickStrings(externalMetadata, ["orderId", "reference"]),
   ]);
 
+  const transactionId =
+    firstString(data, ["transaction_id", "transactionId"]) ??
+    firstString(root, ["transaction_id", "transactionId"]) ??
+    null;
+
+  const paidAt =
+    firstEpochMs(data, ["datePaid", "paidAt", "paid_at"]) ??
+    firstEpochMs(root, ["datePaid", "paidAt", "paid_at"]) ??
+    null;
+
   const explicitCents =
     firstInteger(data, ["amount_cents", "amountCents"]) ??
     firstInteger(root, ["amount_cents", "amountCents"]);
@@ -207,8 +217,10 @@ export function parsePeyWebhook(
     eventId,
     type,
     references,
+    transactionId,
     status: inferredStatus,
     amountCents: explicitCents ?? (mxnAmount !== undefined ? Math.round(mxnAmount * 100) : null),
+    paidAt,
     currency: firstString(data, ["currency"]) ?? firstString(root, ["currency"]) ?? null,
   };
 }
@@ -250,6 +262,26 @@ function firstFiniteNumber(
 
     if (typeof value === "number" && Number.isFinite(value)) {
       return value;
+    }
+  }
+
+  return undefined;
+}
+
+function firstEpochMs(record: Record<string, unknown>, keys: Array<string>): number | undefined {
+  for (const key of keys) {
+    const value = record[key];
+
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      return value < 1_000_000_000_000 ? value * 1000 : value;
+    }
+
+    if (typeof value === "string") {
+      const parsed = Date.parse(value);
+
+      if (!Number.isNaN(parsed)) {
+        return parsed;
+      }
     }
   }
 

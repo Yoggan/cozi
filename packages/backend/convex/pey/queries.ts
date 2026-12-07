@@ -52,6 +52,8 @@ export const listSettlementExceptions = internalQuery({
         exception: payment.settlementException,
         amountCents: payment.amountCents,
         paidAt: payment.paidAt,
+        peyCodiId: payment.peyCodiId,
+        peyTransactionId: payment.peyTransactionId,
       })),
     };
   },

@@ -4,15 +4,16 @@ import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 
-import { Amount, Empty, Form, Loading, Page, copyText } from "@/components/cozi";
+import { Amount, Empty, Form, Loading, Page, copyText, field } from "@/components/cozi";
 import OrderPayment, { useDeadline } from "@/components/order-payment";
 import { Activity, OrderRefund } from "@/components/order-refund";
 import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
-import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
+import { centsFromInput, dateTime, orderLabels, paid, payable } from "@/lib/cozi";
 import { orderActivity, refundStatus } from "../../../../../shared/refund-order";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
@@ -212,6 +213,7 @@ function OrderDetail({
               orderId={order.orderId}
               publicId={order.publicId}
               enabled={order.publicCheckout}
+              fullTotalCents={order.splitRole ? null : order.totalCents}
             />
           )}
           {order.splitRole !== "share" && (
@@ -306,12 +308,15 @@ function ShareRequest({
   orderId,
   publicId,
   enabled,
+  fullTotalCents,
 }: {
   orderId: Id<"orders">;
   publicId: string;
   enabled: boolean;
+  fullTotalCents: number | null;
 }) {
   const enable = useMutation(api.p2p.enablePublicCheckout);
+  const correctTotal = useMutation(api.p2p.correctRequestTotal);
   const url = `${window.location.origin}/cobro/${publicId}`;
   const text = `Te mandé un cobro por Cozi. Págalo desde tu banco: ${url}`;
 
@@ -356,6 +361,38 @@ function ShareRequest({
           Copiar enlace
         </Button>
       </div>
+      {fullTotalCents !== null && (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">Corregir el monto total</summary>
+          <Form
+            key={fullTotalCents}
+            className="mt-3"
+            submit="Guardar monto"
+            variant="secondary"
+            onSubmit={async (data) => {
+              const totalCents = centsFromInput(field(data, "total"));
+
+              if (totalCents === null) {
+                throw new ConvexError("Escribe un monto con hasta dos decimales.");
+              }
+
+              await correctTotal({ orderId, totalCents });
+              toast.success("Monto actualizado. El enlace sigue siendo el mismo.");
+            }}
+          >
+            <label className="field">
+              Nuevo total (MXN)
+              <input
+                className="field-control"
+                name="total"
+                inputMode="decimal"
+                defaultValue={(fullTotalCents / 100).toFixed(2)}
+                required
+              />
+            </label>
+          </Form>
+        </details>
+      )}
     </section>
   );
 }

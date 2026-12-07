@@ -1,8 +1,10 @@
+import { MIN_P2P_AMOUNT_CENTS } from "./p2pAmount";
+
 export const MIN_GROUP_SIZE = 2;
 export const MAX_GROUP_SIZE = 12;
 
-// The minimum amount for a CoDi Request in Cozi.
-export const MIN_SHARE_CENTS = 1000;
+// A share is payable on its own and has the same floor as a whole Request.
+export const MIN_SHARE_CENTS = MIN_P2P_AMOUNT_CENTS;
 
 /** Allocate the remainder one centavo at a time to the first shares. */
 export function allocateEqual(totalCents: number, groupSize: number): Array<number> | null {

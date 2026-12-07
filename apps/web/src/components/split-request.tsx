@@ -47,15 +47,34 @@ export default function SplitRequest({
   const [mode, setMode] = useState<"equal" | "custom">("equal");
   const [size, setSize] = useState(3);
   const [typed, setTyped] = useState<Array<string>>(["", ""]);
-  const preview = allocateEqual(totalCents, size);
+  const [typedTotal, setTypedTotal] = useState<string>();
+  const inputTotal = typedTotal ?? (totalCents / 100).toFixed(2);
+  const newTotal = centsFromInput(inputTotal);
+  const preview = newTotal === null ? null : allocateEqual(newTotal, size);
   const locked = progress?.hasClaim ?? false;
 
   // An empty or malformed box counts as nothing yet, so the remainder shown is what is still open.
   const custom = typed.map((value) => centsFromInput(value));
   const customAmounts = custom.filter((cents): cents is number => cents !== null);
   const complete = custom.every((cents) => cents !== null);
-  const unassigned = unassignedCents(totalCents, customAmounts);
-  const problem = complete ? customSplitProblem(totalCents, customAmounts) : "Escribe cada monto";
+  const unassigned = unassignedCents(newTotal ?? 0, customAmounts);
+
+  const problem =
+    newTotal !== null && complete
+      ? customSplitProblem(newTotal, customAmounts)
+      : "Escribe cada monto";
+
+  const totalField = (
+    <label className="field">
+      Total del cobro (MXN)
+      <input
+        className="field-control"
+        inputMode="decimal"
+        value={inputTotal}
+        onChange={(event) => setTypedTotal(event.target.value)}
+      />
+    </label>
+  );
 
   // A stopped Request has its own panel (RequestClosure); shares can no longer be changed.
   if (progress?.closure) {
@@ -88,7 +107,7 @@ export default function SplitRequest({
       )}
       {readOnly ? null : locked ? (
         <p className="text-sm text-muted-foreground">
-          Alguien ya reservó una parte, así que las partes ya no se pueden cambiar.
+          Alguien ya reservó una parte. El total y las partes ya no se pueden cambiar.
         </p>
       ) : (
         <>
@@ -113,12 +132,19 @@ export default function SplitRequest({
           {mode === "equal" ? (
             <Form
               className="stack"
-              submit={split ? "Cambiar las partes" : "Dividir y activar el enlace"}
+              submit={split ? "Guardar cambios" : "Dividir y activar el enlace"}
+              submitDisabled={!preview}
               fallback="No pudimos dividir el cobro."
               onSubmit={async () => {
-                await configure({ orderId, groupSize: size });
+                if (newTotal === null) {
+                  return;
+                }
+
+                await configure({ orderId, groupSize: size, totalCents: newTotal });
+                setTypedTotal(undefined);
               }}
             >
+              {totalField}
               <label className="field">
                 Personas
                 <select
@@ -143,7 +169,9 @@ export default function SplitRequest({
                 </ul>
               ) : (
                 <p role="status" className="text-sm text-muted-foreground">
-                  Cada parte debe ser de al menos $10 MXN.
+                  {newTotal === null
+                    ? "Escribe el total con hasta dos decimales."
+                    : "Cada parte debe ser de al menos $10 MXN."}
                 </p>
               )}
               <Hint />
@@ -151,13 +179,23 @@ export default function SplitRequest({
           ) : (
             <Form
               className="stack"
-              submit={split ? "Cambiar las partes" : "Dividir y activar el enlace"}
+              submit={split ? "Guardar cambios" : "Dividir y activar el enlace"}
               submitDisabled={problem !== null}
               fallback="No pudimos dividir el cobro."
               onSubmit={async () => {
-                await configureCustom({ orderId, amountsCents: customAmounts });
+                if (newTotal === null) {
+                  return;
+                }
+
+                await configureCustom({
+                  orderId,
+                  amountsCents: customAmounts,
+                  totalCents: newTotal,
+                });
+                setTypedTotal(undefined);
               }}
             >
+              {totalField}
               {typed.map((value, index) => (
                 <div key={index} className="flex items-end gap-2">
                   <label className="field grow">
@@ -189,11 +227,13 @@ export default function SplitRequest({
                 </Button>
               )}
               <p role="status" className="text-sm">
-                {unassigned === 0 ? (
+                {newTotal === null ? (
+                  "Escribe el total con hasta dos decimales."
+                ) : unassigned === 0 ? (
                   "Todo el monto está asignado."
                 ) : unassigned > 0 ? (
                   <>
-                    Falta asignar <Amount cents={unassigned} /> de <Amount cents={totalCents} />.
+                    Falta asignar <Amount cents={unassigned} /> de <Amount cents={newTotal} />.
                   </>
                 ) : (
                   <>
@@ -201,7 +241,7 @@ export default function SplitRequest({
                   </>
                 )}
               </p>
-              {problem && complete && unassigned === 0 && (
+              {problem && newTotal !== null && complete && unassigned === 0 && (
                 <p role="status" className="text-sm text-muted-foreground">
                   {problem}
                 </p>
@@ -218,8 +258,8 @@ export default function SplitRequest({
 function Hint() {
   return (
     <p className="text-sm text-muted-foreground">
-      Cada quien elige su parte en el enlace. Puedes cambiarlas hasta que alguien reserve una. No
-      pedimos nombres ni teléfonos.
+      Cada quien elige su parte en el enlace. Puedes cambiar el total y las partes hasta que alguien
+      reserve una. No pedimos nombres ni teléfonos.
     </p>
   );
 }

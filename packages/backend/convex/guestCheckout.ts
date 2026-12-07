@@ -135,7 +135,7 @@ export const getCheckout = query({
 
 /** Context for a guest charge. The guest is anonymous, so the order itself is the access proof. */
 export const getChargeContext = internalQuery({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), expectedAmountCents: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const order = await loadGuestOrder(ctx, args.publicId);
 
@@ -156,6 +156,13 @@ export const getChargeContext = internalQuery({
 
     if (status === "cancelled" || status === "expired" || order.settlementException) {
       throw new ConvexError("Este cobro ya no está disponible");
+    }
+
+    if (
+      (args.expectedAmountCents !== undefined || order.requestTotalEdited) &&
+      args.expectedAmountCents !== order.totalCents
+    ) {
+      throw new ConvexError("Cambió el monto del cobro. Revisa el total antes de pagar.");
     }
 
     const bankAccount = await getReceivingBankAccount(ctx, order, null);
@@ -182,6 +189,7 @@ export const getRefreshTarget = internalQuery({
     // The attempt that may still settle is the one to ask Pey about, not merely the newest.
     return (
       (await findUnresolvedPayment(ctx.db, order._id, Date.now())) ??
+      (order.paymentId ? await ctx.db.get(order.paymentId) : null) ??
       (await latestPayment(ctx, order))
     );
   },
