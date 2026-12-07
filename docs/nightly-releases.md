@@ -9,6 +9,16 @@ Cozi builds and publishes a rolling Android nightly `.apk` from `master` via [`.
 
 The nightly app uses package ID `com.cozi.app.nightly` and display name **Cozi Nightly**, so it can be installed side-by-side with local dev or production builds.
 
+## Test on an iPhone from Windows
+
+1. In [GitHub Actions](https://github.com/Yoggan/cozi/actions/workflows/ios-staging.yml), open **iOS Staging Build**, select **Run workflow**, and choose the branch to test. The build uses the staging Convex variables below.
+2. Open the completed run and download **cozi-ios-staging** under **Artifacts**. Unzip the download to get `cozi-staging-unsigned.ipa`.
+3. Install [Sideloadly](https://sideloadly.io/) on Windows. Connect the iPhone by USB, unlock it, and tap **Trust** if asked. Select the iPhone and the IPA in Sideloadly, then sign and install it with your free Apple Account.
+4. On the iPhone, turn on **Developer Mode** under **Settings → Privacy & Security** if prompted. Restart and confirm when asked. If iOS asks you to trust the developer, open **Settings → General → VPN & Device Management** and trust your Apple Account's profile.
+5. Open **Cozi Nightly** and check sign-in, keyboard behavior, and photo permissions against staging. The release build includes the JavaScript bundle, so you can close Metro.
+
+The workflow runs on demand. Free signing expires after seven days, so refresh the signature to keep using the app. Use Android staging to test remote push notifications.
+
 To test a transfer between two accounts on the nightly (real money via Pey), see [pey/manual-testing.md](./pey/manual-testing.md).
 
 ## How it works
