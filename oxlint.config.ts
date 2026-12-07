@@ -33,7 +33,7 @@ export default defineConfig({
 
     // Convex functions and CLI scripts log to the deployment log / terminal.
     {
-      files: ["packages/backend/convex/**/*.ts", "scripts/**/*.ts"],
+      files: ["packages/backend/convex/**/*.ts", "scripts/**/*.ts", "tools/**/*.mjs"],
       rules: { "no-console": "off" },
     },
     // Metro/Babel configs are CommonJS, and Metro resolves static assets via require().
