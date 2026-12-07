@@ -1,4 +1,26 @@
+<div align="center">
+
+<img src="docs/assets/cozi-logo.svg" alt="Cozi logo" width="96" height="96" />
+
 # Cozi
+
+**Tu dinero, a un @handle de distancia.**
+
+[![CI](https://github.com/Yoggan/cozi/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Yoggan/cozi/actions/workflows/ci.yml)
+[![Deploy web](https://github.com/Yoggan/cozi/actions/workflows/deploy-web.yml/badge.svg?branch=master)](https://github.com/Yoggan/cozi/actions/workflows/deploy-web.yml)
+[![Nightly](https://github.com/Yoggan/cozi/actions/workflows/nightly-mobile-release.yml/badge.svg?branch=master)](https://github.com/Yoggan/cozi/actions/workflows/nightly-mobile-release.yml)
+[![Android nightly APK](https://img.shields.io/badge/Android-nightly%20APK-0F3D2E?logo=android&logoColor=white)](https://github.com/Yoggan/cozi/releases/download/nightly/cozi-nightly.apk)
+[![Web](https://img.shields.io/badge/web-cozi.yoggan.dev-0F3D2E?logo=cloudflare&logoColor=white)](https://cozi.yoggan.dev)
+
+[![Expo](https://img.shields.io/badge/Expo-000020?logo=expo&logoColor=white)](https://expo.dev)
+[![React Native](https://img.shields.io/badge/React%20Native-20232A?logo=react&logoColor=61DAFB)](https://reactnative.dev)
+[![TanStack Start](https://img.shields.io/badge/TanStack%20Start-FF4154?logo=reactquery&logoColor=white)](https://tanstack.com/start)
+[![Convex](https://img.shields.io/badge/Convex-EE342F)](https://convex.dev)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare%20Workers-F38020?logo=cloudflareworkers&logoColor=white)](https://workers.cloudflare.com)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![pnpm](https://img.shields.io/badge/pnpm-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
+
+</div>
 
 Cozi is a Mexican payments and lightweight commerce app for people and small businesses. People pay
 and charge each other by `@handle`, split bills, and keep a private contact list. Businesses get a
