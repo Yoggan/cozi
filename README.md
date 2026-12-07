@@ -1,160 +1,163 @@
-# cozi
+<div align="center">
 
-This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack that combines React, TanStack Start, Convex, and more.
+<img src="docs/assets/cozi-logo.svg" alt="Cozi logo" width="96" height="96" />
 
-## Features
+# Cozi
 
-- **TypeScript** - For type safety and improved developer experience
-- **TanStack Start** - SSR framework with TanStack Router
-- **React Native** - Build mobile apps using React
-- **Expo** - Tools for React Native development
-- **TailwindCSS** - Utility-first CSS for rapid UI development
-- **Shared UI package** - shadcn/ui primitives live in `packages/ui`
-- **Convex** - Reactive backend-as-a-service platform
-- **Authentication** - Better-Auth
-- **Oxlint** - Oxlint + Oxfmt (linting & formatting)
-- **Turborepo** - Optimized monorepo build system
+**Tu dinero, a un @handle de distancia.**
 
-## Getting Started
+[![CI](https://github.com/Yoggan/cozi/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Yoggan/cozi/actions/workflows/ci.yml)
+[![Deploy web](https://github.com/Yoggan/cozi/actions/workflows/deploy-web.yml/badge.svg?branch=master)](https://github.com/Yoggan/cozi/actions/workflows/deploy-web.yml)
+[![Nightly](https://github.com/Yoggan/cozi/actions/workflows/nightly-mobile-release.yml/badge.svg?branch=master)](https://github.com/Yoggan/cozi/actions/workflows/nightly-mobile-release.yml)
+[![Android nightly APK](https://img.shields.io/badge/Android-nightly%20APK-0F3D2E?logo=android&logoColor=white)](https://github.com/Yoggan/cozi/releases/download/nightly/cozi-nightly.apk)
+[![Web](https://img.shields.io/badge/web-cozi.yoggan.dev-0F3D2E?logo=cloudflare&logoColor=white)](https://cozi.yoggan.dev)
 
-First, install the dependencies:
+[![Expo](https://img.shields.io/badge/Expo-000020?logo=expo&logoColor=white)](https://expo.dev)
+[![React Native](https://img.shields.io/badge/React%20Native-20232A?logo=react&logoColor=61DAFB)](https://reactnative.dev)
+[![TanStack Start](https://img.shields.io/badge/TanStack%20Start-FF4154?logo=reactquery&logoColor=white)](https://tanstack.com/start)
+[![Convex](https://img.shields.io/badge/Convex-EE342F)](https://convex.dev)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare%20Workers-F38020?logo=cloudflareworkers&logoColor=white)](https://workers.cloudflare.com)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![pnpm](https://img.shields.io/badge/pnpm-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
+
+</div>
+
+Cozi is a Mexican payments and lightweight commerce app for people and small businesses. People pay
+and charge each other by `@handle`, split bills, and keep a private contact list. Businesses get a
+catalog, a point of sale, order tracking, a daily closeout, and refunds. Money moves over CoDi
+through [Pey](docs/pey/README.md).
+
+- What exists and what's left: [docs/requirements.md](docs/requirements.md)
+- Domain language: [GLOSSARY.md](GLOSSARY.md)
+- Architecture decisions: [docs/adr/](docs/adr/)
+
+## Stack
+
+| Layer   | Tech                                                  |
+| ------- | ----------------------------------------------------- |
+| Mobile  | React Native + Expo (`apps/native`), the main product |
+| Web     | TanStack Start on Cloudflare Workers (`apps/web`)     |
+| Backend | Convex + Better Auth (`packages/backend`)             |
+| UI      | shadcn/ui + Tailwind, shared in `packages/ui`         |
+| Tooling | pnpm, Turborepo, Varlock, Oxlint, Oxfmt, Lefthook     |
+
+```
+apps/
+  native/     Expo app
+  web/        Landing, business pages, Cobrar requests, waitlist, auth, legal
+  shared/     Code shared by both apps
+packages/
+  backend/    Convex schema, functions, tests
+  ui/         Shared shadcn/ui components and styles
+  config/     Shared TypeScript config
+docs/         Product, provider and deploy docs
+```
+
+## Getting started
 
 ```bash
 pnpm install
+pnpm run dev:setup   # create or link a Convex deployment
 ```
 
-## Convex Setup
-
-This project uses Convex as a backend. You'll need to set up Convex before running the app:
+Copy the values from `packages/backend/.env.local` into `apps/web/.env` and `apps/native/.env`.
+For a device talking to a local Convex backend, use your machine's LAN IP, not `localhost`.
 
 ```bash
-pnpm run dev:setup
+pnpm run dev         # everything
+pnpm run dev:web     # web only, http://localhost:3001
+pnpm run dev:native  # Expo dev server
 ```
 
-Follow the prompts to create a new Convex project and connect it to your application.
+To build and run the native app, run `pnpm ios` or `pnpm android` from `apps/native`. See
+[Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) for
+device setup.
 
-Copy environment variables from `packages/backend/.env.local` to `apps/*/.env`.
+Install the git hooks once with `pnpm lefthook install`. They lint and format staged files.
 
-Password recovery completes on the verified HTTPS web route configured in Convex
-as `SITE_URL`. Outbound email delivery is opt-in and disabled by default: set
-`PASSWORD_RESET_EMAIL_ENABLED=true`, `RESEND_API_KEY`, and
-`PASSWORD_RESET_EMAIL_FROM` on the Convex deployment once a verified Resend
-sender domain is provisioned. The backend password recovery tests mock delivery
-and run without provider credentials.
+## Environment
 
-Waitlist confirmation uses the same `RESEND_API_KEY`. Set `WAITLIST_EMAIL_FROM`
-to a verified Resend sender. Confirmation links use `SITE_URL` by default. If a
-development preview runs on a different origin, set `WAITLIST_SITE_URL` to that
-origin on the development deployment.
+Each app declares its env in `.env.schema`. Varlock generates `src/env.ts` on install; run
+`pnpm run env:generate` after editing a schema. Import the generated `ENV` accessor in app code.
+Commit schemas; keep secrets in ignored env files or the deployment platform.
 
-Then, run the development server:
+Run standalone Node/Bun tools that use Varlock from the owning app directory so they pick up that
+app's schema. Bun's automatic env loading is off (`bunfig.toml`). See
+[Varlock's monorepo guide](https://varlock.dev/guides/monorepos/).
 
-```bash
-pnpm run dev
-```
+### Convex deployment variables
 
-Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application.
-From `apps/native`, run the `ios` script for iOS or the `android` script for Android to build and launch the app. See [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) for device setup.
-Your app will connect to the Convex cloud backend automatically.
+| Variable                                                                      | Purpose                                                                             |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `SITE_URL`                                                                    | Verified HTTPS web origin. Password reset and waitlist links land here.             |
+| `ADDITIONAL_SITE_URLS`                                                        | Extra origins Better Auth trusts, comma-separated (e.g. `https://cozi.yoggan.dev`). |
+| `PASSWORD_RESET_EMAIL_ENABLED`, `RESEND_API_KEY`, `PASSWORD_RESET_EMAIL_FROM` | Password reset email. Off by default; needs a verified Resend sender domain.        |
+| `WAITLIST_EMAIL_FROM`                                                         | Verified Resend sender for waitlist confirmation (uses the same `RESEND_API_KEY`).  |
+| `WAITLIST_SITE_URL`                                                           | Override for waitlist links when a dev preview runs on another origin.              |
+| `EXPO_PUSH_ACCESS_TOKEN`                                                      | Only if Expo push security is enabled.                                              |
 
-### Mobile notification development
+Backend tests mock email delivery and need no provider credentials.
+
+### Push notifications
 
 Build a native development client with `COZI_EXPO_PROJECT_ID` set to the Expo project UUID.
-For Android, set `COZI_GOOGLE_SERVICES_FILE` to the Firebase configuration file for the build's
-application ID and configure FCM v1 credentials in the Expo project. For iOS, configure APNs
-credentials and a provisioning profile with push notifications for the bundle ID. Rebuild after
-changing the native configuration. If Expo push security is enabled, set `EXPO_PUSH_ACCESS_TOKEN`
-in the Convex development deployment. [Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/)
 
-From **Perfil**, enable **Mensajes de negocio** or, on a business profile, **Pedidos pagados por preparar**.
-Background the app and send a business message from another account or settle a business order in
-Pey mock mode. Tap the alert to check the destination on the receiving account. Switch accounts,
-mute the conversation, and replay the payment event to exercise the delivery rules.
+- **Android:** set `COZI_GOOGLE_SERVICES_FILE` to the Firebase config for the build's application
+  ID, and configure FCM v1 credentials in the Expo project.
+- **iOS:** configure APNs credentials and a provisioning profile with push enabled for the bundle ID.
 
-Run the Convex integration tests with a mock Expo gateway using
-`pnpm --filter @cozi/backend test convex/mobileNotifications.e2e.test.ts`.
+Rebuild after changing native config. See
+[Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/).
 
-## UI Customization
+To try it by hand: in **Perfil**, turn on **Mensajes de negocio** (or **Pedidos pagados por
+preparar** on a business profile). Background the app, then send a business message from another
+account or settle a business order in Pey mock mode. Tap the alert and check where it lands. Switch
+accounts, mute the conversation, and replay the payment event to exercise the delivery rules.
 
-React web apps in this stack share shadcn/ui primitives through `packages/ui`.
+## Scripts
 
-- Change design tokens and global styles in `packages/ui/src/styles/globals.css`
-- Update shared primitives in `packages/ui/src/components/*`
-- Adjust shadcn aliases or style config in `packages/ui/components.json` and `apps/web/components.json`
+| Command                 | What it does                                        |
+| ----------------------- | --------------------------------------------------- |
+| `pnpm run dev`          | Run all apps and the Convex dev server              |
+| `pnpm run build`        | Build everything                                    |
+| `pnpm run check`        | Oxlint + Oxfmt                                      |
+| `pnpm run check-types`  | Type-check all workspaces                           |
+| `pnpm test`             | Backend (Vitest) and web (node:test) tests          |
+| `pnpm run deploy`       | Build and deploy the web worker to Cloudflare       |
+| `pnpm run deploy:check` | Build and dry-run the deploy, no credentials needed |
 
-### Add more shared components
+Run one backend test file: `pnpm --filter @cozi/backend test convex/mobileNotifications.e2e.test.ts`.
 
-Run this from the project root to add more primitives to the shared UI package:
+Mobile end-to-end tests live in `tests/` and run against an Android device; see `e2e.config.ts`.
+
+## Shared UI
+
+`packages/ui` holds the shadcn/ui primitives the web app uses. Design tokens and global styles are in
+`packages/ui/src/styles/globals.css`. Brand rules are in the `cozi-style` skill.
 
 ```bash
-npx shadcn@latest add accordion dialog popover sheet table -c packages/ui
+npx shadcn@latest add dialog sheet -c packages/ui   # add shared primitives
 ```
-
-Import shared components like this:
 
 ```tsx
 import { Button } from "@cozi/ui/components/button";
 ```
 
-### Add app-specific blocks
-
-If you want to add app-specific blocks instead of shared primitives, run the shadcn CLI from `apps/web`.
-
-## Environment Configuration
-
-Each app owns its environment schema in `.env.schema`. Varlock generates `src/env.ts` during installation; run `pnpm run env:generate` after changing a schema. Commit schemas, and keep secrets in ignored env files or your deployment platform.
-
-Import the generated `ENV` accessor in application code. Shared database and auth packages receive configuration or initialized clients from the application. See [Varlock's monorepo guide](https://varlock.dev/guides/monorepos/).
-
-Bun's automatic env loading is disabled in `bunfig.toml`; the framework integration or server bootstrap loads Varlock. Node deployments must include Varlock and its dependencies alongside the app schema.
-
-Run standalone Node/Bun tools that use Varlock from the owning app directory so they load that app's schema and env files. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
+Run the shadcn CLI from `apps/web` instead for web-only blocks.
 
 ## Deployment
 
-### Cloudflare Workers
+- **Web:** `apps/web` builds to a Cloudflare Worker and deploys from `master` through
+  `.github/workflows/deploy-web.yml`, served at `cozi.yoggan.dev`. Setup, DNS, secrets and limits:
+  [docs/cloudflare-web.md](docs/cloudflare-web.md).
+- **Mobile:** a rolling Android nightly APK is built from `master`:
+  [docs/nightly-releases.md](docs/nightly-releases.md).
+- **Backend:** Convex.
 
-- Target: `apps/web` built by Nitro's `cloudflare_module` preset
-- Config: `apps/web/wrangler.json` (merged into the generated `.output/server/wrangler.json`)
-- Build: `pnpm --filter @cozi/web build`
-- Local worker preview: `pnpm --filter @cozi/web preview`
-- Deploy from a workstation: `pnpm run deploy`
-- Dry-run check: `pnpm run deploy:check`
-- CI deploy: `.github/workflows/deploy-web.yml`, on push to `master` and manual dispatch
+## More docs
 
-Deploys go through `varlock-wrangler`, which uploads the values resolved from
-`apps/web/.env.schema` as Worker vars and secrets. The account setup, DNS,
-Convex `SITE_URL`, secrets list, and free-tier headroom are in
-[docs/cloudflare-web.md](docs/cloudflare-web.md).
-
-### Custom domain and extra origins
-
-`apps/web/wrangler.json` routes the worker to the custom domain `cozi.yoggan.dev` on the Cloudflare account that holds the yoggan.dev zone. To make Better Auth trust that origin next to `SITE_URL`, set `ADDITIONAL_SITE_URLS` (comma-separated exact origins) on the Convex deployment.
-
-## Git Hooks and Formatting
-
-- Run checks: `pnpm run check`
-
-## Project Structure
-
-```
-cozi/
-├── apps/
-│   ├── web/         # Frontend application (React + TanStack Start)
-│   ├── native/      # Mobile application (React Native, Expo)
-├── packages/
-│   ├── ui/          # Shared shadcn/ui components and styles
-│   ├── backend/     # Convex backend functions and schema
-```
-
-## Available Scripts
-
-- `pnpm run dev`: Start all applications in development mode
-- `pnpm run build`: Build all applications
-- `pnpm run dev:web`: Start only the web application
-- `pnpm run dev:setup`: Setup and configure your Convex project
-- `pnpm run check-types`: Check TypeScript types across all apps
-- `pnpm run dev:native`: Start the React Native/Expo development server
-- `pnpm run check`: Run Oxlint and Oxfmt
-- `pnpm run deploy`: Build the web worker and deploy it to Cloudflare
-- `pnpm run deploy:check`: Build the web worker and dry-run the deploy without credentials
+- [docs/pey/](docs/pey/README.md): Pey API, webhooks, manual testing, WhatsApp QR pilot
+- [docs/billing.md](docs/billing.md): monthly business plan billing (Spanish)
+- [docs/landing/plan.md](docs/landing/plan.md): landing page plan
+- [docs/codebase-architecture-overview.html](docs/codebase-architecture-overview.html): architecture overview
+- [docs/agents/](docs/agents/): conventions for coding agents
