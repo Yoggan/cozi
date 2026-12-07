@@ -28,10 +28,12 @@ export default function SplitRequest({
   orderId,
   totalCents,
   split,
+  readOnly,
 }: {
   orderId: Id<"orders">;
   totalCents: number;
   split: boolean;
+  readOnly: boolean;
 }) {
   const configure = useMutation(api.requestSplit.configureEqualSplit);
   const configureCustom = useMutation(api.requestSplit.configureCustomSplit);
@@ -103,7 +105,7 @@ export default function SplitRequest({
           </ul>
         </>
       )}
-      {locked ? (
+      {readOnly ? null : locked ? (
         <p className="text-sm text-muted-foreground">
           Alguien ya reservó una parte. El total y las partes ya no se pueden cambiar.
         </p>

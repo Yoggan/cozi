@@ -176,6 +176,8 @@ function RootNavigator() {
         />
       </Stack.Protected>
       <Stack.Screen name="forgot-password" />
+      {/* Guest-facing: a signed-out guest must be able to open a shared Request link. */}
+      <Stack.Screen name="cobro/[publicId]" options={{ headerShown: true, title: "Cobro" }} />
     </Stack>
   );
 

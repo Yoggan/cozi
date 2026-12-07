@@ -4,7 +4,7 @@ import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useThemeColor, useToast } from "heroui-native";
+import { Button, useThemeColor, useToast } from "heroui-native";
 import { useState } from "react";
 import { Alert, Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -16,6 +16,7 @@ import {
   PrimaryPillButton,
   usePaymentTheme,
 } from "@/components/payment-controls";
+import { SharedBillSplit } from "@/components/shared-bill-split";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
@@ -60,6 +61,16 @@ export default function SplitScreen() {
     order ? { sourceOrderId: order.orderId } : "skip",
   );
 
+  const [displayNow] = useState(Date.now);
+
+  const shared = useQuery(
+    api.splits.getSharedForOrder,
+    order ? { sourceOrderId: order.orderId, displayNow } : "skip",
+  );
+
+  const sharedSplit = shared?.split;
+  const guestPaymentsAvailable = shared?.guestPaymentsAvailable === true;
+
   const createSplit = useMutation(api.splits.createForOrder);
   const cancelSplit = useMutation(api.splits.cancel);
 
@@ -70,6 +81,9 @@ export default function SplitScreen() {
   const [note, setNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [shareByLink, setShareByLink] = useState<boolean | null>(null);
+  // Without link collection the link tab is a dead end, so start on contacts until it is picked.
+  const showLinkForm = shareByLink ?? guestPaymentsAvailable;
 
   const cardStyle = {
     backgroundColor: theme.isImmersive ? theme.fieldFill : surface,
@@ -322,11 +336,34 @@ export default function SplitScreen() {
               </Pressable>
             ) : null}
 
-            {split === undefined ? (
+            {split !== undefined &&
+            (!split || split.status === "cancelled") &&
+            shared !== undefined &&
+            !sharedSplit &&
+            !order.billSplitId &&
+            !order.splitRole ? (
+              <View className="flex-row gap-2">
+                <Button
+                  className="flex-1"
+                  variant={showLinkForm ? "primary" : "secondary"}
+                  onPress={() => setShareByLink(true)}
+                >
+                  <Button.Label>Por enlace</Button.Label>
+                </Button>
+                <Button
+                  className="flex-1"
+                  variant={showLinkForm ? "secondary" : "primary"}
+                  onPress={() => setShareByLink(false)}
+                >
+                  <Button.Label>Contactos Cozi</Button.Label>
+                </Button>
+              </View>
+            ) : null}
+            {split === undefined || shared === undefined ? (
               <View style={[cardStyle, { alignItems: "center", paddingVertical: 28 }]}>
                 <Text style={{ color: theme.textMuted, fontSize: 13 }}>Cargando división...</Text>
               </View>
-            ) : order.billSplitId ? (
+            ) : order.billSplitId || order.splitRole ? (
               <View style={[cardStyle, { padding: 18, gap: 6 }]}>
                 <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>
                   Esta cuenta ya es parte de una división
@@ -335,7 +372,17 @@ export default function SplitScreen() {
                   Los cobros de una división no se pueden volver a dividir.
                 </Text>
               </View>
-            ) : split ? (
+            ) : sharedSplit ? (
+              <View style={[cardStyle, { padding: 18 }]}>
+                <SharedBillSplit
+                  orderId={order.orderId}
+                  totalCents={order.totalCents}
+                  split={sharedSplit}
+                  hasReceivingAccount={profile.hasReceivingAccount}
+                  guestPaymentsAvailable={guestPaymentsAvailable}
+                />
+              </View>
+            ) : split && split.status !== "cancelled" ? (
               <View style={{ gap: 18 }}>
                 <View style={[cardStyle, { padding: 18, gap: 12 }]}>
                   <View
@@ -457,6 +504,16 @@ export default function SplitScreen() {
                     </Text>
                   </Pressable>
                 ) : null}
+              </View>
+            ) : showLinkForm ? (
+              <View style={[cardStyle, { padding: 18 }]}>
+                <SharedBillSplit
+                  orderId={order.orderId}
+                  totalCents={order.totalCents}
+                  split={null}
+                  hasReceivingAccount={profile.hasReceivingAccount}
+                  guestPaymentsAvailable={guestPaymentsAvailable}
+                />
               </View>
             ) : (
               <>

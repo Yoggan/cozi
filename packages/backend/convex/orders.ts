@@ -429,6 +429,7 @@ export const getByPublicId = query({
       canRenew: !order.settlementException && !unresolved && isOrderOpen(order.status),
       publicCheckout: order.publicCheckout === true,
       splitRole: order.splitRole ?? null,
+      isBillSplitRequest: order.billSplitSourceOrderId !== undefined,
       unresolvedPaymentId: unresolved?._id ?? null,
       settlementException: order.settlementException ?? null,
       expiresAt: deadline,

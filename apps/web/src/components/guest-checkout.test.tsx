@@ -9,6 +9,7 @@ import { renderSection } from "./landing/test-utils.tsx";
 
 const base: GuestCheckoutData = {
   publicId: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  isBillSplitRequest: undefined,
   requester: { name: "Mariana López", handle: "mariana" },
   note: "Cena del viernes",
   totalCents: 75_000,
@@ -40,6 +41,13 @@ const render = async (checkout: Partial<GuestCheckoutData>, split?: SplitGuest) 
       />,
     )
   ).replaceAll("<!-- -->", "");
+
+void it("offers the Cozi app entry for a reimbursement link", async () => {
+  const html = await render({ isBillSplitRequest: true });
+
+  assert.match(html, /href="cozi:\/\/cobro\/a1b2c3d4e5f60718293a4b5c6d7e8f90"/);
+  assert.doesNotMatch(await render({}), /Abrir en Cozi/);
+});
 
 void it("leads with the requester, total, confirmed and outstanding amounts and asks for no phone", async () => {
   const html = await render({});
