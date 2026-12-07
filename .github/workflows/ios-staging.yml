@@ -2,6 +2,8 @@ name: iOS Staging Build
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/ios-staging-validation]
 
 permissions:
   contents: read
@@ -97,3 +99,4 @@ jobs:
           path: ${{ runner.temp }}/cozi-staging-unsigned.ipa
           retention-days: 14
           if-no-files-found: error
+
