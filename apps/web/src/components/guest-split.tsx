@@ -191,8 +191,10 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
       {!recovering && (
         <>
           <p className="text-muted-foreground">
-            Este cobro se divide en {split.groupSize} partes. Elige la que acordaste pagar; todavía
-            no te pedimos tu número.
+            {split.groupSize === 1
+              ? "Este cobro tiene una parte para pagar."
+              : `Este cobro se divide en ${split.groupSize} partes.`}{" "}
+            Elige la que acordaste pagar.
           </p>
           {changed && (
             <p role="status" className="text-sm font-semibold">

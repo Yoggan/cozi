@@ -170,6 +170,7 @@ function RootNavigator() {
           options={{ headerShown: false, presentation: "fullScreenModal" }}
         />
         <Stack.Screen name="order/[publicId]" options={{ headerShown: false }} />
+        <Stack.Screen name="cobro/[publicId]" options={{ headerShown: true, title: "Cobro" }} />
         <Stack.Screen
           name="messages/[threadId]"
           options={{ headerShown: true, title: "Conversación" }}

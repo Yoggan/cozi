@@ -78,6 +78,14 @@ export function GuestCheckout({
             style={{ width: `${Math.round((confirmedCents / totalCents) * 100)}%` }}
           />
         </div>
+        {checkout.isBillSplitRequest ? (
+          <a
+            className={buttonVariants({ variant: "secondary", className: "self-start" })}
+            href={`cozi://cobro/${encodeURIComponent(checkout.publicId)}`}
+          >
+            Abrir en Cozi
+          </a>
+        ) : null}
       </section>
 
       {checkout.mock && state !== "paid" && (

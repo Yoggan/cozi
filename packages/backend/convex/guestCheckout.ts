@@ -95,6 +95,7 @@ export const getCheckout = query({
 
     return {
       publicId: order.publicId,
+      isBillSplitRequest: order.billSplitSourceOrderId ? (true as const) : undefined,
       requester: { name: requester.displayName, handle: handle.handle },
       note: order.note ?? null,
       totalCents: order.totalCents,

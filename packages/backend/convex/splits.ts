@@ -1,15 +1,23 @@
 import { ConvexError, v } from "convex/values";
 
+import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { reimbursementAllocation } from "./lib/equalShares";
+import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
+import { guestCheckoutEnabled } from "./lib/guestCheckout";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
+import { phoneVerifier } from "./lib/requestSplit";
+import { splitProgress } from "./lib/splitProgress";
 import {
   BILL_SPLIT_TRANSITIONS,
   canTransition,
+  isOrderOpen,
   isOrderPaid,
   ORDER_TRANSITIONS,
 } from "./lib/stateMachines";
+import { getReceivingBankAccount } from "./pey/queries";
 import { billSplitModeValidator } from "./schema";
 
 const MIN_SHARE_CENTS = 1000;
@@ -19,6 +27,124 @@ const MAX_PARTICIPANTS = 20;
 const splitParticipantInputValidator = v.object({
   handle: v.string(),
   amountCents: v.optional(v.number()),
+});
+
+function canCollectGuestShares() {
+  return guestCheckoutEnabled() && phoneVerifier() !== null;
+}
+
+/** Create one reimbursement Request from a settled order, including the payer in the headcount. */
+export const createSharedForOrder = mutation({
+  args: { sourceOrderId: v.id("orders"), groupSize: v.number() },
+  handler: async (ctx, args): Promise<{ publicId: string }> => {
+    const { user } = await getViewer(ctx);
+    const source = await ctx.db.get(args.sourceOrderId);
+
+    if (!source || source.buyerId !== user._id || !isOrderPaid(source.status)) {
+      throw new ConvexError("Solo quien pagó la cuenta puede dividirla después del pago");
+    }
+
+    if (source.billSplitId || source.splitRole) {
+      throw new ConvexError("No puedes volver a dividir un cobro de división de cuenta");
+    }
+
+    if (source.billSplitRequestId) {
+      const request = await ctx.db.get(source.billSplitRequestId);
+
+      if (!request) {
+        throw new ConvexError("No encontramos el enlace de esta división");
+      }
+
+      return { publicId: request.publicId };
+    }
+
+    const existing = await ctx.db
+      .query("billSplits")
+      .withIndex("by_source_order", (q) => q.eq("sourceOrderId", source._id))
+      .filter((q) => q.neq(q.field("status"), "cancelled"))
+      .first();
+
+    if (existing) {
+      throw new ConvexError("Esta orden ya tiene una división con contactos");
+    }
+
+    const allocation = reimbursementAllocation(source.totalCents, args.groupSize);
+
+    if (!allocation) {
+      throw new ConvexError("Elige entre 2 y 12 personas, con al menos $10 MXN por parte");
+    }
+
+    if (!(await getReceivingBankAccount(ctx, { sellerId: user._id }, null))) {
+      throw new ConvexError("Necesitas una cuenta verificada para recibir los pagos");
+    }
+
+    if (!canCollectGuestShares()) {
+      throw new ConvexError(
+        "La verificación de celular aún no está disponible para pagos por enlace",
+      );
+    }
+
+    const { orderId, publicId }: { orderId: Id<"orders">; publicId: string } =
+      await ctx.runMutation(api.p2p.createRequest, {
+        amountCents: allocation.requestedCents,
+        note: "División de cuenta",
+      });
+
+    await ctx.db.patch(orderId, {
+      publicCheckout: true,
+      splitRole: "parent",
+      splitVersion: 1,
+      billSplitSourceOrderId: source._id,
+    });
+
+    for (let ordinal = 0; ordinal < allocation.guestCount; ordinal++) {
+      await ctx.db.insert("requestShares", {
+        parentId: orderId,
+        ordinal,
+        amountCents: allocation.guestShareCents,
+      });
+    }
+
+    await ctx.db.patch(source._id, { billSplitRequestId: orderId });
+
+    return { publicId };
+  },
+});
+
+/** The original payer can track the linked Request without seeing guest-payer identities. */
+export const getSharedForOrder = query({
+  args: { sourceOrderId: v.id("orders"), displayNow: v.number() },
+  handler: async (ctx, args) => {
+    const { user } = await getViewer(ctx);
+    const source = await ctx.db.get(args.sourceOrderId);
+
+    if (!source || source.buyerId !== user._id) {
+      return null;
+    }
+
+    const guestPaymentsAvailable = canCollectGuestShares();
+    const request = source.billSplitRequestId ? await ctx.db.get(source.billSplitRequestId) : null;
+
+    if (!request) {
+      return { guestPaymentsAvailable, split: null };
+    }
+
+    const status = effectiveOrderStatus(request.status, orderDeadline(request), args.displayNow);
+    const progress = await splitProgress(ctx, request, args.displayNow);
+
+    return {
+      guestPaymentsAvailable,
+      split: {
+        publicId: request.publicId,
+        canShare: isOrderOpen(status) && !request.closure && !request.settlementException,
+        confirmedCount: progress.confirmedCount,
+        confirmedCents: progress.confirmedCents,
+        guestCount: progress.groupSize,
+        requestedCents: request.totalCents,
+        payerShareCents: source.totalCents - request.totalCents,
+      },
+    };
+  },
 });
 
 async function getViewer(ctx: QueryCtx | MutationCtx) {
@@ -189,8 +315,12 @@ export const createForOrder = mutation({
       throw new ConvexError("La orden debe estar pagada antes de dividir la cuenta");
     }
 
-    if (sourceOrder.billSplitId) {
+    if (sourceOrder.billSplitId || sourceOrder.splitRole) {
       throw new ConvexError("No puedes volver a dividir un cobro de división de cuenta");
+    }
+
+    if (sourceOrder.billSplitRequestId) {
+      throw new ConvexError("Esta orden ya tiene una división con enlace");
     }
 
     const existingSplits = await ctx.db

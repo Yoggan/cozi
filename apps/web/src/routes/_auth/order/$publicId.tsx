@@ -207,16 +207,19 @@ function OrderDetail({
       ))}
       {order.p2pKind === "request" && incoming && !order.customer.handle && payable(status) && (
         <>
-          <ShareRequest
-            orderId={order.orderId}
-            publicId={order.publicId}
-            enabled={order.publicCheckout}
-          />
+          {!order.isBillSplitRequest && (
+            <ShareRequest
+              orderId={order.orderId}
+              publicId={order.publicId}
+              enabled={order.publicCheckout}
+            />
+          )}
           {order.splitRole !== "share" && (
             <SplitRequest
               orderId={order.orderId}
               totalCents={order.totalCents}
               split={order.splitRole === "parent"}
+              readOnly={order.isBillSplitRequest}
             />
           )}
         </>
@@ -247,7 +250,8 @@ function OrderDetail({
       <OrderSplit
         orderId={order.orderId}
         splitId={order.billSplitId}
-        canSplit={settled && !incoming && !order.billSplitId}
+        canSplit={settled && !incoming && !order.billSplitId && !order.splitRole}
+        totalCents={order.totalCents}
       />
       <div className="flex flex-wrap gap-2">
         {thread?.threadId ? (

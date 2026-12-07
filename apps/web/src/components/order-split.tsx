@@ -1,6 +1,11 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
-import { Button } from "@cozi/ui/components/button";
+import {
+  MAX_GROUP_SIZE,
+  MIN_GROUP_SIZE,
+  reimbursementAllocation,
+} from "@cozi/backend/convex/lib/equalShares";
+import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -10,17 +15,27 @@ import { toast } from "sonner";
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
 import { centsFromInput, orderLabels } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
+import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
+
+const groupSizes = Array.from(
+  { length: MAX_GROUP_SIZE - MIN_GROUP_SIZE + 1 },
+  (_, index) => MIN_GROUP_SIZE + index,
+);
 
 export default function OrderSplit({
   orderId,
   splitId,
   canSplit,
+  totalCents,
 }: {
   orderId: Id<"orders">;
   splitId: Id<"billSplits"> | null;
   canSplit: boolean;
+  totalCents: number;
 }) {
   const profile = useProfile();
+  const displayNow = useDisplayTime();
+  const [shareByLink, setShareByLink] = useState(true);
 
   const source = useQuery(
     api.splits.getBySourceOrder,
@@ -28,6 +43,17 @@ export default function OrderSplit({
   );
 
   const share = useQuery(api.splits.getById, splitId ? { billSplitId: splitId } : "skip");
+
+  const sharedResult = useLastQueryResult(
+    canSplit ? orderId : null,
+    useQuery(
+      api.splits.getSharedForOrder,
+      canSplit ? { sourceOrderId: orderId, displayNow } : "skip",
+    ),
+  );
+
+  const shared = sharedResult?.split;
+  const guestPaymentsAvailable = sharedResult?.guestPaymentsAvailable === true;
   const cancel = useMutation(api.splits.cancel);
   const split = splitId ? share : source;
 
@@ -38,8 +64,42 @@ export default function OrderSplit({
   return (
     <section className="panel stack">
       <h2 className="section-title">Dividir cuenta</h2>
-      {split === undefined ? (
+      {split === undefined || (canSplit && sharedResult === undefined) ? (
         <Loading />
+      ) : shared ? (
+        <>
+          <p>
+            {shared.confirmedCount} de {shared.guestCount} partes pagadas ·{" "}
+            <Amount cents={shared.confirmedCents} /> de <Amount cents={shared.requestedCents} />
+          </p>
+          <p className="text-muted-foreground">
+            Tu parte: <Amount cents={shared.payerShareCents} />
+          </p>
+          {shared.canShare && !guestPaymentsAvailable && (
+            <p className="text-muted-foreground">
+              Los pagos por enlace están pendientes de la verificación de celular.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {shared.canShare && guestPaymentsAvailable && (
+              <a
+                className={buttonVariants()}
+                href={`https://wa.me/?text=${encodeURIComponent(`Paga tu parte de la cuenta en Cozi: ${window.location.origin}/cobro/${shared.publicId}`)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Compartir por WhatsApp
+              </a>
+            )}
+            <Link
+              to="/order/$publicId"
+              params={{ publicId: shared.publicId }}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              Ver cobro
+            </Link>
+          </div>
+        </>
       ) : split && split.status !== "cancelled" ? (
         <>
           <p className="text-sm text-muted-foreground">
@@ -94,7 +154,35 @@ export default function OrderSplit({
         </>
       ) : canSplit ? (
         profile.hasReceivingAccount ? (
-          <SplitForm orderId={orderId} />
+          <>
+            <div className="flex gap-2" role="group" aria-label="Cómo compartir la división">
+              <Button
+                type="button"
+                variant={shareByLink ? "default" : "secondary"}
+                aria-pressed={shareByLink}
+                onClick={() => setShareByLink(true)}
+              >
+                Por enlace
+              </Button>
+              <Button
+                type="button"
+                variant={shareByLink ? "secondary" : "default"}
+                aria-pressed={!shareByLink}
+                onClick={() => setShareByLink(false)}
+              >
+                Contactos Cozi
+              </Button>
+            </div>
+            {shareByLink ? (
+              <SharedSplitForm
+                orderId={orderId}
+                totalCents={totalCents}
+                guestPaymentsAvailable={guestPaymentsAvailable}
+              />
+            ) : (
+              <SplitForm orderId={orderId} />
+            )}
+          </>
         ) : (
           <Link to="/accounts" className="underline underline-offset-4">
             Activa tu cuenta bancaria para cobrar tu división.
@@ -104,6 +192,60 @@ export default function OrderSplit({
         <p className="text-muted-foreground">Esta división ya no está disponible.</p>
       )}
     </section>
+  );
+}
+
+function SharedSplitForm({
+  orderId,
+  totalCents,
+  guestPaymentsAvailable,
+}: {
+  orderId: Id<"orders">;
+  totalCents: number;
+  guestPaymentsAvailable: boolean;
+}) {
+  const create = useMutation(api.splits.createSharedForOrder);
+  const [groupSize, setGroupSize] = useState(3);
+  const allocation = reimbursementAllocation(totalCents, groupSize);
+
+  return (
+    <Form
+      className="stack"
+      submit="Crear enlace"
+      submitDisabled={!allocation || !guestPaymentsAvailable}
+      onSubmit={async () => {
+        await create({ sourceOrderId: orderId, groupSize });
+      }}
+    >
+      <label className="field">
+        ¿Cuántas personas, incluyéndote?
+        <select
+          className="field-control"
+          value={groupSize}
+          onChange={(event) => setGroupSize(Number(event.target.value))}
+        >
+          {groupSizes.map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
+      </label>
+      {allocation ? (
+        <p>
+          Tu parte: <Amount cents={allocation.payerShareCents} />. Cada invitado paga{" "}
+          <Amount cents={allocation.guestShareCents} />. A cobrar:{" "}
+          <Amount cents={allocation.requestedCents} />.
+        </p>
+      ) : (
+        <p role="status">Cada parte debe ser de al menos $10 MXN.</p>
+      )}
+      {!guestPaymentsAvailable && (
+        <p className="text-muted-foreground">
+          Los pagos por enlace están pendientes de la verificación de celular.
+        </p>
+      )}
+    </Form>
   );
 }
 

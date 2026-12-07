@@ -87,17 +87,38 @@ export default function OrderScreen() {
   );
 
   const splitSourceOrderId =
-    order &&
-    !order.billSplitId &&
-    (order.status === "paid" || order.status === "fulfilled") &&
-    order.direction === "out"
-      ? order.orderId
+    businessOrder &&
+    businessOrder.direction === "out" &&
+    !businessOrder.billSplitId &&
+    !businessOrder.splitRole &&
+    (businessOrder.status === "paid" || businessOrder.status === "fulfilled")
+      ? businessOrder.orderId
       : null;
 
   const activeSplit = useQuery(
     api.splits.getBySourceOrder,
     splitSourceOrderId ? { sourceOrderId: splitSourceOrderId } : "skip",
   );
+
+  const [displayNow] = useState(Date.now);
+
+  const shared = useQuery(
+    api.splits.getSharedForOrder,
+    splitSourceOrderId ? { sourceOrderId: splitSourceOrderId, displayNow } : "skip",
+  );
+
+  const sharedSplit = shared?.split;
+
+  const splitTotals = sharedSplit
+    ? {
+        collectedCents: sharedSplit.confirmedCents,
+        requestedTotalCents: sharedSplit.requestedCents,
+        paidParticipantCount: sharedSplit.confirmedCount,
+        participantCount: sharedSplit.guestCount,
+      }
+    : activeSplit?.status === "cancelled"
+      ? null
+      : activeSplit;
 
   const { toast } = useToast();
   const insets = useSafeAreaInsets();
@@ -450,15 +471,15 @@ export default function OrderScreen() {
           style={immersiveCard}
         />
 
-        {businessPaid && !isBusinessSeller && !businessOrder.billSplitId ? (
+        {businessPaid && !isBusinessSeller && splitSourceOrderId ? (
           <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
-            {activeSplit ? (
+            {splitTotals ? (
               <>
                 <Text className="text-sm font-semibold text-foreground">Cuenta dividida</Text>
                 <Text className="mt-1 text-xs leading-5 text-muted">
-                  Cobrado {formatMxn(activeSplit.collectedCents)} de{" "}
-                  {formatMxn(activeSplit.requestedTotalCents)} · {activeSplit.paidParticipantCount}/
-                  {activeSplit.participantCount} participantes
+                  Cobrado {formatMxn(splitTotals.collectedCents)} de{" "}
+                  {formatMxn(splitTotals.requestedTotalCents)} · {splitTotals.paidParticipantCount}/
+                  {splitTotals.participantCount} participantes
                 </Text>
                 <Button
                   className="mt-3"
@@ -473,13 +494,13 @@ export default function OrderScreen() {
                   <Button.Label>Ver división</Button.Label>
                 </Button>
               </>
-            ) : activeSplit === null ? (
+            ) : splitTotals === null && shared !== undefined ? (
               <>
                 <Text className="text-sm font-semibold text-foreground">
                   ¿Compartimos la cuenta?
                 </Text>
                 <Text className="mt-1 text-xs leading-5 text-muted">
-                  Reparte el total entre tus contactos y cada quien recibe su cobro por Cozi.
+                  Reparte el total y comparte un enlace o cobra a tus contactos en Cozi.
                 </Text>
                 <Button
                   className="mt-3"
@@ -754,15 +775,15 @@ export default function OrderScreen() {
         </View>
       ) : null}
 
-      {isPaid && !isIncoming && !current.billSplitId ? (
+      {isPaid && !isIncoming && splitSourceOrderId ? (
         <View className="mt-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
-          {activeSplit ? (
+          {splitTotals ? (
             <>
               <Text className="text-sm font-semibold text-foreground">Cuenta dividida</Text>
               <Text className="mt-1 text-xs leading-5 text-muted">
-                Cobrado {formatMxn(activeSplit.collectedCents)} de{" "}
-                {formatMxn(activeSplit.requestedTotalCents)} · {activeSplit.paidParticipantCount}/
-                {activeSplit.participantCount} participantes
+                Cobrado {formatMxn(splitTotals.collectedCents)} de{" "}
+                {formatMxn(splitTotals.requestedTotalCents)} · {splitTotals.paidParticipantCount}/
+                {splitTotals.participantCount} participantes
               </Text>
               <Button
                 className="mt-3"
@@ -777,11 +798,11 @@ export default function OrderScreen() {
                 <Button.Label>Ver división</Button.Label>
               </Button>
             </>
-          ) : activeSplit === null ? (
+          ) : splitTotals === null && shared !== undefined ? (
             <>
               <Text className="text-sm font-semibold text-foreground">¿Compartimos la cuenta?</Text>
               <Text className="mt-1 text-xs leading-5 text-muted">
-                Reparte el total entre tus contactos y cada quien recibe su cobro por Cozi.
+                Reparte el total y comparte un enlace o cobra a tus contactos en Cozi.
               </Text>
               <Button
                 className="mt-3"
