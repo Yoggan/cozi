@@ -170,13 +170,14 @@ function RootNavigator() {
           options={{ headerShown: false, presentation: "fullScreenModal" }}
         />
         <Stack.Screen name="order/[publicId]" options={{ headerShown: false }} />
-        <Stack.Screen name="cobro/[publicId]" options={{ headerShown: true, title: "Cobro" }} />
         <Stack.Screen
           name="messages/[threadId]"
           options={{ headerShown: true, title: "Conversación" }}
         />
       </Stack.Protected>
       <Stack.Screen name="forgot-password" />
+      {/* Guest-facing: a signed-out guest must be able to open a shared Request link. */}
+      <Stack.Screen name="cobro/[publicId]" options={{ headerShown: true, title: "Cobro" }} />
     </Stack>
   );
 

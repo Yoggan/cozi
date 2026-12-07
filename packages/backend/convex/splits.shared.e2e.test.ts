@@ -137,3 +137,67 @@ test.each([
     ).resolves.toBeNull();
   },
 );
+
+test.each([
+  { label: "cancelled", kill: { status: "cancelled" as const } },
+  { label: "expired", kill: { expiresAt: 1 } },
+])(
+  "$label shared link with no money collected is replaced instead of returned forever",
+  async ({ kill }) => {
+    const t = createTestBackend();
+
+    const payer = await createUser(t, {
+      subject: "dead_link_payer",
+      name: "Ana",
+      email: "ana.dead@example.com",
+      handle: "anadead",
+    });
+
+    const recipient = await createUser(t, {
+      subject: "dead_link_recipient",
+      name: "Luis",
+      email: "luis.dead@example.com",
+      handle: "luisdead",
+    });
+
+    const source = await recipient.client.mutation(api.p2p.createRequest, {
+      payerHandle: "anadead",
+      amountCents: 120_000,
+    });
+
+    await t.run((ctx) => ctx.db.patch(source.orderId, { status: "paid" }));
+    await linkReceivingClabe(payer.client, { clabe: "012180015826225713", holderName: "Ana" });
+
+    const args = { sourceOrderId: source.orderId, groupSize: 2 };
+    const dead = await payer.client.mutation(api.splits.createSharedForOrder, args);
+
+    const parent = await t.run((ctx) =>
+      ctx.db
+        .query("orders")
+        .withIndex("by_public_id", (q) => q.eq("publicId", dead.publicId))
+        .unique(),
+    );
+
+    if (!parent) {
+      throw new Error("Expected the shared Request to exist");
+    }
+
+    await t.run((ctx) => ctx.db.patch(parent._id, kill));
+
+    const fresh = await payer.client.mutation(api.splits.createSharedForOrder, args);
+
+    expect(fresh.publicId).not.toBe(dead.publicId);
+    await expect(payer.client.mutation(api.splits.createSharedForOrder, args)).resolves.toEqual(
+      fresh,
+    );
+    await expect(
+      t.query(api.guestCheckout.getCheckout, {
+        publicId: fresh.publicId,
+        displayNow: Date.now(),
+      }),
+    ).resolves.toMatchObject({
+      totalCents: 60_000,
+      split: { groupSize: 1, amounts: [{ amountCents: 60_000, available: 1 }] },
+    });
+  },
+);

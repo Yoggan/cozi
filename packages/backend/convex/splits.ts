@@ -4,7 +4,7 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { reimbursementAllocation } from "./lib/equalShares";
+import { reimbursementAllocation, MIN_SHARE_CENTS } from "./lib/equalShares";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
 import { guestCheckoutEnabled } from "./lib/guestCheckout";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
@@ -20,7 +20,6 @@ import {
 import { getReceivingBankAccount } from "./pey/queries";
 import { billSplitModeValidator } from "./schema";
 
-const MIN_SHARE_CENTS = 1000;
 const MAX_SHARE_CENTS = 2_000_000;
 const MAX_PARTICIPANTS = 20;
 
@@ -50,12 +49,20 @@ export const createSharedForOrder = mutation({
 
     if (source.billSplitRequestId) {
       const request = await ctx.db.get(source.billSplitRequestId);
+      const now = Date.now();
 
-      if (!request) {
-        throw new ConvexError("No encontramos el enlace de esta división");
+      if (request) {
+        const live =
+          isOrderOpen(effectiveOrderStatus(request.status, orderDeadline(request), now)) &&
+          request.closure === undefined &&
+          request.settlementException === undefined;
+
+        // Nothing was collected for a dead link, so a fresh one replaces it instead of stranding
+        // the payer forever. Money already in means the old link keeps its history.
+        if (live || (await splitProgress(ctx, request, now)).confirmedCount > 0) {
+          return { publicId: request.publicId };
+        }
       }
-
-      return { publicId: request.publicId };
     }
 
     const existing = await ctx.db

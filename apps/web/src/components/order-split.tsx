@@ -35,7 +35,7 @@ export default function OrderSplit({
 }) {
   const profile = useProfile();
   const displayNow = useDisplayTime();
-  const [shareByLink, setShareByLink] = useState(true);
+  const [shareByLink, setShareByLink] = useState<boolean | null>(null);
 
   const source = useQuery(
     api.splits.getBySourceOrder,
@@ -54,6 +54,8 @@ export default function OrderSplit({
 
   const shared = sharedResult?.split;
   const guestPaymentsAvailable = sharedResult?.guestPaymentsAvailable === true;
+  // Without link collection the link tab is a dead end, so start on contacts until it is picked.
+  const showLinkForm = shareByLink ?? guestPaymentsAvailable;
   const cancel = useMutation(api.splits.cancel);
   const split = splitId ? share : source;
 
@@ -158,22 +160,22 @@ export default function OrderSplit({
             <div className="flex gap-2" role="group" aria-label="Cómo compartir la división">
               <Button
                 type="button"
-                variant={shareByLink ? "default" : "secondary"}
-                aria-pressed={shareByLink}
+                variant={showLinkForm ? "default" : "secondary"}
+                aria-pressed={showLinkForm}
                 onClick={() => setShareByLink(true)}
               >
                 Por enlace
               </Button>
               <Button
                 type="button"
-                variant={shareByLink ? "secondary" : "default"}
-                aria-pressed={!shareByLink}
+                variant={showLinkForm ? "secondary" : "default"}
+                aria-pressed={!showLinkForm}
                 onClick={() => setShareByLink(false)}
               >
                 Contactos Cozi
               </Button>
             </div>
-            {shareByLink ? (
+            {showLinkForm ? (
               <SharedSplitForm
                 orderId={orderId}
                 totalCents={totalCents}

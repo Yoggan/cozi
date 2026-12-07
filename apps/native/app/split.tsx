@@ -81,7 +81,9 @@ export default function SplitScreen() {
   const [note, setNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
-  const [shareByLink, setShareByLink] = useState(true);
+  const [shareByLink, setShareByLink] = useState<boolean | null>(null);
+  // Without link collection the link tab is a dead end, so start on contacts until it is picked.
+  const showLinkForm = shareByLink ?? guestPaymentsAvailable;
 
   const cardStyle = {
     backgroundColor: theme.isImmersive ? theme.fieldFill : surface,
@@ -343,14 +345,14 @@ export default function SplitScreen() {
               <View className="flex-row gap-2">
                 <Button
                   className="flex-1"
-                  variant={shareByLink ? "primary" : "secondary"}
+                  variant={showLinkForm ? "primary" : "secondary"}
                   onPress={() => setShareByLink(true)}
                 >
                   <Button.Label>Por enlace</Button.Label>
                 </Button>
                 <Button
                   className="flex-1"
-                  variant={shareByLink ? "secondary" : "primary"}
+                  variant={showLinkForm ? "secondary" : "primary"}
                   onPress={() => setShareByLink(false)}
                 >
                   <Button.Label>Contactos Cozi</Button.Label>
@@ -503,7 +505,7 @@ export default function SplitScreen() {
                   </Pressable>
                 ) : null}
               </View>
-            ) : shareByLink ? (
+            ) : showLinkForm ? (
               <View style={[cardStyle, { padding: 18 }]}>
                 <SharedBillSplit
                   orderId={order.orderId}
