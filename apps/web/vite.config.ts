@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig(({ command }) => ({
   server: {
-    port: 3001,
+    port: Number(process.env.COZI_WEB_PORT ?? 3001),
   },
   resolve: {
     tsconfigPaths: true,

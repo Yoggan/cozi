@@ -10,6 +10,10 @@ pnpm dev:apk      # once per machine, and again when native deps or app.config.t
 pnpm dev:wt       # or: pnpm dev:wt --no-emulator
 ```
 
+Use a locally installed Convex backend. The launcher uses the binary in Convex's cache or the one
+you point to with `CONVEX_LOCAL_BACKEND`. You can get the binary from the
+[Convex backend releases](https://github.com/get-convex/convex-backend/releases).
+
 When everything is up it prints the URLs and the test accounts. Ctrl+C stops the whole stack,
 including the emulator.
 
@@ -35,7 +39,8 @@ Each worktree runs the Convex local backend from `.dev-wt/`, using the same bina
 point at this worktree's own web and Metro ports, so sign-in works in every worktree. The
 `.env` files and the shared dev deployment are not touched: the web and Metro processes get
 the local backend URLs through env vars. `convex dev` keeps pushing function changes to the
-local backend only.
+local backend only. Each slot also has its own auth cookie prefix, so both web apps can stay
+signed in within the same browser profile.
 
 The first run creates two users who have finished onboarding: `ana@cozi.test` (`@ana_prueba`) and
 `beto@cozi.test` (`@beto_prueba`), both with password `cozi-dev-1234`. It also creates one request
@@ -49,9 +54,14 @@ delete `.dev-wt/`.
 `%LOCALAPPDATA%\cozi\cozi-dev.apk`. CMake fails on the deep `.cxx` paths under
 `node_modules/.pnpm`, so the build runs in a short-path checkout of `HEAD` (`C:\czapk`, or set
 `COZI_APK_BUILD_DIR`) that uses hoisted `node_modules`. It builds for x86_64 only.
+On Windows, enable long paths and install CMake 3.31.6 in the Android SDK. The build selects it
+for this command so it can use Ninja 1.12.1. See [Expo's Windows build guide](https://docs.expo.dev/troubleshooting/windows-long-paths/).
 
 `pnpm dev:wt` starts `Android_17` (or set `COZI_AVD`) with `-read-only` on the slot's port, so
 several copies of one AVD can run at once and nothing they change is saved. Next it installs the
 APK, maps the Metro and Convex ports with `adb reverse`, and opens the app against this
 worktree's Metro. Each emulator uses about 4 GB of RAM, so on a 32 GB machine plan on two
 emulators at a time.
+
+Pass `--no-launch` to install the APK and set up the port forwards, then open the printed
+app link from a device manager.

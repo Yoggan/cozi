@@ -25,7 +25,7 @@ export function localBackendBin() {
 
   if (!versions.length) {
     throw new Error(
-      `Convex local backend not found under ${dir}. Run \`pnpm dev:server\` once, or set CONVEX_LOCAL_BACKEND.`,
+      `Convex local backend not found under ${dir}. Download it from the Convex backend releases and set CONVEX_LOCAL_BACKEND to the executable.`,
     );
   }
 
