@@ -1,7 +1,16 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import type { ComponentType } from "react";
+import {
+  ChartBarIcon,
+  ChatCircleTextIcon,
+  CreditCardIcon,
+  GlobeIcon,
+  PackageIcon,
+  PlusIcon,
+  ReceiptIcon,
+} from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import BankAccounts from "@/components/bank-accounts";
@@ -35,34 +44,61 @@ function Business() {
 
   return (
     <Page title={business.name} subtitle={business.handle ? `@${business.handle}` : undefined} wide>
-      <nav aria-label="Gestionar negocio" className="flex flex-wrap gap-2">
-        <Link to="/business/new-order" className={buttonVariants()}>
-          Nuevo pedido
-        </Link>
-        <Link to="/business/orders" className={buttonVariants({ variant: "secondary" })}>
-          Pedidos
-        </Link>
-        <Link to="/business/closeout" className={buttonVariants({ variant: "secondary" })}>
-          Corte diario
-        </Link>
-        <Link to="/business/catalog" className={buttonVariants({ variant: "secondary" })}>
-          Catálogo
-        </Link>
+      <nav
+        aria-label="Gestionar negocio"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+      >
+        <Tile
+          to="/business/new-order"
+          title="Nuevo pedido"
+          detail="Cobra en el mostrador"
+          Icon={PlusIcon}
+        />
+        <Tile
+          to="/business/orders"
+          title="Pedidos"
+          detail="Por pagar y por entregar"
+          Icon={ReceiptIcon}
+        />
+        <Tile
+          to="/business/closeout"
+          title="Corte diario"
+          detail="Totales y CSV del día"
+          Icon={ChartBarIcon}
+        />
+        <Tile
+          to="/business/catalog"
+          title="Catálogo"
+          detail="Productos y precios"
+          Icon={PackageIcon}
+        />
         {billing?.enabled && (
-          <Link to="/business/billing" className={buttonVariants({ variant: "secondary" })}>
-            Cobro mensual
-          </Link>
+          <Tile
+            to="/business/billing"
+            title="Cobro mensual"
+            detail="Tu plan de Cozi"
+            Icon={CreditCardIcon}
+          />
         )}
-        <Link to="/messages" className={buttonVariants({ variant: "secondary" })}>
-          Mensajes
-        </Link>
+        <Tile
+          to="/messages"
+          title="Mensajes"
+          detail="Habla con tus clientes"
+          Icon={ChatCircleTextIcon}
+        />
         {business.handle && (
           <Link
             to="/b/$handle"
             params={{ handle: business.handle }}
-            className={buttonVariants({ variant: "ghost" })}
+            className="panel flex flex-col gap-3 hover:bg-foreground/5"
           >
-            Ver página pública
+            <span className="icon-chip">
+              <GlobeIcon aria-hidden className="size-5" />
+            </span>
+            <span>
+              <span className="block font-semibold">Página pública</span>
+              <span className="block text-sm text-muted-foreground">Mírala como tu cliente</span>
+            </span>
           </Link>
         )}
       </nav>
@@ -97,17 +133,35 @@ function Business() {
             defaultValue={business.category ?? ""}
             maxLength={40}
           />
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="active" defaultChecked={business.status === "active"} />{" "}
-            Publicar mi negocio
+          <label className="flex min-h-11 items-center justify-between gap-4">
+            <span>Publicar mi negocio</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              name="active"
+              defaultChecked={business.status === "active"}
+            />
           </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="takingOrders" defaultChecked={business.acceptingOrders} />{" "}
-            Aceptar pedidos
+          <label className="flex min-h-11 items-center justify-between gap-4">
+            <span>Aceptar pedidos</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              name="takingOrders"
+              defaultChecked={business.acceptingOrders}
+            />
           </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="tips" defaultChecked={business.tipsEnabled} /> Permitir
-            propinas
+          <label className="flex min-h-11 items-center justify-between gap-4">
+            <span>Permitir propinas</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              name="tips"
+              defaultChecked={business.tipsEnabled}
+            />
           </label>
         </Form>
         <div id="cuenta-receptora" className="stack">
@@ -116,5 +170,35 @@ function Business() {
         </div>
       </div>
     </Page>
+  );
+}
+
+function Tile({
+  to,
+  title,
+  detail,
+  Icon,
+}: {
+  to:
+    | "/business/new-order"
+    | "/business/orders"
+    | "/business/closeout"
+    | "/business/catalog"
+    | "/business/billing"
+    | "/messages";
+  title: string;
+  detail: string;
+  Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+}) {
+  return (
+    <Link to={to} className="panel flex flex-col gap-3 hover:bg-foreground/5">
+      <span className="icon-chip">
+        <Icon aria-hidden className="size-5" />
+      </span>
+      <span>
+        <span className="block font-semibold">{title}</span>
+        <span className="block text-sm text-muted-foreground">{detail}</span>
+      </span>
+    </Link>
   );
 }

@@ -297,8 +297,15 @@ function SplitForm({ orderId }: { orderId: Id<"orders"> }) {
         </select>
       </label>
       {!custom && (
-        <label className="flex items-center gap-2">
-          <input type="checkbox" name="includeCreator" defaultChecked /> Incluir mi parte
+        <label className="flex min-h-11 items-center justify-between gap-4">
+          <span>Incluir mi parte</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            name="includeCreator"
+            defaultChecked
+          />
         </label>
       )}
       {participants.map((participant, index) => (
