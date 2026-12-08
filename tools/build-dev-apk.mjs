@@ -79,7 +79,14 @@ if (win) {
   // CMake 3.22.1 bundles Ninja 1.10, which cannot create long Windows object paths.
   run(
     "cmd.exe",
-    ["/d", "/c", String.raw`.\gradlew.bat`, ...gradleArgs, "-Pandroid.cmakeVersion=3.31.6"],
+    [
+      "/d",
+      "/c",
+      String.raw`.\gradlew.bat`,
+      ...gradleArgs,
+      "-Pandroid.cmakeVersion=3.31.6",
+      "--max-workers=2",
+    ],
     android,
   );
 } else {

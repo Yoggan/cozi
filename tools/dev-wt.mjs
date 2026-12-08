@@ -372,7 +372,7 @@ async function main() {
       cwd: nativeDir,
       env: {
         ...process.env,
-        CI: "1",
+        EXPO_NO_TELEMETRY: "1",
         EXPO_PUBLIC_CONVEX_URL: cloud,
         EXPO_PUBLIC_CONVEX_SITE_URL: site,
       },

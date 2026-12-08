@@ -55,7 +55,8 @@ delete `.dev-wt/`.
 `node_modules/.pnpm`, so the build runs in a short-path checkout of `HEAD` (`C:\czapk`, or set
 `COZI_APK_BUILD_DIR`) that uses hoisted `node_modules`. It builds for x86_64 only.
 On Windows, enable long paths and install CMake 3.31.6 in the Android SDK. The build selects it
-for this command so it can use Ninja 1.12.1. See [Expo's Windows build guide](https://docs.expo.dev/troubleshooting/windows-long-paths/).
+for this command so it can use Ninja 1.12.1. Build the APK before starting the worktree stacks
+to leave memory available for native compilation. See [Expo's Windows build guide](https://docs.expo.dev/troubleshooting/windows-long-paths/).
 
 `pnpm dev:wt` starts `Android_17` (or set `COZI_AVD`) with `-read-only` on the slot's port, so
 several copies of one AVD can run at once and nothing they change is saved. Next it installs the
