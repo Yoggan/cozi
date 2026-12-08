@@ -193,6 +193,33 @@ function prepareConvexProject() {
   }
 }
 
+function prepareEmulatorHome() {
+  // An existing writable emulator can lock the source AVD even for read-only launches.
+  const source =
+    process.env.ANDROID_AVD_HOME ??
+    join(process.env.ANDROID_USER_HOME ?? join(homedir(), ".android"), "avd");
+
+  const definition = readFileSync(join(source, `${avd}.ini`), "utf8");
+  const sourcePath = /^path=(.+)$/m.exec(definition)?.[1].trim() ?? join(source, `${avd}.avd`);
+
+  const definitionLines = definition
+    .split(/\r?\n/)
+    .filter((line) => !/^path(?:\.rel)?=/.test(line) && line);
+
+  const home = join(state, "avd");
+  const data = join(home, `${avd}.avd`);
+
+  const config = readFileSync(join(sourcePath, "config.ini"), "utf8")
+    .split(/\r?\n/)
+    .filter((line) => !/^(?:disk\.(?:data|cache)Partition|sdcard)\.path=/.test(line));
+
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, "config.ini"), config.join("\n"));
+  writeFileSync(join(home, `${avd}.ini`), [...definitionLines, `path=${data}`, ""].join("\n"));
+
+  return home;
+}
+
 const children = [];
 let ourEmulator;
 
@@ -318,18 +345,25 @@ async function main() {
 
   // Boot the emulator while the backend comes up; it is the slowest part.
   if (emulator) {
+    const emulatorHome = prepareEmulatorHome();
     const memory = process.env.COZI_EMULATOR_RAM_MB;
 
-    const child = start("emulator", emulatorBin, [
-      "-avd",
-      avd,
-      "-read-only",
-      "-port",
-      String(ports.emulator),
-      "-no-audio",
-      "-no-boot-anim",
-      ...(memory ? ["-memory", memory] : []),
-    ]);
+    const child = start(
+      "emulator",
+      emulatorBin,
+      [
+        "-avd",
+        avd,
+        "-read-only",
+        "-no-snapshot",
+        "-port",
+        String(ports.emulator),
+        "-no-audio",
+        "-no-boot-anim",
+        ...(memory ? ["-memory", memory] : []),
+      ],
+      { env: { ...process.env, ANDROID_AVD_HOME: emulatorHome } },
+    );
 
     if (child.pid) {
       ourEmulator = serial;

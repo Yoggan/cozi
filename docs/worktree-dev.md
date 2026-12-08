@@ -58,11 +58,12 @@ On Windows, enable long paths and install CMake 3.31.6 in the Android SDK. The b
 for this command so it can use Ninja 1.12.1. Build the APK before starting the worktree stacks
 to leave memory available for native compilation. See [Expo's Windows build guide](https://docs.expo.dev/troubleshooting/windows-long-paths/).
 
-`pnpm dev:wt` starts `Android_17` (or set `COZI_AVD`) with `-read-only` on the slot's port, so
-several copies of one AVD can run at once and nothing they change is saved. Next it installs the
-APK, maps the Metro and Convex ports with `adb reverse`, and opens the app against this
-worktree's Metro. Each emulator uses about 4 GB of RAM, so on a 32 GB machine plan on two
-emulators at a time. Set `COZI_EMULATOR_RAM_MB=2048` to start each with 2 GB when memory is tight.
+`pnpm dev:wt` uses the `Android_17` AVD configuration (or set `COZI_AVD`) and the installed
+Android system image. Each copy runs read-only on its slot's port with its own data directory
+under `.dev-wt/avd/`. The launcher installs the APK, maps the Metro and Convex ports with
+`adb reverse`, and opens the app against this worktree's Metro. Each emulator uses about 4 GB
+of RAM, so on a 32 GB machine plan on two emulators at a time. `COZI_EMULATOR_RAM_MB` requests
+a different RAM allocation, subject to the Android image's minimum.
 
 Pass `--no-launch` to install the APK and set up the port forwards, then open the printed
 app link from a device manager.
