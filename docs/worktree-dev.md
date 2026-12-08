@@ -62,7 +62,7 @@ to leave memory available for native compilation. See [Expo's Windows build guid
 several copies of one AVD can run at once and nothing they change is saved. Next it installs the
 APK, maps the Metro and Convex ports with `adb reverse`, and opens the app against this
 worktree's Metro. Each emulator uses about 4 GB of RAM, so on a 32 GB machine plan on two
-emulators at a time.
+emulators at a time. Set `COZI_EMULATOR_RAM_MB=2048` to start each with 2 GB when memory is tight.
 
 Pass `--no-launch` to install the APK and set up the port forwards, then open the printed
 app link from a device manager.

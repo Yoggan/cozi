@@ -318,6 +318,8 @@ async function main() {
 
   // Boot the emulator while the backend comes up; it is the slowest part.
   if (emulator) {
+    const memory = process.env.COZI_EMULATOR_RAM_MB;
+
     const child = start("emulator", emulatorBin, [
       "-avd",
       avd,
@@ -326,6 +328,7 @@ async function main() {
       String(ports.emulator),
       "-no-audio",
       "-no-boot-anim",
+      ...(memory ? ["-memory", memory] : []),
     ]);
 
     if (child.pid) {
@@ -391,6 +394,8 @@ async function main() {
       "--dev-client",
       "--port",
       String(ports.metro),
+      "--max-workers",
+      "2",
     ],
     {
       cwd: nativeDir,
