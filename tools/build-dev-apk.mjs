@@ -9,8 +9,10 @@ import { apkKey } from "./dev-wt.mjs";
 
 const repo = dirname(import.meta.dirname);
 const win = process.platform === "win32";
+
 const dir =
   process.env.COZI_APK_BUILD_DIR ?? (win ? String.raw`C:\czapk` : join(tmpdir(), "czapk"));
+
 const out = join(process.env.LOCALAPPDATA ?? join(homedir(), ".cache"), "cozi");
 const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 
@@ -27,15 +29,23 @@ run("pnpm", ["install", "--frozen-lockfile", "--config.node-linker=hoisted"], di
 
 const native = join(dir, "apps", "native");
 
-run(
-  "pnpm",
-  ["exec", "expo", "prebuild", "--platform", "android", "--clean", "--no-install"],
-  native,
+// `pnpm exec` hangs in a hoisted checkout; call the hoisted CLI directly. CI=1 skips prompts.
+execFileSync(
+  process.execPath,
+  [
+    join(dir, "node_modules", "expo", "bin", "cli"),
+    "prebuild",
+    "--platform",
+    "android",
+    "--clean",
+    "--no-install",
+  ],
+  { cwd: native, stdio: "inherit", env: { ...process.env, CI: "1" } },
 );
 
 // x86_64 only: every dev emulator here is x86_64, and one ABI builds about 4x faster.
 run(
-  win ? "gradlew.bat" : "./gradlew",
+  join(native, "android", win ? "gradlew.bat" : "gradlew"),
   ["app:assembleDebug", "-PreactNativeArchitectures=x86_64"],
   join(native, "android"),
 );

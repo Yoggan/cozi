@@ -1,0 +1,57 @@
+# Running several worktrees at once
+
+`pnpm dev:wt` starts this worktree's own stack: a local Convex backend, the web app, Metro and an
+Android emulator. Each worktree gets a port slot, so two worktrees run side by side without
+sharing ports, data, or a device.
+
+```sh
+pnpm install
+pnpm dev:apk      # once per machine, and again when native deps or app.config.ts change
+pnpm dev:wt       # or: pnpm dev:wt --no-emulator
+```
+
+When everything is up it prints the URLs and the test accounts. Ctrl+C stops the whole stack,
+including the emulator.
+
+## Slots
+
+The first run picks the lowest slot that no other worktree has saved and whose ports are free.
+It saves the slot in `.dev-slot` (gitignored), so the ports stay the same on later runs.
+
+| Slot `n` | Port      |
+| -------- | --------- |
+| Web      | 3001 + n  |
+| Metro    | 8081 + n  |
+| Convex   | 3220 + 2n |
+| HTTP     | 3221 + 2n |
+| Emulator | 5554 + 2n |
+
+To pick a new slot, delete `.dev-slot`.
+
+## Backend
+
+Each worktree runs the Convex local backend from `.dev-wt/`, using the same binary as
+`tools/start-pilot-lan.mjs`. It runs with `PEY_MODE=mock`, and `SITE_URL` and `EXPO_WEB_ORIGINS`
+point at this worktree's own web and Metro ports, so sign-in works in every worktree. The
+`.env` files and the shared dev deployment are not touched: the web and Metro processes get
+the local backend URLs through env vars. `convex dev` keeps pushing function changes to the
+local backend only.
+
+The first run creates two users who have finished onboarding: `ana@cozi.test` (`@ana_prueba`) and
+`beto@cozi.test` (`@beto_prueba`), both with password `cozi-dev-1234`. It also creates one request
+from Ana to Beto and one transfer from Beto to Ana, each with its chat thread. To add the same
+records again, run `pnpm dev:wt --seed`. To start from an empty database, stop the stack and
+delete `.dev-wt/`.
+
+## Android
+
+`pnpm dev:apk` builds one debug dev-client APK for all worktrees and saves it at
+`%LOCALAPPDATA%\cozi\cozi-dev.apk`. CMake fails on the deep `.cxx` paths under
+`node_modules/.pnpm`, so the build runs in a short-path checkout of `HEAD` (`C:\czapk`, or set
+`COZI_APK_BUILD_DIR`) that uses hoisted `node_modules`. It builds for x86_64 only.
+
+`pnpm dev:wt` starts `Android_17` (or set `COZI_AVD`) with `-read-only` on the slot's port, so
+several copies of one AVD can run at once and nothing they change is saved. Next it installs the
+APK, maps the Metro and Convex ports with `adb reverse`, and opens the app against this
+worktree's Metro. Each emulator uses about 4 GB of RAM, so on a 32 GB machine plan on two
+emulators at a time.
