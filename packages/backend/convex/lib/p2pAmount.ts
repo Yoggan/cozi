@@ -5,11 +5,22 @@ import type { Doc } from "../_generated/dataModel";
 export const MIN_P2P_AMOUNT_CENTS = 1000;
 const MAX_P2P_AMOUNT_CENTS = 2_000_000;
 
-export function validateP2pAmount(amountCents: number): number {
+export function sendMinimumCents(senderAuthId: string, recipientId: Id<"users">): number {
+  return process.env.COZI_ONE_CENT_TEST_PAIR === `${senderAuthId}:${recipientId}`
+    ? 1
+    : MIN_P2P_AMOUNT_CENTS;
+}
+
+export function validateP2pAmount(
+  amountCents: number,
+  minimumCents = MIN_P2P_AMOUNT_CENTS,
+): number {
   const normalized = Math.round(amountCents);
 
-  if (!Number.isInteger(normalized) || normalized < MIN_P2P_AMOUNT_CENTS) {
-    throw new ConvexError("El monto mínimo es de $10 MXN");
+  if (!Number.isInteger(normalized) || normalized < minimumCents) {
+    const minimum = minimumCents === 1 ? "$0.01" : "$10";
+
+    throw new ConvexError(`El monto mínimo es de ${minimum} MXN`);
   }
 
   if (normalized > MAX_P2P_AMOUNT_CENTS) {

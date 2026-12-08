@@ -9,6 +9,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { isBusinessEmail } from "./lib/email";
 import { claimHandle, consumeReservation, setUserHandle, userReservation } from "./lib/handles";
 import { HANDLE_PATTERN, handleBase, normalizeHandle } from "./lib/identifiers";
+import { sendMinimumCents } from "./lib/p2pAmount";
 import { BUSINESS_PROMPT_TRANSITIONS, canTransition } from "./lib/stateMachines";
 import { isStorageReferenced } from "./lib/storage";
 
@@ -367,6 +368,7 @@ export const findByHandle = query({
       displayName: user.displayName,
       isSelf: user.authUserId === identity.subject,
       canReceive,
+      sendMinimumCents: sendMinimumCents(identity.subject, user._id),
     };
   },
 });

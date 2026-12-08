@@ -139,7 +139,7 @@ export default function SendScreen() {
     Boolean(recipientLookup?.canReceive) &&
     !recipientLookup?.isSelf &&
     amountCents !== null &&
-    amountCents >= 1000 &&
+    amountCents >= (recipientLookup?.sendMinimumCents ?? 1000) &&
     !isSubmitting;
 
   function handleRecipientChange(value: string) {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   createTestBackend,
@@ -9,6 +9,83 @@ import {
 import { api, internal } from "./_generated/api";
 
 describe("E2E: P2P transfers, requests, and bank account activation webhooks", () => {
+  test("one-cent sends require the test opt-in and settle for exactly one cent", async () => {
+    const t = createTestBackend();
+
+    const sender = await createUser(t, {
+      subject: "cent_sender",
+      name: "Test Sender",
+      email: "sender@example.com",
+      handle: "cent_sender",
+    });
+
+    const receiver = await createUser(t, {
+      subject: "cent_receiver",
+      name: "Test Recipient",
+      email: "receiver@example.com",
+      handle: "cent_receiver",
+    });
+
+    await linkReceivingClabe(receiver.client, {
+      clabe: "012180015826225713",
+      holderName: "Ramón Orraca Lascurain",
+    });
+
+    const send = { recipientHandle: receiver.handle, amountCents: 1 };
+
+    try {
+      vi.stubEnv("COZI_ONE_CENT_TEST_PAIR", undefined);
+      await expect(sender.client.mutation(api.p2p.createTransfer, send)).rejects.toThrow("$10 MXN");
+      vi.stubEnv("COZI_ONE_CENT_TEST_PAIR", `cent_sender:${receiver.userId}`);
+      await expect(
+        receiver.client.mutation(api.p2p.createTransfer, {
+          recipientHandle: sender.handle,
+          amountCents: 1,
+        }),
+      ).rejects.toThrow("$10 MXN");
+      expect(
+        await sender.client.query(api.users.findByHandle, { handle: receiver.handle }),
+      ).toMatchObject({ sendMinimumCents: 1 });
+      await expect(
+        receiver.client.mutation(api.p2p.createRequest, { amountCents: 1 }),
+      ).rejects.toThrow("$10 MXN");
+      await expect(
+        sender.client.mutation(api.p2p.createTransfer, { ...send, amountCents: 0 }),
+      ).rejects.toThrow("$0.01 MXN");
+
+      const transfer = await sender.client.mutation(api.p2p.createTransfer, send);
+      await sender.client.action(api.pey.actions.createCodiCharge, {
+        method: "qr",
+        orderId: transfer.orderId,
+      });
+
+      const order = await sender.client.query(api.orders.getByPublicId, {
+        publicId: transfer.publicId,
+      });
+
+      expect(order).toMatchObject({
+        totalCents: 1,
+        payment: { peyReference: expect.any(String) },
+      });
+
+      const webhook = await sendSignedPeyWebhook(t, {
+        type: "codi.qr.payment_received",
+        data: {
+          codiQrId: order?.payment?.peyReference,
+          amount: 0.01,
+          currency: "MXN",
+        },
+      });
+
+      expect(webhook.body).toEqual({ ok: true, outcome: "processed" });
+      expect(
+        await receiver.client.query(api.p2p.getOrder, { publicId: transfer.publicId }),
+      ).toMatchObject({ status: "paid", amountCents: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("P2P transfer (Enviar) settles end-to-end via signed CoDi webhook after bank account activation webhook", async () => {
     const t = createTestBackend();
 

@@ -15,7 +15,7 @@ import {
 } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
-import { requestTotalPatch, validateP2pAmount } from "./lib/p2pAmount";
+import { requestTotalPatch, sendMinimumCents, validateP2pAmount } from "./lib/p2pAmount";
 import { closeUnpublishedAttempts } from "./pey/mutations";
 import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
@@ -104,7 +104,8 @@ export const createTransfer = mutation({
       throw new ConvexError("No puedes enviarte dinero a ti mismo");
     }
 
-    const amountCents = validateP2pAmount(args.amountCents);
+    const minimumCents = sendMinimumCents(viewer.user.authUserId, recipient.user._id);
+    const amountCents = validateP2pAmount(args.amountCents, minimumCents);
     const note = cleanNote(args.note);
     const now = Date.now();
     const publicId = makePublicId();
