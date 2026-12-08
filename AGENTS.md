@@ -21,3 +21,18 @@ Run `pnpm verify` after your final edits. It runs the type, lint, formatting, an
 1. If the PR is behind `master`, update the PR branch and push so GitHub runs CI on the new head.
 2. Confirm the branch is current with `master` and find "Lint, types, and tests" for the current PR head. If the check is missing, inspect the CI run for that head.
 3. Merge after GitHub reports the check passed for that head. When authorized to merge while checks are pending, use GitHub auto-merge to wait for them.
+
+## Review guidelines
+
+Cozi moves real money over CoDi via Pey. Review with that in mind.
+
+- Treat money paths as P1: amounts, splits, refunds, closeouts, billing, Pey calls and webhooks
+  (`packages/backend/convex/{pey,billing,refunds,orders,p2p,requestSplit,closeout}*`). Flag wrong
+  rounding, float math on money, double charges or refunds, and missing idempotency.
+- Flag any Convex query or mutation that skips the auth check or lets one user read or change
+  another user's or business's data.
+- Flag webhook handlers that skip signature checks, and secrets or tokens in code or logs.
+- Flag schema changes in `packages/backend/convex` that break existing data without a migration.
+- Flag new money or auth logic that ships without a test.
+- UI PRs need before/after screenshots or recordings in the description.
+- Skip style and formatting nits: Oxlint and Oxfmt handle those.
