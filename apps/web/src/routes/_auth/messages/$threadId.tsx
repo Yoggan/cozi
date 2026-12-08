@@ -1,5 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { Button, buttonVariants } from "@cozi/ui/components/button";
+import { Button } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Empty, Form, Loading, Page, field } from "@/components/cozi";
-import { dateTime, errorMessage } from "@/lib/cozi";
+import { dateTime, errorMessage, money, orderLabels, paid } from "@/lib/cozi";
 
 export const Route = createFileRoute("/_auth/messages/$threadId")({ component: Thread });
 
@@ -74,15 +74,6 @@ function Thread() {
       title={thread.counterpartName}
       subtitle={thread.counterpartHandle ? `@${thread.counterpartHandle}` : undefined}
     >
-      {thread.order && (
-        <Link
-          to="/order/$publicId"
-          params={{ publicId: thread.order.publicId }}
-          className={buttonVariants({ variant: "secondary" })}
-        >
-          Ver detalle del pago
-        </Link>
-      )}
       <div key={thread.threadId} className="panel space-y-4">
         {thread.canBlockOrReport && (
           <div className="flex flex-wrap items-center gap-2">
@@ -140,6 +131,35 @@ function Thread() {
           tabIndex={0}
           className="grid max-h-[55svh] gap-3 overflow-y-auto p-1"
         >
+          {thread.order && (
+            <li className={thread.order.fromViewer ? "justify-self-end" : "justify-self-start"}>
+              <Link
+                to="/order/$publicId"
+                params={{ publicId: thread.order.publicId }}
+                className="grid w-64 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
+              >
+                <span className="text-left text-xs font-semibold text-muted-foreground">
+                  Cozi · {thread.order.kind === "send" ? "Envío" : "Solicitud"}
+                </span>
+                <span
+                  className={`text-4xl font-bold tabular-nums tracking-tight ${
+                    paid(thread.order.status) &&
+                    (thread.order.kind === "request") === thread.order.fromViewer
+                      ? "text-success"
+                      : ""
+                  }`}
+                >
+                  {money(thread.order.amountCents)}
+                </span>
+                <span className="grid">
+                  <span className="truncate text-sm">{thread.order.concept}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {orderLabels[thread.order.status]} · {dateTime(thread.order.createdAt)}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          )}
           {thread.messages.map((message) => (
             <li
               key={message.messageId}

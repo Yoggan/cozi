@@ -2,6 +2,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import type { OrderStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Spinner, Text, useThemeColor, useToast } from "heroui-native";
@@ -228,30 +229,7 @@ export default function ConversationScreen() {
         {current.counterpartHandle ? (
           <Text className="mt-0.5 text-xs text-muted">@{current.counterpartHandle}</Text>
         ) : null}
-        {current.order ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.push({
-                pathname: "/order/[publicId]",
-                params: { publicId: current.order?.publicId ?? "" },
-              })
-            }
-            className="mt-2 flex-row items-center gap-2 rounded-2xl bg-surface px-3 py-2"
-            style={
-              isImmersive
-                ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
-                : undefined
-            }
-          >
-            <Icon name="receipt-outline" size={15} color={muted} />
-            <Text className="flex-1 text-xs text-muted" numberOfLines={1}>
-              {current.order.concept} · {formatMxn(current.order.amountCents)} ·{" "}
-              {ORDER_STATUS_LABELS[current.order.status] ?? current.order.status}
-            </Text>
-            <Icon name="chevron-forward" size={14} color={muted} />
-          </Pressable>
-        ) : current.business ? (
+        {!current.order && current.business ? (
           <Text className="mt-1 text-xs text-muted">{current.business.name}</Text>
         ) : null}
         {current.canBlockOrReport ? (
@@ -296,7 +274,18 @@ export default function ConversationScreen() {
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
       >
-        {current.messages.length === 0 ? (
+        {current.order ? (
+          <PaymentBubble
+            order={current.order}
+            onPress={() =>
+              router.push({
+                pathname: "/order/[publicId]",
+                params: { publicId: current.order?.publicId ?? "" },
+              })
+            }
+          />
+        ) : null}
+        {current.messages.length === 0 && !current.order ? (
           <Text className="py-8 text-center text-sm text-muted">Aún no hay mensajes.</Text>
         ) : (
           current.messages.map((message) => (
@@ -376,6 +365,67 @@ export default function ConversationScreen() {
         </Text>
       )}
     </KeyboardAvoidingView>
+  );
+}
+
+type ThreadOrder = NonNullable<
+  NonNullable<FunctionReturnType<typeof api.messages.getThread>>["order"]
+>;
+
+/** The thread's payment as a chat bubble, on the side of whoever started it. */
+function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => void }) {
+  const { isImmersive, cardColor, cardBorder } = useAppTheme();
+  const muted = useThemeColor("muted");
+  const success = useThemeColor("success");
+  const foreground = useThemeColor("foreground");
+  const isPaid = order.status === "paid" || order.status === "fulfilled";
+  // Request: the starter receives. Send: the other side receives.
+  const viewerReceives = (order.kind === "request") === order.fromViewer;
+  const kindLabel = order.kind === "send" ? "Envío" : "Solicitud";
+  const statusLabel = ORDER_STATUS_LABELS[order.status] ?? order.status;
+
+  return (
+    <View className={order.fromViewer ? "items-end" : "items-start"}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${kindLabel} de ${formatMxn(order.amountCents)}, ${statusLabel}. Ver detalle`}
+        onPress={onPress}
+        className="w-[68%] gap-4 rounded-3xl bg-surface-secondary px-5 py-4"
+        style={
+          isImmersive
+            ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
+            : undefined
+        }
+      >
+        <View className="flex-row items-center gap-1.5">
+          <Icon name={order.kind === "send" ? "send" : "receipt"} size={14} color={muted} />
+          <Text className="flex-1 text-xs font-semibold text-muted">Cozi · {kindLabel}</Text>
+          <Icon name="chevron-forward" size={14} color={muted} />
+        </View>
+        <Text
+          className="text-center text-4xl font-bold"
+          style={{
+            color: isPaid && viewerReceives ? success : foreground,
+            fontVariant: ["tabular-nums"],
+            letterSpacing: -1,
+          }}
+          adjustsFontSizeToFit
+          numberOfLines={1}
+        >
+          {formatMxn(order.amountCents)}
+        </Text>
+        <View className="items-center gap-0.5">
+          <Text className="text-sm text-foreground" numberOfLines={1}>
+            {order.concept}
+          </Text>
+          <View className="flex-row items-center gap-1">
+            {isPaid ? <Icon name="checkmark-circle" size={12} color={success} /> : null}
+            <Text className="text-xs text-muted">{statusLabel}</Text>
+          </View>
+        </View>
+      </Pressable>
+      <Text className="mt-1 px-1 text-[10px] text-muted">{formatMessageTime(order.createdAt)}</Text>
+    </View>
   );
 }
 
