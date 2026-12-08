@@ -7,7 +7,7 @@ sharing ports, data, or a device.
 ```sh
 pnpm install
 pnpm dev:apk      # once per machine, and again when native deps or app.config.ts change
-pnpm dev:wt       # or: pnpm dev:wt --no-emulator
+pnpm dev:wt       # flags: --no-emulator, --headless, --no-launch, --seed
 ```
 
 Use a locally installed Convex backend. The launcher uses the binary in Convex's cache or the one
@@ -38,9 +38,10 @@ Each worktree runs the Convex local backend from `.dev-wt/`, using the same bina
 `tools/start-pilot-lan.mjs`. It runs with `PEY_MODE=mock`, and `SITE_URL` and `EXPO_WEB_ORIGINS`
 point at this worktree's own web and Metro ports, so sign-in works in every worktree. The
 `.env` files and the shared dev deployment are not touched: the web and Metro processes get
-the local backend URLs through env vars. `convex dev` keeps pushing function changes to the
-local backend only. Each slot also has its own auth cookie prefix, so both web apps can stay
-signed in within the same browser profile.
+the local backend URLs through env vars, and Metro uses its own `.dev-wt/metro-tmp/` temp/cache
+directory so inlined `EXPO_PUBLIC_CONVEX_*` URLs never bleed across worktrees. `convex dev` keeps
+pushing function changes to the local backend only. Each slot also has its own auth cookie prefix,
+so both web apps can stay signed in within the same browser profile.
 
 The first run creates two users who have finished onboarding: `ana@cozi.test` (`@ana_prueba`) and
 `beto@cozi.test` (`@beto_prueba`), both with password `cozi-dev-1234`. It also creates one request
@@ -58,12 +59,15 @@ On Windows, enable long paths and install CMake 3.31.6 in the Android SDK. The b
 for this command so it can use Ninja 1.12.1. Build the APK before starting the worktree stacks
 to leave memory available for native compilation. See [Expo's Windows build guide](https://docs.expo.dev/troubleshooting/windows-long-paths/).
 
-`pnpm dev:wt` uses the `Android_17` AVD configuration (or set `COZI_AVD`) and the installed
-Android system image. Each copy runs read-only on its slot's port with its own data directory
-under `.dev-wt/avd/`. The launcher installs the APK, maps the Metro and Convex ports with
-`adb reverse`, and opens the app against this worktree's Metro. Each emulator uses about 4 GB
-of RAM, so on a 32 GB machine plan on two emulators at a time. `COZI_EMULATOR_RAM_MB` requests
-a different RAM allocation, subject to the Android image's minimum.
+`pnpm dev:wt` copies the `Android_17` AVD configuration (or set `COZI_AVD`) into an isolated
+slot-named AVD (`<avd>_wt<slot>`) under `.dev-wt/avd/` while sharing the installed Android system
+image. Each worktree boots on its slot's port without touching or locking the shared AVD, keeps its
+own Quick Boot snapshot (so repeat runs boot quickly and use ~1.5 GB of private commit memory each),
+and pre-starts `netsimd` on Windows so parallel cold boots do not race. The launcher installs the
+APK, maps the Metro and Convex ports with `adb reverse`, and opens the app against this worktree's
+Metro. On a 32 GB machine plan on two emulators at a time. Pass `--headless` (or set
+`COZI_EMULATOR_HEADLESS=1`) to run without an emulator window (useful with a device panel), and
+`COZI_EMULATOR_RAM_MB` to request a different RAM allocation subject to the Android image's minimum.
 
 Pass `--no-launch` to install the APK and set up the port forwards, then open the printed
 app link from a device manager.

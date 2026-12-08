@@ -1,5 +1,5 @@
 // `pnpm dev:wt`: this worktree's own Convex backend, web, Metro and Android emulator, on a port slot
-// no other worktree uses. See docs/worktree-dev.md. Flags: --no-emulator, --seed (re-seed test users).
+// no other worktree uses. See docs/worktree-dev.md. Flags: --no-emulator, --headless, --no-launch, --seed.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -9,12 +9,13 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { localBackendBin } from "./convex-local-backend.mjs";
@@ -95,9 +96,7 @@ function readSlot(file) {
   return Number(value);
 }
 
-async function pickSlot() {
-  const file = join(repo, ".dev-slot");
-  const lock = resolve(repo, git("rev-parse", "--git-common-dir").trim(), "cozi-dev-slot.lock");
+async function withLock(lock, fn) {
   let lockFd;
 
   for (let attempt = 0; attempt < 30 && lockFd === undefined; attempt++) {
@@ -113,15 +112,22 @@ async function pickSlot() {
   }
 
   if (lockFd === undefined) {
-    throw new Error("Could not lock slot allocation. If no launcher is starting, remove " + lock);
+    throw new Error(`Could not acquire lock ${lock}. If nothing is starting, remove it.`);
   }
 
   try {
-    return await reserveSlot(file);
+    return await fn();
   } finally {
     closeSync(lockFd);
     unlinkSync(lock);
   }
+}
+
+async function pickSlot() {
+  const file = join(repo, ".dev-slot");
+  const lock = resolve(repo, git("rev-parse", "--git-common-dir").trim(), "cozi-dev-slot.lock");
+
+  return withLock(lock, () => reserveSlot(file));
 }
 
 async function reserveSlot(file) {
@@ -193,7 +199,7 @@ function prepareConvexProject() {
   }
 }
 
-function prepareEmulatorHome() {
+function prepareEmulatorHome(slot) {
   // An existing writable emulator can lock the source AVD even for read-only launches.
   const source =
     process.env.ANDROID_AVD_HOME ??
@@ -206,18 +212,64 @@ function prepareEmulatorHome() {
     .split(/\r?\n/)
     .filter((line) => !/^path(?:\.rel)?=/.test(line) && line);
 
+  const avdName = `${avd}_wt${slot}`;
   const home = join(state, "avd");
-  const data = join(home, `${avd}.avd`);
+  const data = join(home, `${avdName}.avd`);
 
   const config = readFileSync(join(sourcePath, "config.ini"), "utf8")
     .split(/\r?\n/)
     .filter((line) => !/^(?:disk\.(?:data|cache)Partition|sdcard)\.path=/.test(line));
 
   mkdirSync(data, { recursive: true });
-  writeFileSync(join(data, "config.ini"), config.join("\n"));
-  writeFileSync(join(home, `${avd}.ini`), [...definitionLines, `path=${data}`, ""].join("\n"));
 
-  return home;
+  // A killed emulator leaves ram.img.dirty and a partial default_boot snapshot that can stall boot.
+  const defaultSnapshot = join(data, "snapshots", "default_boot");
+
+  if (existsSync(join(defaultSnapshot, "ram.img.dirty"))) {
+    rmSync(defaultSnapshot, { recursive: true, force: true });
+  }
+
+  writeFileSync(join(data, "config.ini"), config.join("\n"));
+  writeFileSync(join(home, `${avdName}.ini`), [...definitionLines, `path=${data}`, ""].join("\n"));
+
+  return { home, avdName };
+}
+
+async function ensureNetsimd() {
+  // Emulator 37 on Windows races its own bluetooth/uwb netsimd launches when none is running yet.
+  const netsimdBin = join(sdk, "emulator", `netsimd${exe}`);
+
+  if (process.platform !== "win32" || !existsSync(netsimdBin)) {
+    return;
+  }
+
+  const ini = join(tmpdir(), "netsim.ini");
+
+  const running = async () => {
+    if (!existsSync(ini)) {
+      return false;
+    }
+
+    const match = /^grpc\.port=(\d+)$/m.exec(readFileSync(ini, "utf8"));
+
+    return match ? portBusy(Number(match[1])) : false;
+  };
+
+  await withLock(join(tmpdir(), "cozi-netsim.lock"), async () => {
+    if (await running()) {
+      return;
+    }
+
+    rmSync(ini, { force: true });
+
+    const daemon = spawn(netsimdBin, ["--no-cli-ui", "--no-web-ui"], {
+      detached: true,
+      stdio: "ignore",
+    });
+
+    daemon.unref();
+    await waitFor("netsimd", running, 15).catch(() => {});
+  });
 }
 
 const children = [];
@@ -343,33 +395,6 @@ async function main() {
     join(state, "backend.sqlite3"),
   ]);
 
-  // Boot the emulator while the backend comes up; it is the slowest part.
-  if (emulator) {
-    const emulatorHome = prepareEmulatorHome();
-    const memory = process.env.COZI_EMULATOR_RAM_MB;
-
-    const child = start(
-      "emulator",
-      emulatorBin,
-      [
-        "-avd",
-        avd,
-        "-read-only",
-        "-no-snapshot",
-        "-port",
-        String(ports.emulator),
-        "-no-audio",
-        "-no-boot-anim",
-        ...(memory ? ["-memory", memory] : []),
-      ],
-      { env: { ...process.env, ANDROID_AVD_HOME: emulatorHome } },
-    );
-
-    if (child.pid) {
-      ourEmulator = serial;
-    }
-  }
-
   await waitFor(
     "Convex backend",
     async () => (await (await fetch(`${cloud}/instance_name`)).text()) === instance,
@@ -399,6 +424,38 @@ async function main() {
 
   const seeded = JSON.parse(readFileSync(seededFile, "utf8"));
 
+  // Boot the emulator after the initial Convex bundle so esbuild and QEMU do not spike RAM together.
+  let emulatorAvd = avd;
+
+  if (emulator) {
+    await ensureNetsimd();
+    const { home: emulatorHome, avdName } = prepareEmulatorHome(slot);
+    emulatorAvd = avdName;
+    const memory = process.env.COZI_EMULATOR_RAM_MB;
+    const headless = args.has("--headless") || process.env.COZI_EMULATOR_HEADLESS === "1";
+
+    const child = start(
+      "emulator",
+      emulatorBin,
+      [
+        "-avd",
+        avdName,
+        "-port",
+        String(ports.emulator),
+        "-no-audio",
+        "-no-boot-anim",
+        "-no-metrics",
+        ...(headless ? ["-no-window"] : []),
+        ...(memory ? ["-memory", memory] : []),
+      ],
+      { env: { ...process.env, ANDROID_AVD_HOME: emulatorHome } },
+    );
+
+    if (child.pid) {
+      ourEmulator = serial;
+    }
+  }
+
   start("convex", process.execPath, [cli, "dev", "--typecheck", "disable", "--env-file", envFile], {
     cwd: convexProject,
   });
@@ -418,6 +475,10 @@ async function main() {
     },
   );
 
+  // Isolate Metro's temp/cache dir per worktree so inlined EXPO_PUBLIC_* URLs never bleed across slots.
+  const metroTmp = join(state, "metro-tmp");
+  mkdirSync(metroTmp, { recursive: true });
+
   // 127.0.0.1 works on the emulator too: adb reverse below maps these ports to this PC.
   start(
     "metro",
@@ -435,6 +496,9 @@ async function main() {
       cwd: nativeDir,
       env: {
         ...process.env,
+        TEMP: metroTmp,
+        TMP: metroTmp,
+        TMPDIR: metroTmp,
         EXPO_NO_TELEMETRY: "1",
         EXPO_PUBLIC_CONVEX_URL: cloud,
         EXPO_PUBLIC_CONVEX_SITE_URL: site,
@@ -461,7 +525,7 @@ async function main() {
       `  Web       ${web}`,
       `  Convex    ${cloud}  (dashboard admin key: ${envFile})`,
       `  Metro     http://localhost:${ports.metro}`,
-      emulator ? `  Emulator  ${serial} (${avd}, read-only)` : "  Emulator  skipped",
+      emulator ? `  Emulator  ${serial} (${emulatorAvd})` : "  Emulator  skipped",
       emulator && args.has("--no-launch") ? `  App link  ${devClientUrl(ports.metro)}` : null,
       `  Users     ${seeded.users.map((u) => `${u.email} @${u.handle}`).join(", ")}; password ${seeded.password}`,
       `  Logs      ${state}`,
@@ -552,7 +616,7 @@ async function openOnEmulator(serial, ports) {
     );
   }
 
-  // -read-only discards this on shutdown, so replacing a release build here is harmless.
+  // Each worktree has its own .dev-wt/avd data dir, so replacing an older build here is isolated.
   try {
     adb(serial, "install", "-r", apk);
   } catch {
