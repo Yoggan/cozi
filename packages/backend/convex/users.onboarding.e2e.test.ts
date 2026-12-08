@@ -1,7 +1,29 @@
 import { expect, test } from "vitest";
 
-import { createTestBackend } from "../test-utils/harness";
+import { createTestBackend, linkReceivingClabe } from "../test-utils/harness";
 import { api } from "./_generated/api";
+
+test("la cuenta personal termina el onboarding hasta vincular su CLABE o tarjeta", async () => {
+  const t = createTestBackend();
+  const client = t.withIdentity({ subject: "new_person", name: "Luis", email: "luis@cozi.test" });
+
+  await client.mutation(api.users.finishOnboarding, {
+    accountType: "personal",
+    displayName: "Luis Gómez",
+    handle: "luis_gomez",
+  });
+  expect(await client.query(api.users.getMe, {})).toMatchObject({ onboardingCompleted: false });
+  await expect(client.mutation(api.users.completeOnboarding, {})).rejects.toThrow(
+    "Agrega tu CLABE o tarjeta para continuar",
+  );
+
+  await linkReceivingClabe(client, {
+    clabe: "012180015826225713",
+    holderName: "Ramón Orraca Lascurain",
+  });
+  await client.mutation(api.users.completeOnboarding, {});
+  expect(await client.query(api.users.getMe, {})).toMatchObject({ onboardingCompleted: true });
+});
 
 test("el onboarding de negocio guarda el perfil solo si puede crear el negocio", async () => {
   const t = createTestBackend();
