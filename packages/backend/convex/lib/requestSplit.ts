@@ -1,36 +1,7 @@
 import { guestCheckoutMock } from "./guestCheckout";
-import { MIN_P2P_AMOUNT_CENTS } from "./p2pAmount";
+import { MAX_GROUP_SIZE, MIN_GROUP_SIZE, MIN_SHARE_CENTS } from "./equalShares";
 
-export const MIN_GROUP_SIZE = 2;
-export const MAX_GROUP_SIZE = 12;
-
-// A share is payable on its own and has the same floor as a whole Request.
-export const MIN_SHARE_CENTS = MIN_P2P_AMOUNT_CENTS;
-
-/**
- * Exact-centavo equal split. The remainder goes one centavo each to the first shares, so the
- * result always sums to the total and is the same every time. Returns `null` when the group
- * size is unsupported or a share would fall under the minimum chargeable amount.
- */
-export function allocateEqual(totalCents: number, groupSize: number): Array<number> | null {
-  if (
-    !Number.isInteger(totalCents) ||
-    !Number.isInteger(groupSize) ||
-    groupSize < MIN_GROUP_SIZE ||
-    groupSize > MAX_GROUP_SIZE
-  ) {
-    return null;
-  }
-
-  const base = Math.floor(totalCents / groupSize);
-  const remainder = totalCents - base * groupSize;
-
-  if (base < MIN_SHARE_CENTS) {
-    return null;
-  }
-
-  return Array.from({ length: groupSize }, (_, index) => base + (index < remainder ? 1 : 0));
-}
+export { allocateEqual, MAX_GROUP_SIZE, MIN_GROUP_SIZE, MIN_SHARE_CENTS } from "./equalShares";
 
 /** Centavos of the total no share covers yet. Negative when the shares exceed it. */
 export function unassignedCents(totalCents: number, amounts: Array<number>): number {

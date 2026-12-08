@@ -401,6 +401,8 @@ export default defineSchema({
     note: v.optional(v.string()),
     chatSessionId: v.optional(v.id("chatSessions")),
     billSplitId: v.optional(v.id("billSplits")),
+    billSplitRequestId: v.optional(v.id("orders")),
+    billSplitSourceOrderId: v.optional(v.id("orders")),
     paymentId: v.optional(v.id("payments")), // intento vigente o el pagado
     settlementException: v.optional(
       v.object({

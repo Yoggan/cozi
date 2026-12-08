@@ -100,6 +100,10 @@ async function saveSplit(
     throw new ConvexError("Solo un cobro sin pagador asignado puede dividirse en partes");
   }
 
+  if (order.billSplitSourceOrderId) {
+    throw new ConvexError("Las partes de una cuenta ya pagada no se pueden cambiar");
+  }
+
   if (order.closure) {
     throw new ConvexError("Este cobro ya se cerró. Crea uno nuevo para cobrar lo que falta.");
   }

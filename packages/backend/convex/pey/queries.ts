@@ -144,7 +144,7 @@ export async function findExposedAttempt(db: DatabaseReader, orderId: Id<"orders
 
 export async function getReceivingBankAccount(
   ctx: QueryCtx,
-  order: Doc<"orders">,
+  order: Pick<Doc<"orders">, "sellerId">,
   business: Doc<"businesses"> | null,
 ) {
   if (business?.defaultBankAccountId) {
