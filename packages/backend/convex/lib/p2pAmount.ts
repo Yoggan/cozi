@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 
 export const MIN_P2P_AMOUNT_CENTS = 1000;
 const MAX_P2P_AMOUNT_CENTS = 2_000_000;
