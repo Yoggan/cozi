@@ -4,22 +4,25 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   openSync,
   readFileSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { localBackendBin } from "./convex-local-backend.mjs";
 
 const repo = dirname(import.meta.dirname);
 const state = join(repo, ".dev-wt");
 const backendDir = join(repo, "packages", "backend");
+const convexProject = join(state, "convex-project");
 const nativeDir = join(repo, "apps", "native");
 const cli = join(backendDir, "node_modules", "convex", "bin", "main.js");
 const args = new Set(process.argv.slice(2));
@@ -170,6 +173,26 @@ async function waitFor(what, check, seconds) {
   throw new Error(`${what} did not come up in ${seconds}s; see logs in ${state}`);
 }
 
+function prepareConvexProject() {
+  // `convex dev` writes its selected URLs to .env.local, even with --env-file.
+  mkdirSync(convexProject, { recursive: true });
+  copyFileSync(join(backendDir, "package.json"), join(convexProject, "package.json"));
+
+  const functions = relative(convexProject, join(backendDir, "convex")).split(sep).join("/");
+
+  writeFileSync(join(convexProject, "convex.json"), JSON.stringify({ functions: `${functions}/` }));
+
+  const nodeModules = join(convexProject, "node_modules");
+
+  if (!existsSync(nodeModules)) {
+    symlinkSync(
+      join(backendDir, "node_modules"),
+      nodeModules,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+  }
+}
+
 const children = [];
 let ourEmulator;
 
@@ -252,6 +275,7 @@ async function main() {
   ).trim();
 
   const envFile = join(state, "convex.env");
+  prepareConvexProject();
   writeFileSync(
     envFile,
     `CONVEX_SELF_HOSTED_URL=${cloud}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${adminKey}\n`,
@@ -317,7 +341,7 @@ async function main() {
 
   const convex = (...rest) =>
     execFileSync(process.execPath, [cli, ...rest, "--env-file", envFile], {
-      cwd: backendDir,
+      cwd: convexProject,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     });
@@ -327,7 +351,7 @@ async function main() {
   execFileSync(
     process.execPath,
     [cli, "dev", "--once", "--typecheck", "disable", "--env-file", envFile],
-    { cwd: backendDir, stdio: ["ignore", "inherit", "inherit"] },
+    { cwd: convexProject, stdio: ["ignore", "inherit", "inherit"] },
   );
 
   const seededFile = join(state, "seeded.json");
@@ -339,7 +363,7 @@ async function main() {
   const seeded = JSON.parse(readFileSync(seededFile, "utf8"));
 
   start("convex", process.execPath, [cli, "dev", "--typecheck", "disable", "--env-file", envFile], {
-    cwd: backendDir,
+    cwd: convexProject,
   });
 
   start(
