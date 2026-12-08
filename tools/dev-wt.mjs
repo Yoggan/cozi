@@ -1,0 +1,433 @@
+// `pnpm dev:wt`: this worktree's own Convex backend, web, Metro and Android emulator, on a port slot
+// no other worktree uses. See docs/worktree-dev.md. Flags: --no-emulator, --seed (re-seed test users).
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { localBackendBin } from "./convex-local-backend.mjs";
+
+const repo = dirname(import.meta.dirname);
+const state = join(repo, ".dev-wt");
+const backendDir = join(repo, "packages", "backend");
+const nativeDir = join(repo, "apps", "native");
+const cli = join(backendDir, "node_modules", "convex", "bin", "main.js");
+const args = new Set(process.argv.slice(2));
+const instance = "cozi-wt";
+const avd = process.env.COZI_AVD ?? "Android_17";
+const appId = "com.anonymous.cozi";
+const sdk = process.env.ANDROID_HOME ?? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk");
+const adbBin = join(sdk, "platform-tools", "adb");
+const apkDir = join(process.env.LOCALAPPDATA ?? join(homedir(), ".cache"), "cozi");
+const apk = join(apkDir, "cozi-dev.apk");
+
+export const slotPorts = (slot) => ({
+  web: 3001 + slot,
+  metro: 8081 + slot,
+  cloud: 3220 + 2 * slot,
+  site: 3221 + 2 * slot,
+  emulator: 5554 + 2 * slot,
+});
+
+// Native inputs of the shared dev APK; tools/build-dev-apk.mjs stamps the APK with the same key.
+export function apkKey(root) {
+  const { dependencies } = JSON.parse(readFileSync(join(root, "apps/native/package.json"), "utf8"));
+  const config = readFileSync(join(root, "apps/native/app.config.ts"), "utf8").replaceAll("\r", "");
+
+  return createHash("sha256").update(JSON.stringify(dependencies)).update(config).digest("hex");
+}
+
+const sleep = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const portBusy = (port) =>
+  Promise.any(
+    ["127.0.0.1", "::1"].map(
+      (host) =>
+        new Promise((resolve, reject) => {
+          const socket = connect({ port, host, timeout: 500 }, () => {
+            socket.destroy();
+            resolve(true);
+          });
+
+          socket.on("error", reject);
+          socket.on("timeout", () => {
+            socket.destroy();
+            reject(new Error("timeout"));
+          });
+        }),
+    ),
+  ).catch(() => false);
+
+async function pickSlot() {
+  const file = join(repo, ".dev-slot");
+
+  if (existsSync(file)) {
+    return Number(readFileSync(file, "utf8"));
+  }
+
+  // Slots other worktrees saved stay theirs even while those worktrees are stopped.
+  const taken = new Set(
+    execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" })
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => join(line.slice("worktree ".length).trim(), ".dev-slot"))
+      .filter(existsSync)
+      .map((path) => Number(readFileSync(path, "utf8"))),
+  );
+
+  for (let slot = 0; slot < 20; slot++) {
+    if (taken.has(slot)) {
+      continue;
+    }
+
+    const busy = await Promise.all(Object.values(slotPorts(slot)).map(portBusy));
+
+    if (!busy.some(Boolean)) {
+      writeFileSync(file, `${slot}\n`);
+
+      return slot;
+    }
+  }
+
+  throw new Error("No free dev slot in 0-19.");
+}
+
+async function waitFor(what, check, seconds) {
+  for (let i = 0; i < seconds; i++) {
+    try {
+      if (await check()) {
+        return;
+      }
+    } catch {
+      // Not up yet.
+    }
+
+    await sleep(1000);
+  }
+
+  throw new Error(`${what} did not come up in ${seconds}s; see logs in ${state}`);
+}
+
+const children = [];
+let ourEmulator;
+
+function start(name, command, commandArgs, options = {}) {
+  const log = openSync(join(state, `${name}.log`), "w");
+  const child = spawn(command, commandArgs, { stdio: ["ignore", log, log], ...options });
+
+  children.push(child);
+  child.on("exit", (code) => {
+    console.error(`${name} exited (${code}); see ${join(state, `${name}.log`)}`);
+    process.exit(1);
+  });
+
+  return child;
+}
+
+const adb = (serial, ...rest) =>
+  execFileSync(adbBin, ["-s", serial, ...rest], { encoding: "utf8", stdio: "pipe" });
+
+async function main() {
+  const slot = await pickSlot();
+  const ports = slotPorts(slot);
+  const cloud = `http://127.0.0.1:${ports.cloud}`;
+  const site = `http://127.0.0.1:${ports.site}`;
+  const web = `http://localhost:${ports.web}`;
+  const serial = `emulator-${ports.emulator}`;
+  const emulator = !args.has("--no-emulator");
+
+  mkdirSync(state, { recursive: true });
+
+  const busy = (
+    await Promise.all(
+      Object.entries(ports).map(async ([name, port]) => ((await portBusy(port)) ? name : null)),
+    )
+  ).filter((name) => name && (emulator || name !== "emulator"));
+
+  if (busy.length) {
+    throw new Error(
+      `Slot ${slot} ports in use (${busy.map((name) => `${name} ${ports[name]}`).join(", ")}). ` +
+        "Stop whatever holds them, or delete .dev-slot to pick a new slot.",
+    );
+  }
+
+  const secretFile = join(state, "secret");
+
+  if (!existsSync(secretFile)) {
+    writeFileSync(secretFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  }
+
+  const secret = readFileSync(secretFile, "utf8").trim();
+  const bin = localBackendBin();
+
+  const adminKey = execFileSync(
+    bin,
+    ["keygen", "admin-key", "--instance-name", instance, "--instance-secret", secret],
+    { encoding: "utf8" },
+  ).trim();
+
+  const envFile = join(state, "convex.env");
+  writeFileSync(
+    envFile,
+    `CONVEX_SELF_HOSTED_URL=${cloud}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${adminKey}\n`,
+  );
+
+  // Mock Pey, and Better Auth trusting only this worktree's web and Metro origins.
+  const backendEnv = join(state, "backend.env");
+  writeFileSync(
+    backendEnv,
+    [
+      `SITE_URL=${web}`,
+      `EXPO_WEB_ORIGINS=http://localhost:${ports.metro}`,
+      `BETTER_AUTH_SECRET=${createHash("sha256").update(`auth:${secret}`).digest("hex")}`,
+      "PEY_MODE=mock",
+      "",
+    ].join("\n"),
+  );
+
+  start("backend", bin, [
+    "--interface",
+    "127.0.0.1",
+    "--port",
+    String(ports.cloud),
+    "--site-proxy-port",
+    String(ports.site),
+    "--convex-origin",
+    cloud,
+    "--convex-site",
+    site,
+    "--instance-name",
+    instance,
+    "--instance-secret",
+    secret,
+    "--local-storage",
+    join(state, "storage"),
+    "--disable-beacon",
+    join(state, "backend.sqlite3"),
+  ]);
+
+  // Boot the emulator while the backend comes up; it is the slowest part.
+  if (emulator) {
+    ourEmulator = serial;
+    start("emulator", join(sdk, "emulator", "emulator"), [
+      "-avd",
+      avd,
+      "-read-only",
+      "-port",
+      String(ports.emulator),
+      "-no-audio",
+      "-no-boot-anim",
+    ]);
+  }
+
+  await waitFor(
+    "Convex backend",
+    async () => (await (await fetch(`${cloud}/instance_name`)).text()) === instance,
+    60,
+  );
+
+  const convex = (...rest) =>
+    execFileSync(process.execPath, [cli, ...rest, "--env-file", envFile], {
+      cwd: backendDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+
+  convex("env", "set", "--force", "--from-file", backendEnv);
+  console.error(`Pushing functions to ${cloud} (the first push takes a minute)...`);
+  execFileSync(
+    process.execPath,
+    [cli, "dev", "--once", "--typecheck", "disable", "--env-file", envFile],
+    { cwd: backendDir, stdio: ["ignore", "inherit", "inherit"] },
+  );
+
+  const seededFile = join(state, "seeded.json");
+
+  if (!existsSync(seededFile) || args.has("--seed")) {
+    writeFileSync(seededFile, JSON.stringify(await seed(convex, site, web), null, 2));
+  }
+
+  const seeded = JSON.parse(readFileSync(seededFile, "utf8"));
+
+  start("convex", process.execPath, [cli, "dev", "--typecheck", "disable", "--env-file", envFile], {
+    cwd: backendDir,
+  });
+
+  start(
+    "web",
+    process.execPath,
+    [
+      join(repo, "apps", "web", "node_modules", "vite", "bin", "vite.js"),
+      "dev",
+      "--port",
+      String(ports.web),
+      "--strictPort",
+    ],
+    {
+      cwd: join(repo, "apps", "web"),
+      env: { ...process.env, VITE_CONVEX_URL: cloud, VITE_CONVEX_SITE_URL: site },
+    },
+  );
+
+  // 127.0.0.1 works on the emulator too: adb reverse below maps these ports to this PC.
+  start(
+    "metro",
+    process.execPath,
+    [
+      join(nativeDir, "node_modules", "expo", "bin", "cli"),
+      "start",
+      "--dev-client",
+      "--port",
+      String(ports.metro),
+    ],
+    {
+      cwd: nativeDir,
+      env: {
+        ...process.env,
+        CI: "1",
+        EXPO_PUBLIC_CONVEX_URL: cloud,
+        EXPO_PUBLIC_CONVEX_SITE_URL: site,
+      },
+    },
+  );
+
+  await waitFor("Web server", async () => (await fetch(web)).status < 500, 180);
+  await waitFor(
+    "Metro",
+    async () =>
+      (await (await fetch(`http://127.0.0.1:${ports.metro}/status`)).text()).includes("running"),
+    180,
+  );
+
+  if (emulator) {
+    await openOnEmulator(serial, ports);
+  }
+
+  console.log(
+    [
+      "",
+      `Worktree dev slot ${slot}:`,
+      `  Web       ${web}`,
+      `  Convex    ${cloud}  (dashboard admin key: ${envFile})`,
+      `  Metro     http://localhost:${ports.metro}`,
+      emulator ? `  Emulator  ${serial} (${avd}, read-only)` : "  Emulator  skipped",
+      `  Users     ${seeded.users.map((u) => `${u.email} @${u.handle}`).join(", ")}; password ${seeded.password}`,
+      `  Logs      ${state}`,
+      "",
+      "Ctrl+C stops everything.",
+    ].join("\n"),
+  );
+}
+
+async function seed(convex, site, web) {
+  const password = "cozi-dev-1234";
+
+  const users = [
+    { name: "Ana Prueba", handle: "ana_prueba", email: "ana@cozi.test" },
+    { name: "Beto Prueba", handle: "beto_prueba", email: "beto@cozi.test" },
+  ];
+
+  for (const user of users) {
+    const response = await fetch(`${site}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: web },
+      body: JSON.stringify({ name: user.name, email: user.email, password }),
+    });
+
+    const body = await response.json();
+
+    if (!response.ok) {
+      throw new Error(`Sign-up of ${user.email} failed: ${JSON.stringify(body)}`);
+    }
+
+    user.identity = JSON.stringify({ subject: body.user.id, issuer: site, email: user.email });
+    convex(
+      "run",
+      "--identity",
+      user.identity,
+      "users:finishOnboarding",
+      JSON.stringify({ accountType: "personal", displayName: user.name, handle: user.handle }),
+    );
+  }
+
+  const [ana, beto] = users;
+
+  const run = (user, fn, fnArgs) =>
+    JSON.parse(convex("run", "--identity", user.identity, fn, JSON.stringify(fnArgs)));
+
+  const request = run(ana, "p2p:createRequest", {
+    payerHandle: beto.handle,
+    amountCents: 25_000,
+    note: "Cena de prueba",
+  });
+
+  const transfer = run(beto, "p2p:createTransfer", {
+    recipientHandle: ana.handle,
+    amountCents: 12_000,
+    note: "Tacos",
+  });
+
+  run(ana, "messages:getOrCreateOrderThread", { orderPublicId: request.publicId });
+  run(beto, "messages:getOrCreateOrderThread", { orderPublicId: transfer.publicId });
+
+  return { password, users: users.map(({ email, handle }) => ({ email, handle })) };
+}
+
+async function openOnEmulator(serial, ports) {
+  execFileSync(adbBin, ["-s", serial, "wait-for-device"], { stdio: "ignore", timeout: 300_000 });
+  await waitFor(
+    "Emulator boot",
+    () => adb(serial, "shell", "getprop", "sys.boot_completed").trim() === "1",
+    300,
+  );
+
+  if (!existsSync(apk)) {
+    throw new Error(`No dev APK at ${apk}. Build it once with: pnpm dev:apk`);
+  }
+
+  if (readFileSync(`${apk}.key`, "utf8").trim() !== apkKey(repo)) {
+    console.error(
+      "Warning: native deps or app.config.ts changed since the dev APK was built. Run `pnpm dev:apk` if the app fails.",
+    );
+  }
+
+  // -read-only discards this on shutdown, so replacing a release build here is harmless.
+  try {
+    adb(serial, "install", "-r", apk);
+  } catch {
+    adb(serial, "uninstall", appId);
+    adb(serial, "install", apk);
+  }
+
+  for (const port of [ports.metro, ports.cloud, ports.site]) {
+    adb(serial, "reverse", `tcp:${port}`, `tcp:${port}`);
+  }
+
+  const url = `cozi://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${ports.metro}`)}`;
+  adb(serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", `'${url}'`, appId);
+}
+
+if (import.meta.main) {
+  process.on("exit", () => {
+    children.forEach((child) => child.kill());
+
+    // Killing emulator.exe leaves qemu running; this stops only our own port.
+    if (ourEmulator) {
+      try {
+        execFileSync(adbBin, ["-s", ourEmulator, "emu", "kill"], {
+          stdio: "ignore",
+          timeout: 10_000,
+        });
+      } catch {
+        // Already gone.
+      }
+    }
+  });
+  process.on("SIGINT", () => process.exit(0));
+  await main();
+}
