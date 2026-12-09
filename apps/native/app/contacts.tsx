@@ -233,7 +233,7 @@ export default function ContactsScreen() {
                 Tus contactos
               </Text>
 
-              {contacts && contacts.length > 0 ? (
+              {contacts && (contacts.length > 0 || search !== "") ? (
                 <View
                   style={{
                     flexDirection: "row",

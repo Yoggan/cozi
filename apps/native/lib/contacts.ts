@@ -24,11 +24,11 @@ function normalizeSearch(value: string) {
 export function filterContacts<T extends Pick<Contact, "handle" | "displayName" | "nickname">>(
   contacts: ReadonlyArray<T>,
   query: string,
-): Array<T> {
+): ReadonlyArray<T> {
   const needle = normalizeSearch(query).replace(/^@/, "").trim();
 
   if (!needle) {
-    return [...contacts];
+    return contacts;
   }
 
   return contacts.filter((contact) =>
