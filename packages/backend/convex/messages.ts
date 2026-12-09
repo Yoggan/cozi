@@ -111,7 +111,11 @@ async function readBusinessContext(ctx: QueryCtx | MutationCtx, businessId: Id<"
   };
 }
 
-async function readOrderContext(ctx: QueryCtx | MutationCtx, thread: Doc<"messageThreads">) {
+async function readOrderContext(
+  ctx: QueryCtx | MutationCtx,
+  thread: Doc<"messageThreads">,
+  viewerId: Id<"users">,
+) {
   if (!thread.orderId) {
     return null;
   }
@@ -122,8 +126,15 @@ async function readOrderContext(ctx: QueryCtx | MutationCtx, thread: Doc<"messag
     return null;
   }
 
+  // A "send" is started by the payer; a request or business order by the receiver.
+  const kind = order.p2pKind === "send" ? ("send" as const) : ("request" as const);
+  const initiatorId = kind === "send" ? order.buyerId : order.sellerId;
+
   return {
     publicId: order.publicId,
+    kind,
+    fromViewer: initiatorId === viewerId,
+    createdAt: order.createdAt,
     isBusinessOrder: Boolean(order.businessId),
     status: order.status,
     amountCents: order.totalCents,
@@ -257,7 +268,7 @@ async function buildThreadSummary(
 
   const [counterpart, order, business, lastMessage, unreadCount] = await Promise.all([
     readCounterpart(ctx, thread, viewerId),
-    readOrderContext(ctx, thread),
+    readOrderContext(ctx, thread, viewerId),
     thread.businessId ? readBusinessContext(ctx, thread.businessId) : Promise.resolve(null),
     ctx.db
       .query("messages")
