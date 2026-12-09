@@ -4,13 +4,20 @@ import { Icon } from "@/components/icon";
 import { useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { Text, useThemeColor } from "heroui-native";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
+import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 import { formatMxn } from "@/lib/money";
+
+const FILTERS = [
+  { label: "Todas", unread: false },
+  { label: "No leídas", unread: true },
+];
 
 const IMMERSIVE_DIVIDER = { borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.08)" };
 
@@ -32,6 +39,9 @@ export default function MessagesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const threads = useQuery(api.messages.listThreads, { limit: 50 });
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const visibleThreads = unreadOnly ? threads?.filter((thread) => thread.unreadCount > 0) : threads;
+  const palette = useCoziGlassPalette();
   const foreground = useThemeColor("foreground");
   const { isImmersive, cardColor, cardBorder } = useAppTheme();
 
@@ -55,6 +65,38 @@ export default function MessagesScreen() {
         </Text>
       </View>
 
+      {threads && threads.length > 0 ? (
+        <View className="mb-4 flex-row gap-2">
+          {FILTERS.map(({ label, unread }) => {
+            const selected = unreadOnly === unread;
+
+            return (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}, conversaciones recientes`}
+                accessibilityState={{ selected }}
+                className="min-h-9 justify-center rounded-full border px-4 py-2"
+                hitSlop={{ top: 4, bottom: 4 }}
+                style={
+                  selected
+                    ? { backgroundColor: palette.accent.softHex, borderColor: "transparent" }
+                    : palette.glassStyle
+                }
+                onPress={() => setUnreadOnly(unread)}
+              >
+                <Text
+                  className="text-[15px] font-semibold leading-[18px]"
+                  style={{ color: selected ? palette.selectedText : palette.muted }}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
       <View
         className={isImmersive ? "rounded-2xl px-4" : "rounded-2xl bg-surface px-4"}
         style={
@@ -63,7 +105,7 @@ export default function MessagesScreen() {
             : undefined
         }
       >
-        {threads === undefined ? (
+        {threads === undefined || visibleThreads === undefined ? (
           <View className="py-10">
             <Text className="text-center text-sm text-muted">Cargando conversaciones...</Text>
           </View>
@@ -77,8 +119,18 @@ export default function MessagesScreen() {
               Abre una conversación desde el detalle de un pago.
             </Text>
           </View>
+        ) : visibleThreads.length === 0 ? (
+          <View className="py-10">
+            <Text
+              accessibilityLiveRegion="polite"
+              className="text-center text-sm text-muted"
+              style={isImmersive ? { color: "rgba(255,255,255,0.72)" } : undefined}
+            >
+              No tienes conversaciones recientes sin leer.
+            </Text>
+          </View>
         ) : (
-          threads.map((thread, index) => {
+          visibleThreads.map((thread, index) => {
             const context = thread.order?.isBusinessOrder
               ? `${thread.order.concept} · ${formatMxn(thread.order.amountCents)}`
               : thread.business
