@@ -37,7 +37,9 @@ function Messages() {
                 <div className="shrink-0 text-right text-xs text-muted-foreground">
                   <p>{dateTime(thread.lastMessageAt)}</p>
                   {thread.unreadCount > 0 && (
-                    <p className="font-semibold">{thread.unreadCount} sin leer</p>
+                    <p className="mt-1 ml-auto w-fit rounded-full bg-highlight px-2 py-0.5 font-semibold text-highlight-foreground">
+                      {thread.unreadCount} sin leer
+                    </p>
                   )}
                 </div>
               </Link>

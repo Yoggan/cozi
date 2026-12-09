@@ -1,5 +1,12 @@
 @import "@cozi/ui/globals.css";
 
+/* Room for the phone bottom tab bar (66 high + 10 above the safe area + breathing room). */
+@media (width < 40rem) {
+  body:has([data-tabbar]) {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
 @layer components {
   .page {
     @apply mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-8 sm:py-12;
@@ -9,6 +16,19 @@
   }
   .panel {
     @apply rounded-lg border bg-card p-4 sm:p-6;
+  }
+  /* A list or empty state dropped inside a card shares the card's surface instead of boxing again. */
+  .panel .panel {
+    @apply rounded-none border-0 bg-transparent p-0 sm:p-0;
+  }
+  .eyebrow {
+    @apply text-[0.8125rem] font-semibold tracking-[0.15em] text-muted-foreground uppercase;
+  }
+  .menu-row {
+    @apply flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-foreground/5 sm:px-6;
+  }
+  .icon-chip {
+    @apply grid size-10 shrink-0 place-items-center rounded-full bg-highlight/15;
   }
   .stack {
     @apply grid gap-4;
@@ -31,4 +51,35 @@
   .list-row {
     @apply flex min-h-17 items-center justify-between gap-4 py-3;
   }
+}
+
+/* Switch (v1.1 component): 48x28 pill, accent when on. Use on <input type="checkbox" role="switch">. */
+.switch {
+  position: relative;
+  width: 3rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  cursor: pointer;
+  appearance: none;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 25%, transparent);
+  transition: background-color 150ms;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 0.125rem;
+  left: 0.125rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: transform 150ms;
+}
+.switch:checked {
+  background: var(--highlight);
+}
+.switch:checked::after {
+  transform: translateX(1.25rem);
 }
