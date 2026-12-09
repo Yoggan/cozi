@@ -6,10 +6,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useThemeColor, useToast } from "heroui-native";
 import { useRef, useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Alert, Keyboard, Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SvgXml } from "react-native-svg";
 
 import {
   GlassField,
@@ -19,9 +20,11 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppTheme } from "@/contexts/app-theme-context";
+import { filterContacts } from "@/lib/contacts";
 import type { Contact } from "@/lib/contacts";
 import { initials } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { searchIcon, searchLightIcon } from "@/lib/svg-xml";
 
 type ManagedContact = Contact & {
   contactId: Id<"contacts">;
@@ -48,6 +51,8 @@ export default function ContactsScreen() {
   const [nickname, setNickname] = useState("");
   const [editingHandle, setEditingHandle] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [search, setSearch] = useState("");
+  const visibleContacts = contacts === undefined ? undefined : filterContacts(contacts, search);
 
   const cleanHandle = handle.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
   const canSave = (editingHandle !== null || cleanHandle.length >= 3) && !isSaving;
@@ -228,14 +233,62 @@ export default function ContactsScreen() {
                 Tus contactos
               </Text>
 
+              {contacts && contacts.length > 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    height: 48,
+                    marginBottom: 12,
+                    paddingLeft: 14,
+                    borderRadius: 18,
+                    borderWidth: 1,
+                    backgroundColor: theme.fieldFill,
+                    borderColor: theme.fieldBorder,
+                  }}
+                >
+                  <SvgXml xml={theme.dark ? searchIcon : searchLightIcon} width={17} height={17} />
+                  <TextInput
+                    accessibilityLabel="Buscar contactos por nombre, apodo o @handle"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    cursorColor={theme.text}
+                    onChangeText={setSearch}
+                    onSubmitEditing={Keyboard.dismiss}
+                    placeholder="Buscar nombre, apodo o @handle"
+                    placeholderTextColor={theme.placeholder}
+                    returnKeyType="search"
+                    selectionColor={theme.text}
+                    style={{ flex: 1, color: theme.text, fontSize: 16, paddingVertical: 0 }}
+                    value={search}
+                  />
+                  {search !== "" ? (
+                    <Pressable
+                      accessibilityLabel="Borrar búsqueda"
+                      accessibilityRole="button"
+                      onPress={() => setSearch("")}
+                      style={{
+                        width: 44,
+                        height: 44,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Icon name="close-circle" size={20} color={theme.icon} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+
               <View style={cardStyle}>
-                {contacts === undefined ? (
+                {visibleContacts === undefined ? (
                   <View style={{ paddingVertical: 24 }}>
                     <Text style={{ color: theme.textMuted, fontSize: 13, textAlign: "center" }}>
                       Cargando contactos...
                     </Text>
                   </View>
-                ) : contacts.length === 0 ? (
+                ) : contacts?.length === 0 ? (
                   <View
                     style={{ alignItems: "center", paddingVertical: 28, paddingHorizontal: 18 }}
                   >
@@ -275,8 +328,27 @@ export default function ContactsScreen() {
                       Guarda un @handle para enviar o cobrar en un toque.
                     </Text>
                   </View>
+                ) : visibleContacts.length === 0 ? (
+                  <View
+                    style={{ alignItems: "center", paddingVertical: 24, paddingHorizontal: 18 }}
+                  >
+                    <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
+                      Sin resultados
+                    </Text>
+                    <Text
+                      style={{
+                        color: theme.textMuted,
+                        fontSize: 12,
+                        textAlign: "center",
+                        marginTop: 4,
+                        lineHeight: 17,
+                      }}
+                    >
+                      Ningún contacto coincide con “{search.trim()}”.
+                    </Text>
+                  </View>
                 ) : (
-                  contacts.map((contact, index) => {
+                  visibleContacts.map((contact, index) => {
                     const managed = contact;
                     const isBusiness = managed.kind === "business";
 
