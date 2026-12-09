@@ -410,6 +410,7 @@ export default function OrderScreen() {
             <CodiPayment
               orderId={businessOrder.orderId}
               payment={businessOrder.payment}
+              lastAttemptStatus={businessOrder.lastAttemptStatus}
               isPayer={!isBusinessSeller}
             />
           </View>
@@ -732,6 +733,7 @@ export default function OrderScreen() {
             <CodiPayment
               orderId={current.orderId}
               payment={current.payment}
+              lastAttemptStatus={current.lastAttemptStatus}
               isPayer={!isIncoming}
               unresolvedPaymentId={current.unresolvedPaymentId}
             />

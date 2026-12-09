@@ -8,10 +8,12 @@ import { Image } from "expo-image";
 import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
+import { AccessibilityInfo, Platform, View } from "react-native";
 
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
+
+const PENDING_CONFIRMATION = "El pago sigue pendiente de confirmación.";
 
 type Payment = {
   paymentId: Id<"payments">;
@@ -37,9 +39,11 @@ export function CodiPayment({
   renew = false,
   isPayer = false,
   unresolvedPaymentId = null,
+  lastAttemptStatus = null,
 }: {
   orderId: Id<"orders">;
   payment: Payment;
+  lastAttemptStatus?: "failed" | "expired" | null;
   renew?: boolean;
   /** Public Request with an earlier attempt that may still settle: wait, never charge again. */
   unresolvedPaymentId?: Id<"payments"> | null;
@@ -58,6 +62,7 @@ export function CodiPayment({
   );
 
   const [pending, setPending] = useState(false);
+  const [checkedPaymentId, setCheckedPaymentId] = useState<Id<"payments"> | null>(null);
 
   async function run(action: () => Promise<void>, fallback: string) {
     setPending(true);
@@ -76,6 +81,22 @@ export function CodiPayment({
   const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? activePayment?.qrImageUrl;
   const waitingFor = activePayment ? null : unresolvedPaymentId;
+
+  function verifyPayment(paymentId: Id<"payments">) {
+    setCheckedPaymentId(null);
+
+    return run(async () => {
+      const result = await refreshPayment({ paymentId });
+
+      if (result.status === "pending" || result.status === "processing") {
+        setCheckedPaymentId(paymentId);
+
+        if (Platform.OS === "ios") {
+          AccessibilityInfo.announceForAccessibility(PENDING_CONFIRMATION);
+        }
+      }
+    }, "No pudimos verificar el pago. Intenta de nuevo.");
+  }
 
   // Late settlement can arrive after the screen opened: keep asking Pey while it is unresolved.
   useEffect(() => {
@@ -108,18 +129,19 @@ export function CodiPayment({
           className="self-stretch"
           variant="secondary"
           isDisabled={pending}
-          onPress={() =>
-            run(async () => {
-              await refreshPayment({ paymentId: waitingFor });
-            }, "No pudimos revisar el pago")
-          }
+          onPress={() => verifyPayment(waitingFor)}
         >
           {pending ? (
             <Spinner size="sm" color="default" />
           ) : (
-            <Button.Label>Revisar estado</Button.Label>
+            <Button.Label>Verificar pago</Button.Label>
           )}
         </Button>
+        {checkedPaymentId === waitingFor && !pending ? (
+          <Text accessibilityLiveRegion="polite" className="text-center text-sm text-muted">
+            {PENDING_CONFIRMATION}
+          </Text>
+        ) : null}
       </View>
     );
   }
@@ -127,7 +149,14 @@ export function CodiPayment({
   if (activePayment) {
     return (
       <View className="items-center gap-3">
-        {qrImageUrl ? (
+        <Text accessibilityLiveRegion="polite" className="text-center text-sm font-semibold">
+          {activePayment.status === "processing" ? "Confirmando pago" : "Pago pendiente"}
+        </Text>
+        {activePayment.status === "processing" ? (
+          <Text className="text-center text-sm text-muted">
+            Espera la confirmación del banco antes de volver a pagar.
+          </Text>
+        ) : qrImageUrl ? (
           <>
             <Image
               source={qrImageUrl}
@@ -135,12 +164,12 @@ export function CodiPayment({
               style={{ width: 240, height: 240, borderRadius: 12, backgroundColor: "white" }}
             />
             <Text className="text-center text-sm text-muted">
-              Escanea el código desde tu app bancaria.
+              Quien paga escanea el código desde su app bancaria.
             </Text>
           </>
         ) : activePayment.method === "codi_push" ? (
           <Text className="text-center text-sm text-muted">
-            Confirma el cobro en la app bancaria de quien paga.
+            Quien paga confirma la solicitud CoDi en su app bancaria.
           </Text>
         ) : (
           <Text className="text-center text-sm text-muted">Estamos preparando el pago.</Text>
@@ -149,18 +178,19 @@ export function CodiPayment({
           className="self-stretch"
           variant="secondary"
           isDisabled={pending}
-          onPress={() =>
-            run(async () => {
-              const result = await refreshPayment({ paymentId: activePayment.paymentId });
-
-              if (result.status === "pending" || result.status === "processing") {
-                toast.show({ label: "El pago sigue pendiente" });
-              }
-            }, "No pudimos revisar el pago")
-          }
+          onPress={() => verifyPayment(activePayment.paymentId)}
         >
-          {pending ? <Spinner size="sm" color="default" /> : <Button.Label>Ya pagué</Button.Label>}
+          {pending ? (
+            <Spinner size="sm" color="default" />
+          ) : (
+            <Button.Label>Verificar pago</Button.Label>
+          )}
         </Button>
+        {checkedPaymentId === activePayment.paymentId && !pending ? (
+          <Text accessibilityLiveRegion="polite" className="text-center text-sm text-muted">
+            {PENDING_CONFIRMATION}
+          </Text>
+        ) : null}
       </View>
     );
   }
@@ -169,6 +199,13 @@ export function CodiPayment({
 
   return (
     <View className="gap-3">
+      {!renew && lastAttemptStatus ? (
+        <Text accessibilityLiveRegion="polite" className="text-sm font-semibold text-foreground">
+          {lastAttemptStatus === "failed"
+            ? "El intento anterior falló."
+            : "El intento anterior expiró."}
+        </Text>
+      ) : null}
       <View className="flex-row gap-2">
         <Button
           className="flex-1"
@@ -185,6 +222,11 @@ export function CodiPayment({
           <Button.Label>Al celular</Button.Label>
         </Button>
       </View>
+      <Text className="text-sm text-muted">
+        {method === "qr"
+          ? "Quien paga escanea el código desde su app bancaria."
+          : "Quien paga recibe una solicitud CoDi en su app bancaria y la confirma ahí."}
+      </Text>
       {method === "push" ? (
         <TextField>
           <Label>Celular de quien paga</Label>

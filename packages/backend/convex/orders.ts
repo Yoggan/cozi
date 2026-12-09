@@ -431,6 +431,10 @@ export const getByPublicId = query({
       splitRole: order.splitRole ?? null,
       isBillSplitRequest: order.billSplitSourceOrderId !== undefined,
       unresolvedPaymentId: unresolved?._id ?? null,
+      lastAttemptStatus:
+        latestPayment?.status === "failed" || latestPayment?.status === "expired"
+          ? latestPayment.status
+          : null,
       settlementException: order.settlementException ?? null,
       expiresAt: deadline,
       items: order.items,

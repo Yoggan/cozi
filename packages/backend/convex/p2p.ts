@@ -564,6 +564,10 @@ export const getOrder = query({
       publicCheckout: order.publicCheckout === true,
       splitRole: order.splitRole ?? null,
       unresolvedPaymentId: unresolved?._id ?? null,
+      lastAttemptStatus:
+        latestPayment?.status === "failed" || latestPayment?.status === "expired"
+          ? latestPayment.status
+          : null,
       expiresAt: deadline,
       amountCents: order.totalCents,
       note: order.note ?? order.items[0]?.name ?? "Pago Cozi",
