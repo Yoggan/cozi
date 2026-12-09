@@ -1,11 +1,31 @@
-## Pull requests need visual evidence
+## Feature parity: mobile and web
 
-Every PR that changes anything a user can see (native or web UI, copy, layout, keyboard or navigation behavior) must include **before and after** screenshots, or short screen recordings for motion and interaction, in the PR description.
+Every user-facing feature ships in **both** `apps/native` and `apps/web` in the same change. When you
+add or change a screen, flow, or backend call that users reach, build the matching version in the
+other app before you call the work done. Reuse the same Convex functions so both apps behave the
+same, and follow the `cozi-style` skill in both.
 
-- Capture "before" from the base branch before you change code, and "after" from your branch, on the same screen and in the same state.
-- For `apps/native`, capture on a real Android emulator or iOS simulator (both when the change is platform-specific). For `apps/web`, capture in the browser.
-- Put them side by side in a `## Before / After` section of the PR body.
-- If you cannot capture evidence, say so in the PR body and why. Do not open the PR as ready for review without it.
+The only exceptions are things one platform cannot do: push notification settings, PIN and biometric
+app lock, and photo theme backdrops stay native-only; public guest checkout, the waitlist, legal
+pages, and support review queues stay web-only. If you think a new feature belongs on one platform
+only, say why in the PR description.
+
+Quick check: `grep -rhoE "api\.[a-zA-Z]+(\.[a-zA-Z]+)+"` over `apps/native` and `apps/web/src`, then
+compare. A function used in only one app is either on the exception list above or missing from the
+other app.
+
+## Visual evidence for UI changes
+
+Every pull request that changes what users see or how they interact with the app needs before-and-after
+screenshots or short recordings for each affected screen or flow on each affected platform.
+
+- Capture the baseline from the base branch before editing and the updated build from the PR branch.
+  Match the viewport, screen state, and data. For a new screen or flow, capture its entry point on
+  the baseline.
+- Capture native changes on an Android emulator or iOS simulator and web changes in a browser.
+- Put the captures side by side under `## Before / After` in the PR description. Verify that
+  reviewers can open them before requesting review.
+- If evidence is unavailable, explain why in the PR description and keep the PR in draft.
 
 ## Agent skills
 
