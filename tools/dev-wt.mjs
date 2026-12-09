@@ -545,6 +545,9 @@ async function seed(convex, site, web) {
     { name: "Beto Prueba", handle: "beto_prueba", email: "beto@cozi.test" },
   ];
 
+  const run = (user, fn, fnArgs) =>
+    JSON.parse(convex("run", "--identity", user.identity, fn, JSON.stringify(fnArgs)));
+
   for (const user of users) {
     const authenticate = (path, data) =>
       fetch(`${site}/api/auth/${path}/email`, {
@@ -573,12 +576,24 @@ async function seed(convex, site, web) {
       "users:finishOnboarding",
       JSON.stringify({ accountType: "personal", displayName: user.name, handle: user.handle }),
     );
+
+    const profile = run(user, "users:getMe", {});
+
+    if (!profile.onboardingCompleted) {
+      if (!profile.hasReceivingAccount && !profile.hasPendingBankAccount) {
+        run(user, "pey/actions:linkBankAccount", {
+          accountType: "clabe",
+          accountNumber: "012180015826225713",
+          holderName: "Ramón Orraca Lascurain",
+          setDefault: true,
+        });
+      }
+
+      convex("run", "--identity", user.identity, "users:completeOnboarding", "{}");
+    }
   }
 
   const [ana, beto] = users;
-
-  const run = (user, fn, fnArgs) =>
-    JSON.parse(convex("run", "--identity", user.identity, fn, JSON.stringify(fnArgs)));
 
   const request = run(ana, "p2p:createRequest", {
     payerHandle: beto.handle,

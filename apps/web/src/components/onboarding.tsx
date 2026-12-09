@@ -2,6 +2,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
+import BankAccounts from "@/components/bank-accounts";
 import { Field, Form, Loading, Page, field } from "@/components/cozi";
 import SignOutForm from "@/components/sign-out-form";
 import type { Profile } from "@/lib/profile";
@@ -39,6 +40,32 @@ export function businessFields(data: FormData) {
 }
 
 export default function Onboarding({ profile }: { profile: Profile | null }) {
+  // Una cuenta personal con @handle solo necesita vincular su cuenta para terminar.
+  return profile?.handle && profile.accountType === "personal" ? (
+    <AccountStep profile={profile} />
+  ) : (
+    <ProfileStep profile={profile} />
+  );
+}
+
+function AccountStep({ profile }: { profile: Profile }) {
+  const completeOnboarding = useMutation(api.users.completeOnboarding);
+
+  return (
+    <Page
+      title="Vincula tu cuenta"
+      subtitle="Agrega tu CLABE o tarjeta de débito una sola vez para recibir pagos con CoDi, sin comisiones."
+    >
+      <BankAccounts />
+      {(profile.hasReceivingAccount || profile.hasPendingBankAccount) && (
+        <Form className="stack" submit="Continuar" onSubmit={() => completeOnboarding({})} />
+      )}
+      <SignOutForm />
+    </Page>
+  );
+}
+
+function ProfileStep({ profile }: { profile: Profile | null }) {
   const authUser = useQuery(api.auth.getCurrentUser);
   const [openedAt] = useState(Date.now);
 
