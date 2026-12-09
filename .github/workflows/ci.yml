@@ -32,11 +32,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The web build generates the gitignored routeTree.gen.ts, and lint needs
-      # those route types to resolve. check-types runs the web build first, so
-      # it must precede lint on a clean checkout.
-      - name: Check types
-        run: pnpm check-types
+      # Verify runs check-types first to generate the web route types needed by lint.
+      - name: Verify
+        run: pnpm verify
         env:
           # Placeholder Convex URLs so the varlock schema validates. The web
           # schema rejects the example.convex.* hosts, so use a neutral host.
@@ -44,15 +42,6 @@ jobs:
           VITE_CONVEX_SITE_URL: https://ci-placeholder.convex.site
           EXPO_PUBLIC_CONVEX_URL: https://ci-placeholder.convex.cloud
           EXPO_PUBLIC_CONVEX_SITE_URL: https://ci-placeholder.convex.site
-
-      - name: Lint
-        run: pnpm exec oxlint
-
-      - name: Check formatting
-        run: pnpm exec oxfmt --check
-
-      - name: Test
-        run: pnpm test
 
   worker:
     name: Cloudflare worker build
