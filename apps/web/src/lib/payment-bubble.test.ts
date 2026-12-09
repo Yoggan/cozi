@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+
+import { paymentBubbleText } from "../../../shared/payment-bubble.ts";
+
+function text(kind: "send" | "request", fromViewer: boolean, status: "draft" | "paid") {
+  const { title, status: label } = paymentBubbleText({ kind, fromViewer, status });
+
+  return `${title} · ${label}`;
+}
+
+await it("labels each side of a payment", () => {
+  assert.equal(text("send", true, "draft"), "Tu envío · Por pagar");
+  assert.equal(text("send", false, "draft"), "Envío para ti · Pendiente");
+  assert.equal(text("request", true, "draft"), "Tu cobro · Esperando pago");
+  assert.equal(text("request", false, "draft"), "Cobro para ti · Por pagar");
+  assert.equal(text("send", true, "paid"), "Tu envío · Pagado");
+  assert.equal(text("send", false, "paid"), "Envío para ti · Recibido");
+  assert.equal(text("request", true, "paid"), "Tu cobro · Recibido");
+  assert.equal(text("request", false, "paid"), "Cobro para ti · Pagado");
+  assert.equal(
+    paymentBubbleText({ kind: "send", fromViewer: true, status: "expired" }).status,
+    "Vencido",
+  );
+});

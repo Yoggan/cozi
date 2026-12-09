@@ -1,5 +1,4 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { OrderStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -16,15 +15,7 @@ import { useAppTheme } from "@/contexts/app-theme-context";
 import { authClient } from "@/lib/auth-client";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
-
-const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-  draft: "Pendiente",
-  awaiting_payment: "Esperando pago",
-  paid: "Pagado",
-  fulfilled: "Completado",
-  cancelled: "Cancelado",
-  expired: "Expirado",
-};
+import { paymentBubbleText } from "../../../shared/payment-bubble";
 
 function formatMessageTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString("es-MX", {
@@ -382,16 +373,13 @@ function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => 
   const success = useThemeColor("success");
   const foreground = useThemeColor("foreground");
   const isPaid = order.status === "paid" || order.status === "fulfilled";
-  // Request: the starter receives. Send: the other side receives.
-  const viewerReceives = (order.kind === "request") === order.fromViewer;
-  const kindLabel = order.kind === "send" ? "Envío" : "Solicitud";
-  const statusLabel = ORDER_STATUS_LABELS[order.status] ?? order.status;
+  const { title, status: statusLabel, viewerReceives } = paymentBubbleText(order);
 
   return (
     <View className={order.fromViewer ? "items-end" : "items-start"}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${kindLabel} de ${formatMxn(order.amountCents)}, ${statusLabel}. Ver detalle`}
+        accessibilityLabel={`${title} de ${formatMxn(order.amountCents)}, ${order.concept}, ${statusLabel}. Ver detalle`}
         onPress={onPress}
         className="w-[68%] gap-4 rounded-3xl bg-surface-secondary px-5 py-4"
         style={
@@ -402,7 +390,7 @@ function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => 
       >
         <View className="flex-row items-center gap-1.5">
           <Icon name={order.kind === "send" ? "send" : "receipt"} size={14} color={muted} />
-          <Text className="flex-1 text-xs font-semibold text-muted">Cozi · {kindLabel}</Text>
+          <Text className="flex-1 text-xs font-semibold text-muted">{title}</Text>
           <Icon name="chevron-forward" size={14} color={muted} />
         </View>
         <Text

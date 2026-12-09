@@ -8,7 +8,8 @@ import { BellSimpleIcon, BellSimpleSlashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import { Empty, Form, Loading, Page, field } from "@/components/cozi";
-import { dateTime, errorMessage, money, orderLabels, paid } from "@/lib/cozi";
+import { dateTime, errorMessage, money, paid } from "@/lib/cozi";
+import { paymentBubbleText } from "../../../../../shared/payment-bubble";
 
 export const Route = createFileRoute("/_auth/messages/$threadId")({ component: Thread });
 
@@ -71,6 +72,8 @@ function Thread() {
       setIsModerating(false);
     }
   }
+
+  const bubble = thread.order && paymentBubbleText(thread.order);
 
   return (
     <Page
@@ -160,22 +163,20 @@ function Thread() {
           tabIndex={0}
           className="grid max-h-[55svh] gap-2 overflow-y-auto p-1"
         >
-          {thread.order && (
+          {thread.order && bubble && (
             <li className={thread.order.fromViewer ? "justify-self-end" : "justify-self-start"}>
               <Link
                 to="/order/$publicId"
                 params={{ publicId: thread.order.publicId }}
+                aria-label={`${bubble.title} de ${money(thread.order.amountCents)}, ${thread.order.concept}, ${bubble.status}. Ver detalle`}
                 className="grid w-64 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
               >
                 <span className="text-left text-xs font-semibold text-muted-foreground">
-                  Cozi · {thread.order.kind === "send" ? "Envío" : "Solicitud"}
+                  {bubble.title}
                 </span>
                 <span
                   className={`text-4xl font-bold tabular-nums tracking-tight ${
-                    paid(thread.order.status) &&
-                    (thread.order.kind === "request") === thread.order.fromViewer
-                      ? "text-success"
-                      : ""
+                    paid(thread.order.status) && bubble.viewerReceives ? "text-success" : ""
                   }`}
                 >
                   {money(thread.order.amountCents)}
@@ -183,7 +184,7 @@ function Thread() {
                 <span className="grid">
                   <span className="truncate text-sm">{thread.order.concept}</span>
                   <span className="text-xs text-muted-foreground">
-                    {orderLabels[thread.order.status]} · {dateTime(thread.order.createdAt)}
+                    {bubble.status} · {dateTime(thread.order.createdAt)}
                   </span>
                 </span>
               </Link>
