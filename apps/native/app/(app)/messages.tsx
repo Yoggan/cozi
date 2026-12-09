@@ -40,7 +40,10 @@ export default function MessagesScreen() {
   const insets = useSafeAreaInsets();
   const threads = useQuery(api.messages.listThreads, { limit: 50 });
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const visibleThreads = unreadOnly ? threads?.filter((thread) => thread.unreadCount > 0) : threads;
+  const recentThreads = threads ?? [];
+  const visibleThreads = unreadOnly
+    ? recentThreads.filter((thread) => thread.unreadCount > 0)
+    : recentThreads;
   const palette = useCoziGlassPalette();
   const foreground = useThemeColor("foreground");
   const { isImmersive, cardColor, cardBorder } = useAppTheme();
@@ -105,7 +108,7 @@ export default function MessagesScreen() {
             : undefined
         }
       >
-        {threads === undefined || visibleThreads === undefined ? (
+        {threads === undefined ? (
           <View className="py-10">
             <Text className="text-center text-sm text-muted">Cargando conversaciones...</Text>
           </View>
