@@ -12,6 +12,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { AccountOnboarding } from "@/components/account-onboarding";
+import { ChooseHandle } from "@/components/choose-handle";
 import { AppLockScreen } from "@/components/app-lock-screen";
 import { BusinessOnboarding } from "@/components/business-onboarding";
 import { Splash } from "@/components/splash";
@@ -50,6 +51,10 @@ function AppLockGate({ children }: { children: ReactNode }) {
 
 function AccountOnboardingGate({ children }: { children: ReactNode }) {
   const profile = useProfile();
+
+  if (!profile.handle) {
+    return <ChooseHandle key={profile._id} />;
+  }
 
   if (profile.accountType === "personal" && !profile.onboardingCompleted) {
     return <AccountOnboarding />;

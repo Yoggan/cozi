@@ -176,12 +176,12 @@ export default function BankAccountStatusScreen() {
 
   const allAccounts = [...(personalAccounts ?? []), ...(businessAccounts ?? [])];
 
-  const account =
-    (id ? allAccounts.find((item) => item._id === id) : undefined) ??
-    personalAccounts?.find((item) => item.status === "pending") ??
-    personalAccounts?.[0] ??
-    businessAccounts?.find((item) => item.status === "pending") ??
-    businessAccounts?.[0];
+  const account = id
+    ? allAccounts.find((item) => item._id === id)
+    : (personalAccounts?.find((item) => item.status === "pending") ??
+      personalAccounts?.[0] ??
+      businessAccounts?.find((item) => item.status === "pending") ??
+      businessAccounts?.[0]);
 
   if (!account) {
     return (
@@ -191,7 +191,7 @@ export default function BankAccountStatusScreen() {
       >
         <Icon name="business-outline" size={32} color={muted} />
         <Text className="text-center text-lg font-semibold text-foreground">
-          Sin cuentas todavía
+          {id ? "Cuenta no disponible" : "Sin cuentas todavía"}
         </Text>
         <Text className="text-center text-sm text-muted">
           Agrega una CLABE desde tu perfil o negocio para recibir pagos por CoDi.
@@ -234,11 +234,13 @@ export default function BankAccountStatusScreen() {
       ? "text-danger-soft-foreground"
       : "text-warning-soft-foreground";
 
+  const bankAccountId = account._id;
+
   async function handleRefresh() {
     setIsRefreshing(true);
 
     try {
-      const result = await refreshBankAccount({ bankAccountId: account._id });
+      const result = await refreshBankAccount({ bankAccountId });
 
       if (result.status === "verified") {
         toast.show({ variant: "success", label: "¡Tu cuenta ya está verificada!" });
@@ -317,8 +319,17 @@ export default function BankAccountStatusScreen() {
 
         {isRejected ? (
           <View className="mt-4">
-            <Button variant="danger" onPress={() => router.back()}>
-              <Button.Label>Agregar otra CLABE</Button.Label>
+            <Button
+              variant="danger"
+              onPress={() =>
+                router.replace(
+                  businessAccounts?.some((item) => item._id === account._id)
+                    ? "/business"
+                    : "/profile",
+                )
+              }
+            >
+              <Button.Label>Ir a cuentas para agregar otra CLABE</Button.Label>
             </Button>
           </View>
         ) : null}

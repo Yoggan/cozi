@@ -24,8 +24,12 @@
     "@cozi/config": "workspace:*",
     "@edge-runtime/vm": "^5.0.0",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
     "convex-test": "^0.0.73",
     "typescript": "^6.0.3",
     "vitest": "^5.1.1"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   }
 }

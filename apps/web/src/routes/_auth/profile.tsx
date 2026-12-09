@@ -126,7 +126,6 @@ function ProfilePage() {
             onSubmit={async (data) => {
               await update({
                 displayName: field(data, "displayName"),
-                handle: field(data, "handle"),
                 bio: field(data, "bio"),
               });
               toast.success("Perfil actualizado");
@@ -140,16 +139,6 @@ function ProfilePage() {
               minLength={2}
               maxLength={50}
               required
-            />
-            <Field
-              name="handle"
-              label="Tu @handle"
-              defaultValue={profile.handle ?? ""}
-              maxLength={21}
-              required
-              autoCapitalize="none"
-              autoCorrect="off"
-              pattern="@?[a-zA-Z0-9_]{3,20}"
             />
             <Field name="bio" label="Bio" defaultValue={profile.bio ?? ""} maxLength={160} />
           </Form>

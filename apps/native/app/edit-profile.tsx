@@ -32,12 +32,11 @@ export default function EditProfileScreen() {
   const removeAvatar = useMutation(api.users.removeAvatar);
 
   const [displayName, setDisplayName] = useState(profile.displayName);
-  const [handle, setHandle] = useState(profile.handle ?? "");
   const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
-  const canSave = displayName.trim().length > 0 && handle.trim().length > 0 && !isSaving;
+  const canSave = displayName.trim().length > 0 && !isSaving;
 
   async function handlePickPhoto() {
     if (isUploadingPhoto) {
@@ -126,7 +125,6 @@ export default function EditProfileScreen() {
     try {
       await updateProfile({
         displayName: displayName.trim(),
-        handle: handle.trim().replace(/^@/, ""),
       });
       toast.show({ variant: "success", label: "Perfil actualizado" });
       router.back();
@@ -203,17 +201,6 @@ export default function EditProfileScreen() {
             placeholder="Tu nombre"
             testID="edit-profile-name"
             value={displayName}
-          />
-
-          <GlassField
-            autoCapitalize="none"
-            autoCorrect={false}
-            hint="Así te encuentran y te pagan los demás."
-            icon="at"
-            label="@handle"
-            onChangeText={setHandle}
-            placeholder="tu_handle"
-            value={handle}
           />
 
           <View style={{ marginTop: "auto", paddingTop: 28 }}>

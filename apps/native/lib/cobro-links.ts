@@ -9,3 +9,7 @@ const WEB_URL =
 export function cobroUrl(publicId: string) {
   return `${WEB_URL.replace(/\/+$/, "")}/cobro/${encodeURIComponent(publicId)}`;
 }
+
+export function paymentLink(handle: string) {
+  return `${WEB_URL.replace(/\/+$/, "")}/send?handle=${encodeURIComponent(handle)}`;
+}

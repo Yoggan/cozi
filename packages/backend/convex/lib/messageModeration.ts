@@ -1,7 +1,8 @@
 import { ConvexError } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { conversationKey } from "./conversationThreads";
 
 const REPORT_EVIDENCE_LIMIT = 20;
 const MESSAGING_UNAVAILABLE = "No se pueden enviar mensajes en esta conversación";
@@ -59,47 +60,71 @@ export async function setBlock(
 
 async function readReportState(
   ctx: QueryCtx | MutationCtx,
-  threadId: Id<"messageThreads">,
+  threadIds: Array<Id<"messageThreads">>,
   reporterId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
-  const [latestReport, source] = await Promise.all([
-    ctx.db
-      .query("messageReports")
-      .withIndex("by_threadId_and_reporterId", (q) =>
-        q.eq("threadId", threadId).eq("reporterId", reporterId),
-      )
-      .order("desc")
-      .first(),
-    ctx.db
-      .query("messages")
-      .withIndex("by_threadId_and_senderId", (q) =>
-        q.eq("threadId", threadId).eq("senderId", counterpartId),
-      )
-      .order("desc")
-      .first(),
+  const key = await conversationKey(ctx, await ctx.db.get(threadIds[0]));
+
+  if (!key) {
+    throw new ConvexError("Conversación no encontrada");
+  }
+
+  const reports = (conversation: string | undefined, status?: "pending" | "reviewed") =>
+    ctx.db.query("messageReports").withIndex("by_conversation_reporter_status", (q) => {
+      const pair = q
+        .eq("conversationKey", conversation)
+        .eq("reporterId", reporterId)
+        .eq("reportedId", counterpartId);
+
+      return status ? pair.eq("status", status) : pair;
+    });
+
+  const [sources, pending, reviewed, legacy] = await Promise.all([
+    Promise.all(
+      threadIds.map((threadId) =>
+        ctx.db
+          .query("messages")
+          .withIndex("by_threadId_and_senderId", (q) =>
+            q.eq("threadId", threadId).eq("senderId", counterpartId),
+          )
+          .order("desc")
+          .first(),
+      ),
+    ),
+    reports(key, "pending").first(),
+    reports(key, "reviewed").order("desc").first(),
+    reports(undefined).first(),
   ]);
 
-  if (latestReport?.status === "pending") {
-    return { status: "pending" as const, source };
+  const source: Doc<"messages"> | undefined = sources
+    .filter((message) => message !== null)
+    .sort((a, b) => b._creationTime - a._creationTime)[0];
+
+  if (pending) {
+    return { status: "pending" as const, source, key };
   }
 
-  if (latestReport && latestReport.sourceMessageId === source?._id) {
-    return { status: "reviewed" as const, source };
+  if (legacy) {
+    return { status: "syncing" as const, source, key };
   }
 
-  return { status: "available" as const, source };
+  if (reviewed && reviewed.sourceMessageId === source?._id) {
+    return { status: "reviewed" as const, source, key };
+  }
+
+  return { status: "available" as const, source, key };
 }
 
 export async function readModerationState(
   ctx: QueryCtx,
-  threadId: Id<"messageThreads">,
+  threadIds: Array<Id<"messageThreads">>,
   viewerId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
   const [blockState, report] = await Promise.all([
     readBlockState(ctx, viewerId, counterpartId),
-    readReportState(ctx, threadId, viewerId, counterpartId),
+    readReportState(ctx, threadIds, viewerId, counterpartId),
   ]);
 
   return {
@@ -112,6 +137,7 @@ export async function readModerationState(
 export async function submitReport(
   ctx: MutationCtx,
   threadId: Id<"messageThreads">,
+  threadIds: Array<Id<"messageThreads">>,
   reporterId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
@@ -119,17 +145,30 @@ export async function submitReport(
     throw new ConvexError("No puedes reportar tu propia cuenta");
   }
 
-  const { status, source } = await readReportState(ctx, threadId, reporterId, counterpartId);
+  const { status, source, key } = await readReportState(ctx, threadIds, reporterId, counterpartId);
+
+  if (status === "syncing") {
+    throw new ConvexError("Estamos actualizando tus reportes. Intenta de nuevo en unos minutos.");
+  }
 
   if (status !== "available") {
     return;
   }
 
-  const evidence = await ctx.db
-    .query("messages")
-    .withIndex("by_thread_created", (q) => q.eq("threadId", threadId))
-    .order("desc")
-    .take(REPORT_EVIDENCE_LIMIT);
+  const rows = await Promise.all(
+    threadIds.map((id) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created", (q) => q.eq("threadId", id))
+        .order("desc")
+        .take(REPORT_EVIDENCE_LIMIT),
+    ),
+  );
+
+  const evidence = rows
+    .flat()
+    .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)
+    .slice(0, REPORT_EVIDENCE_LIMIT);
 
   const evidenceIds = evidence.map((message) => message._id);
 
@@ -138,6 +177,7 @@ export async function submitReport(
   }
 
   await ctx.db.insert("messageReports", {
+    conversationKey: key,
     threadId,
     reporterId,
     reportedId: counterpartId,

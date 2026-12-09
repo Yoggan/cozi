@@ -1,12 +1,13 @@
+import { useConversation } from "@cozi/backend/client/use-conversation";
 import { api } from "@cozi/backend/convex/_generated/api";
-import { Icon } from "@/components/icon";
-import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { Icon } from "@/components/icon";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Spinner, Text, useThemeColor, useToast } from "heroui-native";
-import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Alert, Clipboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,6 +16,7 @@ import { useAppTheme } from "@/contexts/app-theme-context";
 import { authClient } from "@/lib/auth-client";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+
 import { paymentBubbleText } from "../../../shared/payment-bubble";
 
 function formatMessageTime(timestamp: number): string {
@@ -36,7 +38,7 @@ export default function ConversationScreen() {
   const success = useThemeColor("success");
   const successForeground = useThemeColor("success-foreground");
 
-  const thread = useQuery(api.messages.getThread, threadId ? { threadId } : "skip");
+  const thread = useConversation(threadId);
   const sendMessage = useMutation(api.messages.sendMessage);
   const markRead = useMutation(api.messages.markRead);
   const setMuted = useMutation(api.messages.setMuted);
@@ -49,6 +51,12 @@ export default function ConversationScreen() {
   const [isSavingMute, setIsSavingMute] = useState(false);
   const [isModerating, setIsModerating] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [following, setFollowing] = useState(true);
+  const [hasNewItems, setHasNewItems] = useState(false);
+  const newestItem = thread?.timeline.at(-1);
+  const newestId = newestItem?.kind === "message" ? newestItem.messageId : newestItem?.publicId;
+  const previousNewest = useRef<typeof newestId>(undefined);
   // RN's KeyboardAvoidingView misses the keyboard under KeyboardProvider (edge-to-edge),
   // so reserve the keyboard's height here; this screen's bottom is the window's bottom.
   const keyboard = useReanimatedKeyboardAnimation();
@@ -58,18 +66,32 @@ export default function ConversationScreen() {
     height: Math.max(0, -keyboard.height.value - insets.bottom + 12 * keyboard.progress.value),
   }));
 
-  const messageCount = thread?.messages.length ?? 0;
+  const unread = thread?.unreadCount ?? 0;
   const conversationId = thread?.threadId;
 
   useEffect(() => {
-    if (conversationId) {
+    if (conversationId && following && unread > 0) {
       void markRead({ threadId: conversationId });
     }
-  }, [conversationId, markRead, messageCount]);
+  }, [conversationId, following, markRead, unread]);
 
   useEffect(() => {
+    if (!newestId || previousNewest.current === newestId) {
+      return;
+    }
+
+    if (!following && previousNewest.current) {
+      setHasNewItems(true);
+    }
+
+    previousNewest.current = newestId;
+  }, [following, newestId]);
+
+  function jumpToLatest() {
+    setFollowing(true);
+    setHasNewItems(false);
     scrollRef.current?.scrollToEnd({ animated: true });
-  }, [messageCount]);
+  }
 
   const cleaned = draft.trim();
   const canSend = thread?.canSend === true && cleaned.length > 0 && !isSending && !isModerating;
@@ -116,6 +138,7 @@ export default function ConversationScreen() {
     try {
       await sendMessage({ threadId: thread.threadId, text: cleaned });
       setDraft("");
+      jumpToLatest();
     } catch (error) {
       toast.show({
         variant: "danger",
@@ -124,6 +147,11 @@ export default function ConversationScreen() {
     } finally {
       setIsSending(false);
     }
+  }
+
+  function copyMessage(text: string) {
+    Clipboard.setString(text);
+    toast.show({ variant: "success", label: "Mensaje copiado" });
   }
 
   if (thread === undefined) {
@@ -201,52 +229,75 @@ export default function ConversationScreen() {
     <View style={{ flex: 1, backgroundColor: isImmersive ? baseColor : background }}>
       <View className="px-5 pb-2 pt-4">
         <View className="flex-row items-center justify-between gap-3">
-          <Text className="flex-1 text-lg font-semibold text-foreground">
-            {current.counterpartName}
-          </Text>
-          {current.business || current.order?.isBusinessOrder ? (
+          <View className="flex-1">
+            <Text className="text-lg font-semibold text-foreground">{current.counterpartName}</Text>
+            {current.counterpartHandle ? (
+              <Text className="text-sm text-muted">@{current.counterpartHandle}</Text>
+            ) : null}
+          </View>
+          {current.canBlockOrReport || current.business || current.order?.isBusinessOrder ? (
             <Pressable
               accessibilityRole="button"
-              disabled={isSavingMute}
-              hitSlop={8}
-              onPress={() => void toggleMute()}
+              accessibilityLabel="Opciones de conversación"
+              accessibilityState={{ expanded: optionsOpen }}
+              className="size-11 items-center justify-center rounded-full bg-surface"
+              onPress={() => setOptionsOpen(!optionsOpen)}
             >
-              <Text className="text-sm font-medium text-muted">
-                {current.isMuted ? "Quitar silencio" : "Silenciar"}
-              </Text>
+              <Icon name="settings-outline" size={22} color={muted} />
             </Pressable>
           ) : null}
         </View>
-        {current.counterpartHandle ? (
-          <Text className="mt-0.5 text-xs text-muted">@{current.counterpartHandle}</Text>
-        ) : null}
         {!current.order && current.business ? (
           <Text className="mt-1 text-xs text-muted">{current.business.name}</Text>
         ) : null}
-        {current.canBlockOrReport ? (
+        {optionsOpen ? (
           <View className="flex-row flex-wrap items-center gap-x-4">
-            <Pressable
-              accessibilityRole="button"
-              disabled={isModerating}
-              onPress={confirmBlock}
-              className="min-h-11 justify-center"
-            >
-              <Text className="text-sm font-medium text-foreground">{blockLabel}</Text>
-            </Pressable>
-            {current.reportStatus !== "available" ? (
-              <Text accessibilityLiveRegion="polite" className="text-sm text-muted">
-                {current.reportStatus === "pending" ? "Reporte enviado" : "Reporte revisado"}
-              </Text>
-            ) : (
+            {current.business || current.order?.isBusinessOrder ? (
               <Pressable
                 accessibilityRole="button"
-                disabled={isModerating}
-                onPress={confirmReport}
+                disabled={isSavingMute}
                 className="min-h-11 justify-center"
+                onPress={() => void toggleMute()}
               >
-                <Text className="text-sm font-medium text-foreground">Reportar conversación</Text>
+                <Text className="text-sm font-medium text-foreground">
+                  {current.isMuted ? "Quitar silencio" : "Silenciar"}
+                </Text>
               </Pressable>
-            )}
+            ) : null}
+            {current.canBlockOrReport ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={isModerating}
+                  onPress={confirmBlock}
+                  className="min-h-11 justify-center"
+                >
+                  <Text className="text-sm font-medium text-foreground">{blockLabel}</Text>
+                </Pressable>
+                {current.reportStatus !== "available" ? (
+                  <Text accessibilityLiveRegion="polite" className="text-sm text-muted">
+                    {
+                      {
+                        pending: "Reporte enviado",
+                        reviewed: "Reporte revisado",
+                        syncing: "Actualizando reportes…",
+                      }[current.reportStatus]
+                    }
+                  </Text>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={isModerating}
+                    onPress={confirmReport}
+                    className="min-h-11 justify-center"
+                  >
+                    <Text className="text-sm font-medium text-foreground">
+                      Reportar conversación
+                    </Text>
+                  </Pressable>
+                )}
+              </>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -261,61 +312,106 @@ export default function ConversationScreen() {
           paddingHorizontal: 20,
           paddingVertical: 12,
         }}
+        onLayout={() => {
+          if (following) {
+            scrollRef.current?.scrollToEnd({ animated: false });
+          }
+        }}
+        onContentSizeChange={() => {
+          if (following) {
+            scrollRef.current?.scrollToEnd({ animated: false });
+          }
+        }}
+        onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
+          const atBottom = contentSize.height - contentOffset.y - layoutMeasurement.height < 72;
+          setFollowing(atBottom);
+
+          if (atBottom) {
+            setHasNewItems(false);
+          }
+        }}
+        maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
+        scrollEventThrottle={32}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
-        // Keep the latest message visible as the keyboard shrinks the list.
-        onLayout={() => scrollRef.current?.scrollToEnd({ animated: false })}
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
       >
-        {current.order ? (
-          <PaymentBubble
-            order={current.order}
-            onPress={() =>
-              router.push({
-                pathname: "/order/[publicId]",
-                params: { publicId: current.order?.publicId ?? "" },
-              })
-            }
-          />
-        ) : null}
-        {current.messages.length === 0 && !current.order ? (
+        {current.timeline.length === 0 ? (
           <Text className="py-8 text-center text-sm text-muted">Aún no hay mensajes.</Text>
         ) : (
-          current.messages.map((message) => (
-            <View key={message.messageId} className={message.isMine ? "items-end" : "items-start"}>
-              <View
-                className={`max-w-[82%] rounded-2xl px-4 py-2.5 ${
-                  message.isMine ? "bg-success" : "bg-surface"
-                }`}
-                style={
-                  !message.isMine && isImmersive
-                    ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
-                    : undefined
-                }
-              >
-                <Text
-                  className={`text-sm ${
-                    message.isMine ? "text-success-foreground" : "text-foreground"
-                  }`}
-                >
-                  {message.text}
+          current.timeline.map((message, index) => (
+            <Fragment key={message.kind === "transaction" ? message.publicId : message.messageId}>
+              {new Date(current.timeline[index - 1]?.createdAt ?? Number.NaN).toDateString() !==
+              new Date(message.createdAt).toDateString() ? (
+                <Text className="self-center py-1 text-xs font-medium text-muted">
+                  {new Date(message.createdAt).toLocaleDateString("es-MX", { dateStyle: "medium" })}
                 </Text>
-              </View>
-              <Text className="mt-1 px-1 text-[10px] text-muted">
-                {formatMessageTime(message.createdAt)}
-              </Text>
-            </View>
+              ) : null}
+              {message.kind === "transaction" ? (
+                <PaymentBubble
+                  order={{ ...message, kind: message.orderKind }}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/order/[publicId]",
+                      params: { publicId: message.publicId },
+                    })
+                  }
+                />
+              ) : (
+                <View
+                  key={message.messageId}
+                  className={message.isMine ? "items-end" : "items-start"}
+                >
+                  <Pressable
+                    accessibilityActions={[{ name: "copy", label: "Copiar mensaje" }]}
+                    onAccessibilityAction={({ nativeEvent }) => {
+                      if (nativeEvent.actionName === "copy") {
+                        copyMessage(message.text);
+                      }
+                    }}
+                    onLongPress={() => copyMessage(message.text)}
+                    className={`max-w-[82%] rounded-2xl px-4 py-2.5 ${
+                      message.isMine ? "bg-success" : "bg-surface"
+                    }`}
+                    style={
+                      !message.isMine && isImmersive
+                        ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
+                        : undefined
+                    }
+                  >
+                    <Text
+                      className={`text-sm ${
+                        message.isMine ? "text-success-foreground" : "text-foreground"
+                      }`}
+                    >
+                      {message.text}
+                    </Text>
+                  </Pressable>
+                  <Text className="mt-1 px-1 text-xs text-muted">
+                    {formatMessageTime(message.createdAt)}
+                  </Text>
+                </View>
+              )}
+            </Fragment>
           ))
         )}
       </ScrollView>
 
+      {hasNewItems ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={jumpToLatest}
+          className="min-h-11 self-center justify-center px-4"
+        >
+          <Text className="text-sm font-semibold text-foreground">Ver lo nuevo</Text>
+        </Pressable>
+      ) : null}
+
       {current.canSend ? (
         <View
-          className="flex-row items-end gap-2 border-t border-border px-4 pt-2"
-          style={[
-            { paddingBottom: Math.max(insets.bottom, 12) },
-            isImmersive ? { borderTopColor: cardBorder } : undefined,
-          ]}
+          className="flex-row items-end gap-2 px-4 pt-2"
+          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
         >
           <TextInput
             accessibilityLabel="Mensaje"
@@ -328,7 +424,7 @@ export default function ConversationScreen() {
             underlineColorAndroid="transparent"
             multiline
             maxLength={1000}
-            className="flex-1 rounded-2xl bg-surface px-4 py-3 text-sm text-foreground"
+            className="min-h-11 flex-1 rounded-3xl bg-surface px-4 py-3 text-sm text-foreground"
             style={{ maxHeight: 112, color: isImmersive ? "#FFFFFF" : undefined }}
           />
           <Pressable

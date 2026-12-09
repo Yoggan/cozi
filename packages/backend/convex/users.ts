@@ -7,10 +7,14 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { isBusinessEmail } from "./lib/email";
-import { claimHandle, consumeReservation, setUserHandle, userReservation } from "./lib/handles";
-import { HANDLE_PATTERN, handleBase, normalizeHandle } from "./lib/identifiers";
+import { setUserHandle } from "./lib/handles";
+import { HANDLE_PATTERN, normalizeHandle } from "./lib/identifiers";
+import { sendMinimumCents } from "./lib/p2pAmount";
 import { BUSINESS_PROMPT_TRANSITIONS, canTransition } from "./lib/stateMachines";
 import { isStorageReferenced } from "./lib/storage";
+
+const HANDLE_PICKER_REQUIRED =
+  "Para elegir tu @handle, actualiza Cozi o inicia sesión en la web con la misma cuenta.";
 
 // Cuentas anteriores al onboarding no lo ven; las nuevas sí.
 const ONBOARDING_LAUNCH_AT = Date.UTC(2026, 10, 22);
@@ -67,11 +71,13 @@ async function getReceivingAccounts(ctx: QueryCtx, userId: Id<"users">) {
 
 /**
  * Crea el perfil de dominio en el primer uso. Better Auth guarda la identidad;
- * aquí solo enlazamos `authUserId` y reservamos el @handle.
+ * aquí enlazamos `authUserId` y guardamos el @handle que el usuario elige.
  */
 export const ensureProfile = mutation({
   args: {
     accountType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
+    handle: v.optional(v.string()),
+    supportsHandlePicker: v.optional(v.literal(true)),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -80,27 +86,26 @@ export const ensureProfile = mutation({
       throw new ConvexError("Inicia sesión para continuar");
     }
 
+    const requested = args.handle?.trim().replace(/^@/, "").toLowerCase();
+
+    if (requested !== undefined && !HANDLE_PATTERN.test(requested)) {
+      throw new ConvexError("El @handle debe tener 3-20 letras, números o guiones bajos");
+    }
+
     const existing = await findUserByAuthId(ctx, identity.subject);
+    const currentHandle = existing ? await readHandle(ctx, existing._id) : null;
 
-    if (existing) {
-      const currentHandle = await readHandle(ctx, existing._id);
-
-      if (currentHandle) {
-        return { userId: existing._id, handle: currentHandle, created: false };
-      }
+    if (!currentHandle && requested === undefined && !args.supportsHandlePicker) {
+      throw new ConvexError(HANDLE_PICKER_REQUIRED);
     }
 
     const now = Date.now();
-    const reservation = await userReservation(ctx, identity, now);
-
-    const handle =
-      reservation?.handle ?? (await claimHandle(ctx, handleBase(identity.name, identity.email)));
 
     const userId =
       existing?._id ??
       (await ctx.db.insert("users", {
         authUserId: identity.subject,
-        displayName: identity.name?.trim() || identity.email?.split("@")[0] || handle,
+        displayName: identity.name?.trim() || identity.email?.split("@")[0] || "Cozi",
         phoneVerified: false,
         businessPromptState: isBusinessEmail(identity.email) ? "pending" : undefined,
         accountType: args.accountType ?? "personal",
@@ -108,16 +113,11 @@ export const ensureProfile = mutation({
         updatedAt: now,
       }));
 
-    await ctx.db.insert("handles", {
-      handle,
-      ownerType: "user",
-      userId,
-      createdAt: now,
-    });
-
-    if (reservation) {
-      await consumeReservation(ctx, reservation);
+    if (requested !== undefined) {
+      await setUserHandle(ctx, userId, identity, requested, now);
     }
+
+    const handle = requested ?? currentHandle;
 
     return { userId, handle, created: !existing };
   },
@@ -259,6 +259,10 @@ export const completeOnboarding = mutation({
       throw new ConvexError("Completa tu perfil antes de continuar");
     }
 
+    if (!(await readHandle(ctx, user._id))) {
+      throw new ConvexError(HANDLE_PICKER_REQUIRED);
+    }
+
     if (user.onboardingCompletedAt !== undefined) {
       return;
     }
@@ -305,6 +309,7 @@ export const finishOnboarding = mutation({
   handler: async (ctx, args): Promise<null> => {
     const { userId }: { userId: Id<"users"> } = await ctx.runMutation(api.users.ensureProfile, {
       accountType: args.accountType,
+      handle: args.handle,
     });
 
     const user = await ctx.db.get(userId);
@@ -315,7 +320,6 @@ export const finishOnboarding = mutation({
 
     await ctx.runMutation(api.users.updateProfile, {
       displayName: args.displayName,
-      handle: args.handle,
     });
 
     if (args.accountType === "business") {
@@ -388,6 +392,7 @@ export const findByHandle = query({
       displayName: user.displayName,
       isSelf: user.authUserId === identity.subject,
       canReceive,
+      sendMinimumCents: sendMinimumCents(identity.subject, user._id),
     };
   },
 });
@@ -434,7 +439,7 @@ type ProfilePatch = {
   updatedAt: number;
 };
 
-/** Editar nombre, @handle, teléfono o bio. */
+/** Editar nombre, teléfono o bio. */
 export const updateProfile = mutation({
   args: {
     displayName: v.optional(v.string()),
@@ -487,14 +492,11 @@ export const updateProfile = mutation({
       patch.bio = bio || undefined;
     }
 
-    if (args.handle !== undefined) {
-      const next = normalizeHandle(args.handle);
-
-      if (!HANDLE_PATTERN.test(next)) {
-        throw new ConvexError("El @handle debe tener 3-20 letras, números o guiones bajos");
-      }
-
-      await setUserHandle(ctx, user._id, identity, next, patch.updatedAt);
+    if (
+      args.handle !== undefined &&
+      normalizeHandle(args.handle) !== (await readHandle(ctx, user._id))
+    ) {
+      throw new ConvexError("Tu @handle es permanente");
     }
 
     await ctx.db.patch(user._id, patch);

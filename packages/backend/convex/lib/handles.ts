@@ -56,7 +56,7 @@ export async function consumeReservation(ctx: MutationCtx, reservation: Doc<"wai
   await ctx.db.patch("waitlist", reservation._id, { reservationExpiresAt: undefined });
 }
 
-/** Update the registry row in place so contacts keep pointing to the same account. */
+/** Claim a permanent handle. Retrying with the same handle is safe. */
 export async function setUserHandle(
   ctx: MutationCtx,
   userId: Id<"users">,
@@ -73,23 +73,20 @@ export async function setUserHandle(
     return;
   }
 
+  if (current) {
+    throw new ConvexError("Tu @handle es permanente");
+  }
+
   const [taken, reservation] = await Promise.all([
     findHandle(ctx, handle),
     activeHandleReservation(ctx, handle, now),
   ]);
 
-  if (
-    (taken && taken.userId !== userId) ||
-    (reservation && !ownsReservation(identity, reservation))
-  ) {
+  if (taken || (reservation && !ownsReservation(identity, reservation))) {
     throw new ConvexError("Ese @handle ya está ocupado");
   }
 
-  if (current) {
-    await ctx.db.patch("handles", current._id, { handle });
-  } else {
-    await ctx.db.insert("handles", { handle, ownerType: "user", userId, createdAt: now });
-  }
+  await ctx.db.insert("handles", { handle, ownerType: "user", userId, createdAt: now });
 
   if (reservation) {
     await consumeReservation(ctx, reservation);

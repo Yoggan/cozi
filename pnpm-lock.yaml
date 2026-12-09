@@ -587,6 +587,9 @@ importers:
       qrcode-generator:
         specifier: ^2.0.4
         version: 2.0.4
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -600,6 +603,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.0
       convex-test:
         specifier: ^0.0.73
         version: 0.0.73(convex@1.50.0(react@19.3.1))

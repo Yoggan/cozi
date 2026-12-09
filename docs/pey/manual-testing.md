@@ -23,9 +23,9 @@ Only a `verified` account can receive. Until B has one, A's charge fails with "E
 
 ## 3. Send and pay
 
-Sends have a **$10 MXN minimum** (`MIN_AMOUNT_CENTS` in `packages/backend/convex/p2p.ts`), so Pey's usual $0.01 test amount isn't possible here. Send $10. With the test CLABE, that $10 is gone. With a real CLABE you own, it comes back to you.
+Sends normally have a **$10 MXN minimum**. To test a **$0.01 MXN** send, set `COZI_ONE_CENT_TEST_PAIR` in the target Convex deployment to `<payer authUserId>:<recipient users document ID>`. Use a mobile build with support for the configured minimum. Only that sender and recipient pair gets the lower minimum. Remove the setting when you finish. Payments to Pey's test CLABE are non-refundable.
 
-1. On A, tap **Enviar** on Inicio, enter `@B` and $10, and confirm. The app opens the order, which expires 30 minutes after the first charge.
+1. On A, tap **Enviar** on Inicio, enter `@B` and the test amount, and confirm. The app opens the order, which expires 30 minutes after the first charge.
 2. Pay with one of these:
    - **Código QR** (try this first): tap **Mostrar QR** and scan it from a CoDi-enabled bank app on another device.
    - **Al celular**: check **Celular de quien paga** (prefilled with A's phone), tap **Enviar cobro CoDi**, and approve the request in A's bank app.

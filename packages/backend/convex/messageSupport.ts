@@ -1,9 +1,36 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { canTransition, MESSAGE_REPORT_TRANSITIONS } from "./lib/stateMachines";
+
+import { conversationKey } from "./lib/conversationThreads";
+
+export const backfillReportKeys = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const batchSize = 64;
+
+    const reports = await ctx.db
+      .query("messageReports")
+      .withIndex("by_conversation_reporter_status", (q) => q.eq("conversationKey", undefined))
+      .take(batchSize);
+
+    await Promise.all(
+      reports.map(async (report) => {
+        const thread = await ctx.db.get(report.threadId);
+        const key = await conversationKey(ctx, thread);
+        await ctx.db.patch(report._id, { conversationKey: key ?? report.threadId });
+      }),
+    );
+
+    if (reports.length === batchSize) {
+      await ctx.scheduler.runAfter(0, internal.messageSupport.backfillReportKeys, {});
+    }
+  },
+});
 
 const REVIEW_QUEUE_LIMIT = 10;
 
@@ -34,7 +61,18 @@ export const listPendingReports = query({
 
     return await Promise.all(
       reports.map(async (report) => {
-        const messages = await Promise.all(report.evidenceIds.map((id) => ctx.db.get(id)));
+        const [thread, messages] = await Promise.all([
+          ctx.db.get(report.threadId),
+          Promise.all(report.evidenceIds.map((id) => ctx.db.get(id))),
+        ]);
+
+        const key = await conversationKey(ctx, thread);
+
+        const messageKeys = await Promise.all(
+          messages.map(async (message) =>
+            message ? conversationKey(ctx, await ctx.db.get(message.threadId)) : null,
+          ),
+        );
 
         return {
           reportId: report._id,
@@ -43,8 +81,8 @@ export const listPendingReports = query({
           reportedId: report.reportedId,
           evidence: messages
             .filter(
-              (message): message is Doc<"messages"> =>
-                message !== null && message.threadId === report.threadId,
+              (message, index): message is Doc<"messages"> =>
+                message !== null && messageKeys[index] === key,
             )
             .map((message) => ({
               messageId: message._id,

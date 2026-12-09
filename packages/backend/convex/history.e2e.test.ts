@@ -295,6 +295,18 @@ describe("history pagination", () => {
     expect(budgetedFirst.page).toEqual([]);
     expect(budgetedFirst.isDone).toBe(false);
 
+    const scan = (cursor: string | null, maximumRowsRead: number) =>
+      owner.client.query(api.p2p.listScannedActivityPage, {
+        search: "cafe",
+        paginationOpts: { numItems: 20, cursor, maximumRowsRead },
+      });
+
+    const firstScan = await scan(null, 10);
+    expect(firstScan.page).toEqual([{ scanCursor: null, matched: false }]);
+
+    const scanned = await scan(firstScan.continueCursor, 1000);
+    expect(scanned.page.at(-1)).toEqual({ scanCursor: firstScan.continueCursor, matched: true });
+
     let cursor: string | null = budgetedFirst.continueCursor;
     let isDone = budgetedFirst.isDone;
     const found: Array<string> = [];

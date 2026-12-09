@@ -21,7 +21,7 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { getErrorMessage } from "@/lib/errors";
-import { parseAmountToCents } from "@/lib/money";
+import { formatMxn, parseAmountToCents } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 
 type RecipientLookup = {
@@ -135,12 +135,19 @@ export default function SendScreen() {
   const savedContact = contactData?.saved.find((contact) => contact.handle === cleanRecipient);
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
+  const recipientEligible = recipientLookup?.canReceive === true && !recipientLookup.isSelf;
+  const minimumCents = recipientLookup?.sendMinimumCents ?? 1000;
+  const amountBelowMinimum = amountCents !== null && amountCents < minimumCents;
+  const invalidAmount = amountText.trim() !== "" && amountCents === null;
+
+  const amountHint = invalidAmount
+    ? "Ingresa un monto válido, por ejemplo 10.50."
+    : amountBelowMinimum
+      ? `Ingresa al menos ${formatMxn(minimumCents)} MXN para continuar.`
+      : `Envío mínimo: ${formatMxn(minimumCents)} MXN`;
+
   const canSubmit =
-    Boolean(recipientLookup?.canReceive) &&
-    !recipientLookup?.isSelf &&
-    amountCents !== null &&
-    amountCents >= 1000 &&
-    !isSubmitting;
+    recipientEligible && amountCents !== null && !amountBelowMinimum && !isSubmitting;
 
   function handleRecipientChange(value: string) {
     setRecipient(value);
@@ -211,7 +218,7 @@ export default function SendScreen() {
 
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 20 }}>
         <View style={{ width: "100%", maxWidth: 460, alignSelf: "center" }}>
-          <PaymentHeader title="Enviar dinero" onBack={() => router.back()} />
+          <PaymentHeader modal title="Enviar dinero" onBack={() => router.back()} />
         </View>
       </View>
 
@@ -304,6 +311,18 @@ export default function SendScreen() {
             </View>
 
             <HeroAmount value={amountText} onChangeText={setAmountText} />
+            {recipientEligible ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{
+                  color: invalidAmount || amountBelowMinimum ? theme.dangerText : theme.caption,
+                  textAlign: "center",
+                  fontSize: 13,
+                }}
+              >
+                {amountHint}
+              </Text>
+            ) : null}
             <QuickAmountPicker
               amountCents={amountCents}
               onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}

@@ -91,7 +91,7 @@ export default function ProfileScreen() {
           >
             {profile.displayName}
           </Text>
-          <Text className="mt-0.5 text-sm text-muted" style={textSecondary}>
+          <Text className="mt-0.5 text-sm text-muted" style={textSecondary} testID="profile-handle">
             @{profile.handle ?? "cozi"}
           </Text>
           {profile.phone ? (

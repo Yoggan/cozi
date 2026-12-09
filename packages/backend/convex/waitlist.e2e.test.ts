@@ -57,13 +57,15 @@ it("holds a handle after email confirmation and lets only the verified owner cla
 
   const unverified = t.withIdentity({ subject: "other", email, emailVerified: false });
   expect(await unverified.query(api.waitlist.getReservedHandle, { now })).toBeNull();
-  const profile = await unverified.mutation(api.users.ensureProfile, {});
-  expect(profile.handle).not.toBe(handle);
-  await expect(unverified.mutation(api.users.updateProfile, { handle })).rejects.toThrow("ocupado");
+  await expect(unverified.mutation(api.users.ensureProfile, { handle })).rejects.toThrow("ocupado");
+  await unverified.mutation(api.users.ensureProfile, { supportsHandlePicker: true });
   await expect(
     unverified.mutation(api.businesses.create, { name: "Tienda de prueba", handle }),
   ).rejects.toThrow("ocupado");
-  expect(await matching.mutation(api.users.ensureProfile, {})).toMatchObject({ handle });
+  expect(
+    await matching.mutation(api.users.ensureProfile, { supportsHandlePicker: true }),
+  ).toMatchObject({ handle: null });
+  expect(await matching.mutation(api.users.ensureProfile, { handle })).toMatchObject({ handle });
   expect(await matching.query(api.waitlist.getReservedHandle, { now })).toBeNull();
 });
 
@@ -103,7 +105,7 @@ it("lets a password account prefill its reservation after proving ownership of t
   expect(await owner.mutation(api.waitlist.claim, { token })).toBe("invalid");
 });
 
-it("changes an existing password profile's handle without replacing its registry row", async () => {
+it("keeps an existing profile's handle when it opens a reservation link", async () => {
   const { t, tokens } = setup();
   const email = "ana@example.com";
   const handle = "ana_cozi";
@@ -129,10 +131,10 @@ it("changes an existing password profile's handle without replacing its registry
   await t.action(api.waitlist.join, { email, handle });
   const [token] = tokens;
   expect(await t.mutation(api.waitlist.confirm, { token })).toBe("confirmed");
-  await expect(client.mutation(api.users.updateProfile, { handle })).rejects.toThrow("ocupado");
+  await expect(client.mutation(api.users.updateProfile, { handle })).rejects.toThrow("permanente");
 
-  expect(await client.mutation(api.waitlist.claim, { token })).toBe("claimed");
-  expect(await client.query(api.users.getMe)).toMatchObject({ handle });
+  expect(await client.mutation(api.waitlist.claim, { token })).toBe("permanent");
+  expect(await client.query(api.users.getMe)).toMatchObject({ handle: "ana_inicial" });
   expect(await registryId()).toBe(before);
 });
 

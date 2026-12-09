@@ -1,6 +1,6 @@
-import { api } from "@cozi/backend/convex/_generated/api";
+import { FilterPill } from "@/components/filter-pill";
+import { tabBarClearance } from "@/components/glass-tab-bar";
 import { Icon } from "@/components/icon";
-import { usePaginatedQuery } from "convex-helpers/react";
 import { useFonts } from "expo-font";
 import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
@@ -17,9 +17,8 @@ import { ActivityRow } from "@/components/activity-row";
 import type { ActivityItem } from "@/components/activity-row";
 import { Container } from "@/components/container";
 import { searchIcon, searchLightIcon } from "@/lib/svg-xml";
+import { useActivityPages } from "@/lib/use-activity-pages";
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
-
-const PAGE_SIZE = 20;
 
 const FILTERS = [
   { id: "all", label: "Todo", args: {} },
@@ -73,7 +72,7 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
     <Container
       className="px-4"
       style={[
-        { paddingTop: insets.top, paddingBottom: insets.bottom + 96 },
+        { paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) },
         palette.canvas ? { backgroundColor: palette.canvas } : undefined,
       ]}
     >
@@ -135,17 +134,16 @@ export default function ActivityScreen() {
   const filterArgs = FILTERS.find((option) => option.id === filter)?.args ?? {};
   const queryArgs = activeSearch ? { ...filterArgs, search: activeSearch } : filterArgs;
 
-  const { results, status, loadMore } = usePaginatedQuery(api.p2p.listActivityPage, queryArgs, {
-    initialNumItems: PAGE_SIZE,
-  });
-
   const palette = useCoziGlassPalette();
   const offline = network.isConnected === false || network.isInternetReachable === false;
+  const hasActiveQuery = filter !== "all" || activeSearch !== "";
+  const { results, status, requestMore, scanPaused } = useActivityPages(queryArgs, offline);
+
   const loading = status === "LoadingFirstPage";
   const exhausted = status === "Exhausted";
-  const hasActiveQuery = filter !== "all" || activeSearch !== "";
   const isEmpty = exhausted && results.length === 0 && !hasActiveQuery && !searchOpen;
   const canSearch = searchOpen || (!loading && !isEmpty);
+  const scanningSearch = hasActiveQuery && !exhausted && !scanPaused && results.length === 0;
 
   const groups = groupByDay(results);
 
@@ -257,32 +255,15 @@ export default function ActivityScreen() {
             </View>
           ) : null}
           <View className="flex-row flex-wrap gap-2">
-            {FILTERS.map(({ id, label }) => {
-              const selected = filter === id;
-
-              return (
-                <Pressable
-                  key={id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  className="min-h-9 justify-center rounded-full border px-4 py-2"
-                  hitSlop={{ top: 4, bottom: 4 }}
-                  style={
-                    selected
-                      ? { backgroundColor: palette.accent.softHex, borderColor: "transparent" }
-                      : palette.glassStyle
-                  }
-                  onPress={() => setFilter(id)}
-                >
-                  <Text
-                    className="text-[15px] leading-[18px]"
-                    style={[semibold, { color: selected ? palette.selectedText : palette.muted }]}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {FILTERS.map(({ id, label }) => (
+              <FilterPill
+                key={id}
+                label={label}
+                selected={filter === id}
+                textStyle={semibold}
+                onPress={() => setFilter(id)}
+              />
+            ))}
           </View>
         </View>
       ) : null}
@@ -314,19 +295,14 @@ export default function ActivityScreen() {
         </View>
       ) : null}
 
-      {!isEmpty && !loading && !exhausted && rows.length === 0 ? (
-        <View className="items-center gap-2 py-10">
-          <Text
-            accessibilityRole="header"
-            className="text-center text-base"
-            style={[semibold, { color: palette.text }]}
-          >
-            Sin coincidencias en los movimientos revisados
-          </Text>
-          <Text className="text-center text-sm" style={{ color: palette.muted }}>
-            Aún hay movimientos anteriores por revisar. Carga más para seguir buscando.
-          </Text>
-        </View>
+      {scanningSearch && !loading && !offline ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          className="py-10 text-center text-sm"
+          style={{ color: palette.muted }}
+        >
+          Buscando en tus movimientos…
+        </Text>
       ) : null}
 
       {!isEmpty && exhausted && rows.length === 0 ? (
@@ -359,7 +335,7 @@ export default function ActivityScreen() {
       className="px-4"
       isScrollable={false}
       style={[
-        { paddingTop: insets.top, paddingBottom: insets.bottom + 80 },
+        { paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) },
         palette.canvas ? { backgroundColor: palette.canvas } : undefined,
       ]}
     >
@@ -369,15 +345,33 @@ export default function ActivityScreen() {
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        onEndReached={hasActiveQuery && results.length > 0 && !scanPaused ? requestMore : undefined}
         ListHeaderComponent={header}
         ListFooterComponent={
-          status === "CanLoadMore" || status === "LoadingMore" ? (
+          scanPaused ? (
+            <Button
+              variant="secondary"
+              isDisabled={offline}
+              onPress={requestMore}
+              className="mt-4 self-start"
+            >
+              <Button.Label>Seguir buscando en movimientos anteriores</Button.Label>
+            </Button>
+          ) : hasActiveQuery && status === "LoadingMore" && !scanningSearch ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="py-4 text-center text-sm"
+              style={{ color: palette.muted }}
+            >
+              Buscando más movimientos…
+            </Text>
+          ) : !hasActiveQuery && (status === "CanLoadMore" || status === "LoadingMore") ? (
             <Button
               variant="secondary"
               className="mt-4 self-start border"
               style={palette.glassStyle}
               isDisabled={offline || status === "LoadingMore"}
-              onPress={() => loadMore(PAGE_SIZE)}
+              onPress={requestMore}
             >
               <Button.Label style={{ color: palette.text }}>
                 {status === "LoadingMore" ? "Cargando…" : "Cargar más movimientos"}

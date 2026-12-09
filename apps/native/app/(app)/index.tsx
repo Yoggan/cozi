@@ -1,3 +1,5 @@
+import { tabBarClearance } from "@/components/glass-tab-bar";
+import { paymentLink } from "@/lib/cobro-links";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
@@ -179,6 +181,12 @@ function PersonalHome() {
   const insets = useSafeAreaInsets();
   const { isImmersive, backdrop, baseColor, cardColor, cardBorder, accent } = useAppTheme();
   const activity = useQuery(api.p2p.listActivity, { limit: 4 });
+
+  const bankAccounts = useQuery(
+    api.users.listBankAccounts,
+    profile.hasPendingBankAccount ? {} : "skip",
+  );
+
   const success = useThemeColor("success");
   const successForeground = useThemeColor("success-foreground");
   const foreground = useThemeColor("foreground");
@@ -192,7 +200,6 @@ function PersonalHome() {
   const firstName = profile.displayName.split(/\s+/)[0] ?? profile.displayName;
 
   const scrollY = useSharedValue(0);
-  const movimientosPress = usePressScale();
 
   const onScroll = useAnimatedScrollHandler((event) => {
     scrollY.value = event.contentOffset.y;
@@ -207,12 +214,22 @@ function PersonalHome() {
     return { transform: [{ translateY }, { scale }] };
   });
 
+  function openReceivingAccount() {
+    const pendingAccount = bankAccounts?.find((account) => account.status === "pending");
+
+    if (pendingAccount) {
+      router.push({ pathname: "/bank-account-status", params: { id: pendingAccount._id } });
+    } else {
+      router.push("/profile");
+    }
+  }
+
   async function shareHandle() {
     if (!profile.handle) {
       return;
     }
 
-    await Share.share({ message: `Págame en Cozi: @${profile.handle}` });
+    await Share.share({ message: `Págame en Cozi: ${paymentLink(profile.handle)}` });
   }
 
   function copyHandle() {
@@ -254,7 +271,7 @@ function PersonalHome() {
           showsVerticalScrollIndicator={false}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{
-            paddingBottom: Math.max(insets.bottom, 16) + 96,
+            paddingBottom: tabBarClearance(insets.bottom),
           }}
         >
           {/* Full-bleed hero with seamless fade into baseColor */}
@@ -267,6 +284,7 @@ function PersonalHome() {
             <View className="flex-row items-center px-4">
               <Pressable
                 accessibilityLabel="Perfil y cuentas"
+                testID="home-account"
                 onPress={() => router.push("/profile")}
               >
                 <AccountsAvatar size="sm" />
@@ -274,7 +292,7 @@ function PersonalHome() {
             </View>
 
             {/* Centered Hero */}
-            <Animated.View entering={ENTER} className="items-center px-6 pt-12">
+            <Animated.View entering={ENTER} className="items-center px-6 pt-5">
               <Text style={{ color: "rgba(255,255,255,0.85)" }} className="text-sm font-medium">
                 Personal · MXN
               </Text>
@@ -282,7 +300,9 @@ function PersonalHome() {
                 <Text
                   style={{ color: "#FFFFFF" }}
                   className="mt-1 text-4xl font-bold tracking-tight"
-                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  numberOfLines={2}
                 >
                   @{profile.handle ?? "cozi"}
                 </Text>
@@ -293,49 +313,15 @@ function PersonalHome() {
                   CoDi · Sin compartir tu CLABE
                 </Text>
               </View>
-
-              {/* Center glass pill */}
-              <Pressable
-                onPress={() => router.push("/activity")}
-                onPressIn={movimientosPress.onPressIn}
-                onPressOut={movimientosPress.onPressOut}
-              >
-                <Animated.View
-                  style={[
-                    {
-                      marginTop: 22,
-                      paddingHorizontal: 20,
-                      paddingVertical: 8,
-                      borderRadius: 999,
-                      backgroundColor: "rgba(255, 255, 255, 0.22)",
-                      borderWidth: 1,
-                      borderColor: "rgba(255, 255, 255, 0.18)",
-                    },
-                    movimientosPress.style,
-                  ]}
-                >
-                  <Text style={{ color: "#FFFFFF" }} className="text-xs font-semibold">
-                    Movimientos
-                  </Text>
-                </Animated.View>
-              </Pressable>
             </Animated.View>
 
-            {/* 3 Glassmorphic Circular Actions */}
-            <Animated.View entering={ENTER.delay(40)} className="mt-8 flex-row justify-evenly px-4">
+            {/* Payment actions */}
+            <Animated.View entering={ENTER.delay(40)} className="mt-5 flex-row justify-evenly px-4">
               <GlassAction icon="arrow-up" label="Enviar" onPress={() => router.push("/send")} />
               <GlassAction
                 icon="arrow-down"
                 label="Cobrar"
                 onPress={() => router.push("/request")}
-              />
-              <GlassAction
-                icon="business-outline"
-                label="Cuenta"
-                testID="home-account"
-                onPress={() =>
-                  router.push(profile.hasPendingBankAccount ? "/bank-account-status" : "/profile")
-                }
               />
             </Animated.View>
           </View>
@@ -390,9 +376,8 @@ function PersonalHome() {
                 </View>
 
                 <Pressable
-                  onPress={() =>
-                    router.push(profile.hasPendingBankAccount ? "/bank-account-status" : "/profile")
-                  }
+                  disabled={profile.hasPendingBankAccount && bankAccounts === undefined}
+                  onPress={openReceivingAccount}
                   style={{
                     marginTop: 16,
                     backgroundColor: "#FFFFFF",
@@ -537,10 +522,14 @@ function PersonalHome() {
   return (
     <Container
       className="px-4"
-      style={{ paddingTop: insets.top, paddingBottom: insets.bottom + 80 }}
+      style={{ paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) }}
     >
       <View className="flex-row items-center gap-3 pb-6 pt-4">
-        <Pressable onPress={() => router.push("/profile")}>
+        <Pressable
+          testID="home-account"
+          accessibilityLabel="Perfil y cuentas"
+          onPress={() => router.push("/profile")}
+        >
           <Avatar size="md" color="success">
             <Avatar.Fallback>{initials(profile.displayName)}</Avatar.Fallback>
           </Avatar>
@@ -591,9 +580,8 @@ function PersonalHome() {
 
       {!profile.hasReceivingAccount ? (
         <Pressable
-          onPress={() =>
-            router.push(profile.hasPendingBankAccount ? "/bank-account-status" : "/profile")
-          }
+          disabled={profile.hasPendingBankAccount && bankAccounts === undefined}
+          onPress={openReceivingAccount}
           className="mt-4 flex-row items-center gap-3 rounded-2xl bg-surface-secondary p-4"
         >
           <Icon
@@ -653,8 +641,6 @@ function PersonalHome() {
           ))
         )}
       </View>
-
-      <View style={{ height: 100 }} />
     </Container>
   );
 }

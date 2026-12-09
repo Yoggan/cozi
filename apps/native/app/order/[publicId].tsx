@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Button, Chip, Spinner, Text, useThemeColor, useToast } from "heroui-native";
 import { Icon } from "@/components/icon";
-import { Alert, View } from "react-native";
+import { Alert, Clipboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CodiPayment } from "@/components/codi-payment";
@@ -15,6 +15,7 @@ import { BusinessOrderActivity, OrderRefund } from "@/components/order-refund";
 import { PaymentHeader } from "@/components/payment-controls";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { getErrorMessage } from "@/lib/errors";
+import { orderCodi } from "@/lib/order-codi";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 import { refundStatus } from "../../../shared/refund-order";
@@ -62,6 +63,25 @@ function formatDate(timestamp: number): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function CopyReferenceButton({ publicId }: { publicId: string }) {
+  const { toast } = useToast();
+  const muted = useThemeColor("muted");
+
+  return (
+    <Button
+      accessibilityLabel="Copiar referencia"
+      variant="ghost"
+      isIconOnly
+      onPress={() => {
+        Clipboard.setString(publicId);
+        toast.show({ variant: "success", label: "Referencia copiada" });
+      }}
+    >
+      <Icon name="copy-outline" size={18} color={muted} />
+    </Button>
+  );
 }
 
 export default function OrderScreen() {
@@ -212,9 +232,7 @@ export default function OrderScreen() {
       !hasSettlementException &&
       (businessOrder.status === "draft" || businessOrder.status === "awaiting_payment");
 
-    const canPay =
-      !hasSettlementException &&
-      (businessOrder.status === "draft" || businessOrder.status === "awaiting_payment");
+    const businessCodi = orderCodi(businessOrder, isBusinessSeller);
 
     const customer =
       [
@@ -242,9 +260,12 @@ export default function OrderScreen() {
           <Text className="mt-4 text-sm text-muted">
             {businessOrder.business?.name ?? "Pedido del negocio"}
           </Text>
-          <Text className="mt-1 text-base font-semibold text-foreground">
-            Pedido {businessOrder.publicId}
-          </Text>
+          <View className="flex-row items-center">
+            <Text className="shrink text-center text-base font-semibold text-foreground">
+              Pedido {businessOrder.publicId}
+            </Text>
+            <CopyReferenceButton publicId={businessOrder.publicId} />
+          </View>
           <Text className="mt-2 text-sm text-muted">
             {businessPaid ? "Pago original" : "Total del pedido"}
           </Text>
@@ -390,26 +411,30 @@ export default function OrderScreen() {
               entregar o reembolsar y no generes otro cobro.
             </Text>
           </View>
+        ) : businessExpired && businessCodi.kind === "confirming" ? (
+          <View className="mt-6">
+            <CodiPayment orderId={businessOrder.orderId} state={businessCodi} />
+          </View>
         ) : businessExpired ? (
           <View className="mt-6 gap-3">
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">
-                {isBusinessSeller && businessOrder.canRenew
+                {businessCodi.kind === "charge"
                   ? "Este pedido expiró. Renueva el cobro para seguir cobrando."
                   : isBusinessSeller
                     ? "Este pedido expiró. Crea un pedido nuevo para volver a cobrar."
                     : "Este pedido expiró. Pide al negocio que lo renueve."}
               </Text>
             </View>
-            {isBusinessSeller && businessOrder.canRenew ? (
-              <CodiPayment orderId={businessOrder.orderId} payment={businessOrder.payment} renew />
+            {businessCodi.kind === "charge" ? (
+              <CodiPayment orderId={businessOrder.orderId} state={businessCodi} />
             ) : null}
           </View>
-        ) : canPay ? (
+        ) : businessCodi.kind !== "closed" ? (
           <View className="mt-6">
             <CodiPayment
               orderId={businessOrder.orderId}
-              payment={businessOrder.payment}
+              state={businessCodi}
               isPayer={!isBusinessSeller}
             />
           </View>
@@ -582,6 +607,7 @@ export default function OrderScreen() {
   const isExpired = current.status === "expired";
   const isIncoming = current.direction === "in";
   const isRequest = current.kind === "request";
+  const personalCodi = orderCodi(current, isIncoming && isRequest);
 
   const counterpart = current.counterpartHandle
     ? `@${current.counterpartHandle}`
@@ -671,6 +697,15 @@ export default function OrderScreen() {
             {order.note}
           </Text>
         </View>
+        <View className="flex-row items-center justify-between gap-4">
+          <Text className="text-sm text-muted">Referencia</Text>
+          <View className="shrink flex-row items-center">
+            <Text className="shrink text-right text-sm font-medium text-foreground">
+              {order.publicId}
+            </Text>
+            <CopyReferenceButton publicId={order.publicId} />
+          </View>
+        </View>
         <View className="flex-row justify-between">
           <Text className="text-sm text-muted">Creado</Text>
           <Text className="text-sm font-medium text-foreground">{formatDate(order.createdAt)}</Text>
@@ -707,41 +742,32 @@ export default function OrderScreen() {
         </View>
       ) : (
         <View className="mt-6 gap-3">
-          {isExpired && current.unresolvedPaymentId ? (
-            <CodiPayment
-              orderId={current.orderId}
-              payment={current.payment}
-              unresolvedPaymentId={current.unresolvedPaymentId}
-            />
+          {isExpired && personalCodi.kind === "confirming" ? (
+            <CodiPayment orderId={current.orderId} state={personalCodi} />
           ) : isExpired ? (
             <>
               <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
                 <Text className="text-center text-sm text-muted">
-                  {isIncoming && isRequest && current.canRenew
+                  {personalCodi.kind === "charge"
                     ? "Este cobro expiró. Renueva el cobro para seguir cobrando."
                     : isIncoming
                       ? "Este cobro expiró. Crea un cobro nuevo para volver a cobrar."
                       : "Este cobro expiró. Pide a quien te cobró que lo renueve."}
                 </Text>
               </View>
-              {isIncoming && isRequest && current.canRenew ? (
-                <CodiPayment orderId={current.orderId} payment={current.payment} renew />
+              {personalCodi.kind === "charge" ? (
+                <CodiPayment orderId={current.orderId} state={personalCodi} />
               ) : null}
             </>
-          ) : !isIncoming || isRequest ? (
-            <CodiPayment
-              orderId={current.orderId}
-              payment={current.payment}
-              isPayer={!isIncoming}
-              unresolvedPaymentId={current.unresolvedPaymentId}
-            />
-          ) : (
+          ) : (!isIncoming || isRequest) && personalCodi.kind !== "closed" ? (
+            <CodiPayment orderId={current.orderId} state={personalCodi} isPayer={!isIncoming} />
+          ) : isIncoming && !isRequest && current.status !== "cancelled" ? (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">
                 Te están enviando dinero. El pago se confirmará automáticamente.
               </Text>
             </View>
-          )}
+          ) : null}
         </View>
       )}
 

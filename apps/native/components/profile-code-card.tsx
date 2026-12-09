@@ -1,3 +1,4 @@
+import { paymentLink } from "@/lib/cobro-links";
 import { useFonts } from "expo-font";
 import { Button, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
@@ -68,7 +69,7 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
   const palette = useCoziGlassPalette();
   const { toast } = useToast();
   const [fontsLoaded] = useFonts(FONTS);
-  const url = `cozi://send?handle=${encodeURIComponent(handle)}`;
+  const url = paymentLink(handle);
   const qr = useMemo(() => encodeProfileQr(url), [url]);
   const shareAsset = palette.light ? shareLightIcon : shareIcon;
   const copyAsset = palette.light ? copyLightIcon : copyIcon;

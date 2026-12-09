@@ -1,3 +1,5 @@
+import { useConversation } from "@cozi/backend/client/use-conversation";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Button } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -15,7 +17,7 @@ export const Route = createFileRoute("/_auth/messages/$threadId")({ component: T
 
 function Thread() {
   const { threadId } = Route.useParams();
-  const thread = useQuery(api.messages.getThread, { threadId });
+  const thread = useConversation(threadId);
   const send = useMutation(api.messages.sendMessage);
   const markRead = useMutation(api.messages.markRead);
   const setCounterpartBlocked = useMutation(api.messages.setCounterpartBlocked);
@@ -26,24 +28,33 @@ function Thread() {
   const [isModerating, setIsModerating] = useState(false);
   const conversation = useRef<HTMLUListElement>(null);
   const id = thread?.threadId;
+  const [following, setFollowing] = useState(true);
+  const [hasNewItems, setHasNewItems] = useState(false);
+  const newest = thread?.timeline.at(-1);
+  const previousNewest = useRef<string>(undefined);
+  const newestId = newest?.kind === "message" ? newest.messageId : newest?.publicId;
   const unread = thread?.unreadCount ?? 0;
   const lastMessageAt = thread?.lastMessageAt;
 
   useEffect(() => {
-    if (!id || !unread) {
+    if (!id || !unread || !following) {
       return;
     }
 
     void markRead({ threadId: id }).catch(() => undefined);
-  }, [id, lastMessageAt, markRead, unread]);
+  }, [following, id, lastMessageAt, markRead, unread]);
 
   useEffect(() => {
     const list = conversation.current;
 
-    if (list) {
+    if (list && following) {
       list.scrollTop = list.scrollHeight;
+    } else if (list && newestId && previousNewest.current !== newestId) {
+      setHasNewItems(true);
     }
-  }, [id, lastMessageAt]);
+
+    previousNewest.current = newestId;
+  }, [following, id, newestId]);
 
   if (thread === undefined) {
     return (
@@ -72,8 +83,6 @@ function Thread() {
       setIsModerating(false);
     }
   }
-
-  const bubble = thread.order && paymentBubbleText(thread.order);
 
   return (
     <Page
@@ -130,7 +139,13 @@ function Thread() {
               </Button>
               {thread.reportStatus !== "available" ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  {thread.reportStatus === "pending" ? "Reporte enviado" : "Reporte revisado"}
+                  {
+                    {
+                      pending: "Reporte enviado",
+                      reviewed: "Reporte revisado",
+                      syncing: "Actualizando reportes…",
+                    }[thread.reportStatus]
+                  }
                 </p>
               ) : (
                 <Button
@@ -159,52 +174,54 @@ function Thread() {
         </div>
         <ul
           ref={conversation}
+          onScroll={({ currentTarget }) => {
+            const atBottom =
+              currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight <
+              72;
+
+            setFollowing(atBottom);
+
+            if (atBottom) {
+              setHasNewItems(false);
+            }
+          }}
           aria-label="Conversación"
           tabIndex={0}
           className="grid max-h-[55svh] gap-2 overflow-y-auto p-1"
         >
-          {thread.order && bubble && (
-            <li className={thread.order.fromViewer ? "justify-self-end" : "justify-self-start"}>
-              <Link
-                to="/order/$publicId"
-                params={{ publicId: thread.order.publicId }}
-                aria-label={`${bubble.title} de ${money(thread.order.amountCents)}, ${thread.order.concept}, ${bubble.status}. Ver detalle`}
-                className="grid w-64 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
-              >
-                <span className="text-left text-xs font-semibold text-muted-foreground">
-                  {bubble.title}
-                </span>
-                <span
-                  className={`text-4xl font-bold tabular-nums tracking-tight ${
-                    paid(thread.order.status) && bubble.viewerReceives ? "text-success" : ""
-                  }`}
-                >
-                  {money(thread.order.amountCents)}
-                </span>
-                <span className="grid">
-                  <span className="truncate text-sm">{thread.order.concept}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {bubble.status} · {dateTime(thread.order.createdAt)}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          )}
-          {!thread.order && thread.messages.length === 0 && (
+          {thread.timeline.length === 0 && (
             <li className="py-8 text-center text-sm text-muted-foreground">Aún no hay mensajes.</li>
           )}
-          {thread.messages.map((message) => (
-            <li
-              key={message.messageId}
-              className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${message.isMine ? "justify-self-end rounded-br-sm bg-primary text-primary-foreground" : "justify-self-start rounded-bl-sm bg-muted"}`}
-            >
-              <p className="break-words whitespace-pre-wrap">{message.text}</p>
-              <p className="mt-1 text-xs opacity-70">
-                {message.isMine ? "Tú" : thread.counterpartName} · {dateTime(message.createdAt)}
-              </p>
-            </li>
-          ))}
+          {thread.timeline.map((message) =>
+            message.kind === "transaction" ? (
+              <PaymentBubble
+                key={message.publicId}
+                order={{ ...message, kind: message.orderKind }}
+              />
+            ) : (
+              <li
+                key={message.messageId}
+                className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${message.isMine ? "justify-self-end rounded-br-sm bg-primary text-primary-foreground" : "justify-self-start rounded-bl-sm bg-muted"}`}
+              >
+                <p className="break-words whitespace-pre-wrap">{message.text}</p>
+                <p className="mt-1 text-xs opacity-70">
+                  {message.isMine ? "Tú" : thread.counterpartName} · {dateTime(message.createdAt)}
+                </p>
+              </li>
+            ),
+          )}
         </ul>
+        {hasNewItems ? (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setHasNewItems(false);
+              setFollowing(true);
+            }}
+          >
+            Ver lo nuevo
+          </Button>
+        ) : null}
         {thread.canSend ? (
           <Form
             className="stack"
@@ -219,6 +236,8 @@ function Thread() {
 
               await send({ threadId: thread.threadId, text });
               setDraft("");
+              setHasNewItems(false);
+              setFollowing(true);
             }}
           >
             <label className="field">
@@ -241,5 +260,41 @@ function Thread() {
         )}
       </div>
     </Page>
+  );
+}
+
+type ThreadOrder = NonNullable<
+  NonNullable<FunctionReturnType<typeof api.messages.getThread>>["order"]
+>;
+
+function PaymentBubble({ order }: { order: ThreadOrder }) {
+  const bubble = paymentBubbleText(order);
+
+  return (
+    <li className={order.fromViewer ? "justify-self-end" : "justify-self-start"}>
+      <Link
+        to="/order/$publicId"
+        params={{ publicId: order.publicId }}
+        aria-label={`${bubble.title} de ${money(order.amountCents)}, ${order.concept}, ${bubble.status}. Ver detalle`}
+        className="grid w-64 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
+      >
+        <span className="text-left text-xs font-semibold text-muted-foreground">
+          {bubble.title}
+        </span>
+        <span
+          className={`text-4xl font-bold tabular-nums tracking-tight ${
+            paid(order.status) && bubble.viewerReceives ? "text-success" : ""
+          }`}
+        >
+          {money(order.amountCents)}
+        </span>
+        <span className="grid">
+          <span className="truncate text-sm">{order.concept}</span>
+          <span className="text-xs text-muted-foreground">
+            {bubble.status} · {dateTime(order.createdAt)}
+          </span>
+        </span>
+      </Link>
+    </li>
   );
 }

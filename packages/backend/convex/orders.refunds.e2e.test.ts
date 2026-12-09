@@ -624,7 +624,7 @@ test("refund navigation exposes only authorized and currently available entry po
   const order = await paidBusinessOrder();
   const { t, buyer, seller, publicId, business } = order;
   const support = await refundSupport(t);
-  await support.mutation(api.users.ensureProfile, {});
+  await support.mutation(api.users.ensureProfile, { supportsHandlePicker: true });
 
   await expect(support.query(api.users.getMe, {})).resolves.toMatchObject({
     refundAccess: {

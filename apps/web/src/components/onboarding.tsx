@@ -91,7 +91,7 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
           finishOnboarding({
             accountType: profile?.accountType ?? accountType,
             displayName: field(data, "displayName"),
-            handle: field(data, "handle"),
+            handle: profile?.handle ?? field(data, "handle"),
             business: business && !profile?.business ? businessFields(data) : undefined,
           })
         }
@@ -142,13 +142,18 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
             name="handle"
             label="Tu @handle"
             defaultValue={profile?.handle ?? reservedHandle ?? ""}
+            readOnly={Boolean(profile?.handle)}
             required
             minLength={3}
             maxLength={21}
             autoCapitalize="none"
             autoCorrect="off"
             pattern="@?[a-zA-Z0-9_]{3,20}"
-            hint="Usa de 3 a 20 letras, números o guiones bajos."
+            hint={
+              profile?.handle
+                ? "Tu @handle es permanente."
+                : "Usa de 3 a 20 letras, números o guiones bajos. Tu elección es permanente."
+            }
           />
         )}
         {business && !profile?.business && <BusinessFields />}
