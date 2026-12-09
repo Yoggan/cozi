@@ -6,7 +6,7 @@ import { ConvexError } from "convex/values";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Spinner, Text, useThemeColor, useToast } from "heroui-native";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Alert, Clipboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -145,6 +145,11 @@ export default function ConversationScreen() {
     } finally {
       setIsSending(false);
     }
+  }
+
+  function copyMessage(text: string) {
+    Clipboard.setString(text);
+    toast.show({ variant: "success", label: "Mensaje copiado" });
   }
 
   if (thread === undefined) {
@@ -402,7 +407,15 @@ export default function ConversationScreen() {
                   key={message.messageId}
                   className={message.isMine ? "items-end" : "items-start"}
                 >
-                  <View
+                  <Pressable
+                    accessibilityHint="Mantén presionado para copiar"
+                    accessibilityActions={[{ name: "copy", label: "Copiar mensaje" }]}
+                    onAccessibilityAction={({ nativeEvent }) => {
+                      if (nativeEvent.actionName === "copy") {
+                        copyMessage(message.text);
+                      }
+                    }}
+                    onLongPress={() => copyMessage(message.text)}
                     className={`max-w-[82%] rounded-2xl px-4 py-2.5 ${
                       message.isMine ? "bg-success" : "bg-surface"
                     }`}
@@ -419,7 +432,7 @@ export default function ConversationScreen() {
                     >
                       {message.text}
                     </Text>
-                  </View>
+                  </Pressable>
                   <Text className="mt-1 px-1 text-xs text-muted">
                     {formatMessageTime(message.createdAt)}
                   </Text>
