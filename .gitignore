@@ -50,6 +50,10 @@ lerna-debug.log*
 # Local mock checkout for the #59 no-money device pass (tools/start-pilot-lan.mjs)
 pilot/
 
+# Per-worktree dev slot and local backend state (tools/dev-wt.mjs)
+.dev-slot
+.dev-wt/
+
 # Testing
 coverage
 .nyc_output
