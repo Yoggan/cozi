@@ -48,11 +48,12 @@ export function payable(status: keyof typeof orderLabels) {
   return status === "draft" || status === "awaiting_payment";
 }
 
+// Swatch colors mirror the :root[data-accent] values in packages/ui globals.css.
 export const accentOptions = {
-  emerald: "Esmeralda",
-  sky: "Cielo",
-  indigo: "Índigo",
-  amber: "Ámbar",
-  rose: "Rosa",
-  silver: "Plata",
+  emerald: { label: "Esmeralda", color: "#22c55e", onColor: "#052e16" },
+  sky: { label: "Cielo", color: "#38bdf8", onColor: "#082f49" },
+  indigo: { label: "Índigo", color: "#818cf8", onColor: "#1e1b4b" },
+  amber: { label: "Ámbar", color: "#fbbf24", onColor: "#451a03" },
+  rose: { label: "Rosa", color: "#fb7185", onColor: "#4c0519" },
+  silver: { label: "Plata", color: "#e4e4e7", onColor: "#09090b" },
 };

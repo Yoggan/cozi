@@ -1,19 +1,8 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { BankAccountStatus } from "@cozi/backend/convex/schema";
-import { useAction, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { useState } from "react";
-import {
-  Button,
-  Chip,
-  cn,
-  Input,
-  Label,
-  Spinner,
-  Text,
-  TextField,
-  useThemeColor,
-  useToast,
-} from "heroui-native";
+import { Button, Chip, cn, Text, useThemeColor, useToast } from "heroui-native";
 import { Icon } from "@/components/icon";
 import { useRouter } from "expo-router";
 import { Pressable, View } from "react-native";
@@ -21,6 +10,7 @@ import Animated, { FadeInDown, FadeOutUp, LinearTransition } from "react-native-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AccountsAvatar } from "@/components/accounts-avatar";
+import { BankAccountForm } from "@/components/bank-account-form";
 import { Container } from "@/components/container";
 import { NotificationPreferences } from "@/components/notification-preferences";
 import { ProfileCodeCard } from "@/components/profile-code-card";
@@ -31,8 +21,6 @@ import { useAppTheme } from "@/contexts/app-theme-context";
 import { useMobileNotifications } from "@/contexts/mobile-notifications-context";
 import { useProfile } from "@/contexts/profile-context";
 
-type AccountType = "clabe" | "card";
-
 const STATUS_LABELS: Record<BankAccountStatus, string> = {
   pending: "En revisión",
   verified: "Verificada",
@@ -40,32 +28,10 @@ const STATUS_LABELS: Record<BankAccountStatus, string> = {
   disabled: "Deshabilitada",
 };
 
-function TypeButton({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      className={`flex-1 items-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
-    >
-      <Text className={`text-sm font-medium ${active ? "text-foreground" : "text-muted"}`}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 export default function ProfileScreen() {
   const { signOut: handleSignOut } = useMobileNotifications();
   const profile = useProfile();
   const accounts = useQuery(api.users.listBankAccounts);
-  const linkBankAccount = useAction(api.pey.actions.linkBankAccount);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { preset, backdrop, accent, isImmersive, cardColor, cardBorder } = useAppTheme();
@@ -83,50 +49,6 @@ export default function ProfileScreen() {
   const iconMuted = isImmersive ? "rgba(255,255,255,0.70)" : muted;
 
   const [showForm, setShowForm] = useState(false);
-  const [accountType, setAccountType] = useState<AccountType>("clabe");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [holderName, setHolderName] = useState(profile.displayName);
-  const [isLinking, setIsLinking] = useState(false);
-
-  async function handleLink() {
-    const digits = accountNumber.replaceAll(/[\s-]/g, "");
-
-    if (!digits) {
-      toast.show({ variant: "danger", label: "Escribe el número de cuenta" });
-
-      return;
-    }
-
-    setIsLinking(true);
-
-    try {
-      const result = await linkBankAccount({
-        accountType,
-        accountNumber: digits,
-        holderName: holderName.trim(),
-        setDefault: true,
-      });
-
-      setAccountNumber("");
-      setShowForm(false);
-
-      if (result.status === "pending") {
-        router.push({
-          pathname: "/bank-account-status",
-          params: { id: result.bankAccountId },
-        });
-      } else {
-        toast.show({ variant: "success", label: "Cuenta vinculada" });
-      }
-    } catch (error) {
-      toast.show({
-        variant: "danger",
-        label: error instanceof Error ? error.message : "No pudimos vincular la cuenta",
-      });
-    } finally {
-      setIsLinking(false);
-    }
-  }
 
   return (
     <Container className="px-5" style={{ paddingTop: insets.top }}>
@@ -391,42 +313,20 @@ export default function ProfileScreen() {
           className={cn("mt-3 gap-3 rounded-2xl p-4", !isImmersive && "bg-surface")}
           style={glass}
         >
-          <View className="flex-row rounded-xl bg-surface-secondary p-1">
-            <TypeButton
-              active={accountType === "clabe"}
-              label="CLABE"
-              onPress={() => setAccountType("clabe")}
-            />
-            <TypeButton
-              active={accountType === "card"}
-              label="Tarjeta"
-              onPress={() => setAccountType("card")}
-            />
-          </View>
+          <BankAccountForm
+            onLinked={(result) => {
+              setShowForm(false);
 
-          <TextField>
-            <Label>{accountType === "clabe" ? "CLABE (18 dígitos)" : "Número de tarjeta"}</Label>
-            <Input
-              value={accountNumber}
-              onChangeText={setAccountNumber}
-              placeholder={accountType === "clabe" ? "012180000000000000" : "4111 1111 1111 1111"}
-              keyboardType="number-pad"
-              autoCapitalize="none"
-            />
-          </TextField>
-
-          <TextField>
-            <Label>Nombre del titular</Label>
-            <Input value={holderName} onChangeText={setHolderName} autoCapitalize="words" />
-          </TextField>
-
-          <Button onPress={handleLink} isDisabled={isLinking}>
-            {isLinking ? (
-              <Spinner size="sm" color="default" />
-            ) : (
-              <Button.Label>Vincular cuenta</Button.Label>
-            )}
-          </Button>
+              if (result.status === "pending") {
+                router.push({
+                  pathname: "/bank-account-status",
+                  params: { id: result.bankAccountId },
+                });
+              } else {
+                toast.show({ variant: "success", label: "Cuenta vinculada" });
+              }
+            }}
+          />
         </Animated.View>
       ) : null}
 

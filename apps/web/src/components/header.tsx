@@ -25,70 +25,89 @@ export default function Header() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const profile = useQuery(api.users.getMe, isAuthenticated ? {} : "skip");
   const ready = profile && !needsOnboarding(profile);
+  const unread = useQuery(api.messages.unreadTotal, ready ? {} : "skip") ?? 0;
   const nav = profile?.accountType === "business" ? businessNav : personalNav;
   const showSignIn = !isAuthenticated && (!isLoading || !token);
   const borderlessLanding = isLanding && !isAuthenticated;
 
   return (
     <header
-      className={borderlessLanding ? "bg-background" : "border-b border-border bg-background"}
+      className={
+        borderlessLanding
+          ? "bg-background"
+          : // Blur only from sm: backdrop-filter would trap the fixed phone tab bar inside the header.
+            "sticky top-0 z-30 border-b border-border bg-background sm:bg-background/85 sm:backdrop-blur-md"
+      }
     >
       <div
         className={
           borderlessLanding
             ? "mx-auto flex min-h-17 max-w-6xl items-center justify-between gap-2 px-4 sm:px-8"
-            : "mx-auto flex min-h-17 max-w-5xl items-center justify-between gap-2 px-4 sm:px-8"
+            : "mx-auto grid min-h-17 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:px-8"
         }
       >
         <Link
           to={isAuthenticated ? "/dashboard" : "/"}
           aria-label="Cozi, inicio"
-          className="shrink-0 text-[2rem] leading-none font-extrabold tracking-[-0.09em]"
+          className="w-fit shrink-0 text-[2rem] leading-none font-extrabold tracking-[-0.09em]"
         >
           cozi
         </Link>
         {ready && (
-          <nav aria-label="Principal" className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+          // Phones get the native bottom tab bar; wider screens keep it in the header.
+          <nav
+            aria-label="Principal"
+            data-tabbar
+            className="fixed inset-x-4 bottom-[max(10px,env(safe-area-inset-bottom))] z-40 grid h-[66px] grid-cols-3 gap-1 rounded-full border border-foreground/8 bg-card p-1.5 shadow-lg shadow-black/20 sm:static sm:flex sm:h-auto sm:shadow-none"
+          >
             {nav.map(({ to, label, Icon }) => (
               <Link
                 to={to}
                 key={to}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: "sm:w-auto sm:px-4",
-                })}
-                aria-label={label}
+                className="relative flex flex-col items-center justify-center gap-0.5 rounded-full px-4 text-[11px] font-semibold tracking-[0.015em] transition-colors sm:min-h-10 sm:flex-row sm:gap-2 sm:text-sm sm:tracking-normal"
                 activeOptions={{ exact: to !== "/business" }}
                 activeProps={{
-                  className:
-                    "bg-foreground/7 text-foreground hover:bg-foreground/7 dark:bg-foreground/10 dark:hover:bg-foreground/10",
+                  className: "bg-foreground/7 text-foreground dark:bg-foreground/10",
                 }}
                 // 60% in light too: the guide's 50% fails 4.5:1 for the visible labels.
-                inactiveProps={{ className: "text-foreground/60" }}
+                inactiveProps={{ className: "text-foreground/60 hover:text-foreground" }}
               >
                 {({ isActive }) => (
                   <>
-                    <Icon
-                      aria-hidden="true"
-                      weight={isActive ? "fill" : "regular"}
-                      className="size-5"
-                    />
-                    <span className="hidden sm:inline">{label}</span>
+                    <span className="relative">
+                      <Icon
+                        aria-hidden="true"
+                        weight={isActive ? "fill" : "regular"}
+                        className="size-5"
+                      />
+                      {to === "/messages" && unread > 0 && (
+                        <span className="absolute -top-1.5 -right-2.5 grid min-w-4 place-items-center rounded-full bg-highlight px-1 text-[10px] leading-4 font-bold text-highlight-foreground tabular-nums">
+                          {unread > 9 ? "9+" : unread}
+                        </span>
+                      )}
+                    </span>
+                    {label}
+                    {to === "/messages" && unread > 0 && (
+                      <span className="sr-only">, {unread} sin leer</span>
+                    )}
                   </>
                 )}
               </Link>
             ))}
           </nav>
         )}
-        {ready && <UserMenu />}
+        {ready && (
+          <div className="col-start-3 justify-self-end">
+            <UserMenu name={profile.displayName} src={profile.avatarUrl} />
+          </div>
+        )}
         {showSignIn && (
           <Link
             to="/dashboard"
             className={buttonVariants({
               variant: "secondary",
               size: "sm",
-              className: "px-4",
+              className: "col-start-3 justify-self-end px-4",
             })}
           >
             Inicia sesión

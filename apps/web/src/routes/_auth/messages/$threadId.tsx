@@ -1,14 +1,17 @@
 import { useConversation } from "@cozi/backend/client/use-conversation";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "@cozi/backend/convex/_generated/api";
-import { Button, buttonVariants } from "@cozi/ui/components/button";
+import { Button } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useEffect, useRef, useState } from "react";
+import { BellSimpleIcon, BellSimpleSlashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import { Empty, Form, Loading, Page, field } from "@/components/cozi";
-import { dateTime, errorMessage, money, orderLabels } from "@/lib/cozi";
+import { dateTime, errorMessage, money, paid } from "@/lib/cozi";
+import { paymentBubbleText } from "../../../../../shared/payment-bubble";
 
 export const Route = createFileRoute("/_auth/messages/$threadId")({ component: Thread });
 
@@ -19,6 +22,8 @@ function Thread() {
   const markRead = useMutation(api.messages.markRead);
   const setCounterpartBlocked = useMutation(api.messages.setCounterpartBlocked);
   const reportThread = useMutation(api.messages.reportThread);
+  const setMuted = useMutation(api.messages.setMuted);
+  const authUser = useQuery(api.auth.getCurrentUser);
   const [draft, setDraft] = useState("");
   const [isModerating, setIsModerating] = useState(false);
   const conversation = useRef<HTMLUListElement>(null);
@@ -84,72 +89,89 @@ function Thread() {
       title={thread.counterpartName}
       subtitle={thread.counterpartHandle ? `@${thread.counterpartHandle}` : undefined}
     >
-      {thread.order?.isBusinessOrder && (
-        <Link
-          to="/order/$publicId"
-          params={{ publicId: thread.order.publicId }}
-          className={buttonVariants({ variant: "secondary" })}
-        >
-          Ver detalle del pago
-        </Link>
-      )}
       <div key={thread.threadId} className="panel space-y-4">
-        {thread.canBlockOrReport && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isModerating}
-              onClick={() => {
-                const blocked = !thread.blockedByViewer;
-
-                const prompt = blocked
-                  ? "¿Bloquear esta cuenta? Se desactivará el envío entre ambas cuentas. Podrás seguir leyendo el historial."
-                  : "¿Desbloquear esta cuenta en todas tus conversaciones?";
-
-                if (window.confirm(prompt)) {
-                  void moderate(
-                    () => setCounterpartBlocked({ threadId: thread.threadId, blocked }),
-                    "No pudimos cambiar el bloqueo.",
-                  );
-                }
-              }}
-            >
-              {thread.blockedByViewer ? "Desbloquear" : "Bloquear"}
-            </Button>
-            {thread.reportStatus !== "available" ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                {
-                  {
-                    pending: "Reporte enviado",
-                    reviewed: "Reporte revisado",
-                    syncing: "Actualizando reportes…",
-                  }[thread.reportStatus]
-                }
-              </p>
-            ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isModerating || !authUser}
+            onClick={() => {
+              if (authUser) {
+                void moderate(
+                  () =>
+                    setMuted({
+                      threadId: thread.threadId,
+                      muted: !thread.isMuted,
+                      authUserId: authUser._id,
+                    }),
+                  "No pudimos actualizar esta conversación.",
+                );
+              }
+            }}
+          >
+            {thread.isMuted ? <BellSimpleIcon /> : <BellSimpleSlashIcon />}
+            {thread.isMuted ? "Quitar silencio" : "Silenciar"}
+          </Button>
+          {thread.canBlockOrReport && (
+            <>
               <Button
+                size="sm"
                 type="button"
                 variant="outline"
                 disabled={isModerating}
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "¿Reportar esta conversación? Soporte de Cozi podrá revisar hasta 20 mensajes, incluido el último que recibiste.",
-                    )
-                  ) {
+                  const blocked = !thread.blockedByViewer;
+
+                  const prompt = blocked
+                    ? "¿Bloquear esta cuenta? Se desactivará el envío entre ambas cuentas. Podrás seguir leyendo el historial."
+                    : "¿Desbloquear esta cuenta en todas tus conversaciones?";
+
+                  if (window.confirm(prompt)) {
                     void moderate(
-                      () => reportThread({ threadId: thread.threadId }),
-                      "No pudimos enviar el reporte.",
+                      () => setCounterpartBlocked({ threadId: thread.threadId, blocked }),
+                      "No pudimos cambiar el bloqueo.",
                     );
                   }
                 }}
               >
-                Reportar conversación
+                {thread.blockedByViewer ? "Desbloquear" : "Bloquear"}
               </Button>
-            )}
-          </div>
-        )}
+              {thread.reportStatus !== "available" ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {
+                    {
+                      pending: "Reporte enviado",
+                      reviewed: "Reporte revisado",
+                      syncing: "Actualizando reportes…",
+                    }[thread.reportStatus]
+                  }
+                </p>
+              ) : (
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  disabled={isModerating}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "¿Reportar esta conversación? Soporte de Cozi podrá revisar hasta 20 mensajes, incluido el último que recibiste.",
+                      )
+                    ) {
+                      void moderate(
+                        () => reportThread({ threadId: thread.threadId }),
+                        "No pudimos enviar el reporte.",
+                      );
+                    }
+                  }}
+                >
+                  Reportar conversación
+                </Button>
+              )}
+            </>
+          )}
+        </div>
         <ul
           ref={conversation}
           onScroll={({ currentTarget }) => {
@@ -165,43 +187,24 @@ function Thread() {
           }}
           aria-label="Conversación"
           tabIndex={0}
-          className="grid max-h-[55svh] gap-3 overflow-y-auto p-1"
+          className="grid max-h-[55svh] gap-2 overflow-y-auto p-1"
         >
+          {thread.timeline.length === 0 && (
+            <li className="py-8 text-center text-sm text-muted-foreground">Aún no hay mensajes.</li>
+          )}
           {thread.timeline.map((message) =>
             message.kind === "transaction" ? (
-              <li
+              <PaymentBubble
                 key={message.publicId}
-                className="justify-self-center rounded-md border bg-muted p-3"
-              >
-                <Link
-                  to="/order/$publicId"
-                  params={{ publicId: message.publicId }}
-                  className="font-medium underline"
-                >
-                  {money(message.amountCents)}
-                </Link>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {message.isRequest
-                    ? message.direction === "in"
-                      ? "Cobro que creaste"
-                      : "Cobro que recibiste"
-                    : message.direction === "in"
-                      ? "Envío hacia ti"
-                      : "Envío de tu parte"}
-                  {" · "}
-                  {message.concept}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {orderLabels[message.status]} · {dateTime(message.createdAt)}
-                </p>
-              </li>
+                order={{ ...message, kind: message.orderKind }}
+              />
             ) : (
               <li
                 key={message.messageId}
-                className={`max-w-[90%] rounded-md border p-3 ${message.isMine ? "justify-self-end bg-muted" : "justify-self-start bg-background"}`}
+                className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${message.isMine ? "justify-self-end rounded-br-sm bg-primary text-primary-foreground" : "justify-self-start rounded-bl-sm bg-muted"}`}
               >
                 <p className="break-words whitespace-pre-wrap">{message.text}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-xs opacity-70">
                   {message.isMine ? "Tú" : thread.counterpartName} · {dateTime(message.createdAt)}
                 </p>
               </li>
@@ -257,5 +260,41 @@ function Thread() {
         )}
       </div>
     </Page>
+  );
+}
+
+type ThreadOrder = NonNullable<
+  NonNullable<FunctionReturnType<typeof api.messages.getThread>>["order"]
+>;
+
+function PaymentBubble({ order }: { order: ThreadOrder }) {
+  const bubble = paymentBubbleText(order);
+
+  return (
+    <li className={order.fromViewer ? "justify-self-end" : "justify-self-start"}>
+      <Link
+        to="/order/$publicId"
+        params={{ publicId: order.publicId }}
+        aria-label={`${bubble.title} de ${money(order.amountCents)}, ${order.concept}, ${bubble.status}. Ver detalle`}
+        className="grid w-64 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
+      >
+        <span className="text-left text-xs font-semibold text-muted-foreground">
+          {bubble.title}
+        </span>
+        <span
+          className={`text-4xl font-bold tabular-nums tracking-tight ${
+            paid(order.status) && bubble.viewerReceives ? "text-success" : ""
+          }`}
+        >
+          {money(order.amountCents)}
+        </span>
+        <span className="grid">
+          <span className="truncate text-sm">{order.concept}</span>
+          <span className="text-xs text-muted-foreground">
+            {bubble.status} · {dateTime(order.createdAt)}
+          </span>
+        </span>
+      </Link>
+    </li>
   );
 }

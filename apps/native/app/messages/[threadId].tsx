@@ -1,6 +1,6 @@
 import { useConversation } from "@cozi/backend/client/use-conversation";
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { OrderStatus } from "@cozi/backend/convex/schema";
+import type { FunctionReturnType } from "convex/server";
 import { Icon } from "@/components/icon";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -8,7 +8,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Spinner, Text, useThemeColor, useToast } from "heroui-native";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Alert, Clipboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
-import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppTheme } from "@/contexts/app-theme-context";
@@ -16,14 +17,7 @@ import { authClient } from "@/lib/auth-client";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 
-const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-  draft: "Pendiente",
-  awaiting_payment: "Esperando pago",
-  paid: "Pagado",
-  fulfilled: "Completado",
-  cancelled: "Cancelado",
-  expired: "Expirado",
-};
+import { paymentBubbleText } from "../../../shared/payment-bubble";
 
 function formatMessageTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString("es-MX", {
@@ -37,8 +31,6 @@ export default function ConversationScreen() {
   const params = useLocalSearchParams<{ threadId: string }>();
   const threadId = firstParam(params.threadId);
   const insets = useSafeAreaInsets();
-  const isKeyboardVisible = useKeyboardState((state) => state.isVisible);
-  const composerBottomPadding = isKeyboardVisible ? 8 : insets.bottom + 12;
   const { toast } = useToast();
   const { isImmersive, baseColor, cardColor, cardBorder } = useAppTheme();
   const background = useThemeColor("background");
@@ -65,6 +57,15 @@ export default function ConversationScreen() {
   const newestItem = thread?.timeline.at(-1);
   const newestId = newestItem?.kind === "message" ? newestItem.messageId : newestItem?.publicId;
   const previousNewest = useRef<typeof newestId>(undefined);
+  // RN's KeyboardAvoidingView misses the keyboard under KeyboardProvider (edge-to-edge),
+  // so reserve the keyboard's height here; this screen's bottom is the window's bottom.
+  const keyboard = useReanimatedKeyboardAnimation();
+
+  const keyboardSpacer = useAnimatedStyle(() => ({
+    // Trade the home-indicator padding for a 12pt gap while the keyboard is up.
+    height: Math.max(0, -keyboard.height.value - insets.bottom + 12 * keyboard.progress.value),
+  }));
+
   const unread = thread?.unreadCount ?? 0;
   const conversationId = thread?.threadId;
 
@@ -225,12 +226,8 @@ export default function ConversationScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      automaticOffset
-      behavior="padding"
-      style={{ flex: 1, backgroundColor: isImmersive ? baseColor : background }}
-    >
-      <View className="px-5 pb-2 pt-2">
+    <View style={{ flex: 1, backgroundColor: isImmersive ? baseColor : background }}>
+      <View className="px-5 pb-2 pt-4">
         <View className="flex-row items-center justify-between gap-3">
           <View className="flex-1">
             <Text className="text-lg font-semibold text-foreground">{current.counterpartName}</Text>
@@ -250,30 +247,7 @@ export default function ConversationScreen() {
             </Pressable>
           ) : null}
         </View>
-        {current.order?.isBusinessOrder ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.push({
-                pathname: "/order/[publicId]",
-                params: { publicId: current.order?.publicId ?? "" },
-              })
-            }
-            className="mt-2 flex-row items-center gap-2 rounded-2xl bg-surface px-3 py-2"
-            style={
-              isImmersive
-                ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
-                : undefined
-            }
-          >
-            <Icon name="receipt-outline" size={15} color={muted} />
-            <Text className="flex-1 text-xs text-muted" numberOfLines={1}>
-              {current.order.concept} · {formatMxn(current.order.amountCents)} ·{" "}
-              {ORDER_STATUS_LABELS[current.order.status] ?? current.order.status}
-            </Text>
-            <Icon name="chevron-forward" size={14} color={muted} />
-          </Pressable>
-        ) : current.business ? (
+        {!current.order && current.business ? (
           <Text className="mt-1 text-xs text-muted">{current.business.name}</Text>
         ) : null}
         {optionsOpen ? (
@@ -375,40 +349,15 @@ export default function ConversationScreen() {
                 </Text>
               ) : null}
               {message.kind === "transaction" ? (
-                <Pressable
-                  key={message.publicId}
-                  accessibilityRole="button"
-                  className="self-center flex-row items-center gap-2 rounded-2xl bg-surface px-3 py-2"
+                <PaymentBubble
+                  order={{ ...message, kind: message.orderKind }}
                   onPress={() =>
                     router.push({
                       pathname: "/order/[publicId]",
                       params: { publicId: message.publicId },
                     })
                   }
-                >
-                  <Icon name="receipt-outline" size={15} color={muted} />
-                  <View className="shrink">
-                    <Text className="text-sm font-medium text-foreground">
-                      {formatMxn(message.amountCents)}
-                    </Text>
-                    <Text className="text-sm text-foreground">
-                      {message.isRequest
-                        ? message.direction === "in"
-                          ? "Cobro que creaste"
-                          : "Cobro que recibiste"
-                        : message.direction === "in"
-                          ? "Envío hacia ti"
-                          : "Envío de tu parte"}
-                      {" · "}
-                      {message.concept}
-                    </Text>
-                    <Text className="text-xs text-muted">
-                      {ORDER_STATUS_LABELS[message.status] ?? message.status} ·{" "}
-                      {formatMessageTime(message.createdAt)}
-                    </Text>
-                  </View>
-                  <Icon name="chevron-forward" size={14} color={muted} />
-                </Pressable>
+                />
               ) : (
                 <View
                   key={message.messageId}
@@ -462,7 +411,7 @@ export default function ConversationScreen() {
       {current.canSend ? (
         <View
           className="flex-row items-end gap-2 px-4 pt-2"
-          style={{ paddingBottom: composerBottomPadding }}
+          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
         >
           <TextInput
             accessibilityLabel="Mensaje"
@@ -504,7 +453,66 @@ export default function ConversationScreen() {
           No se pueden enviar mensajes en esta conversación.
         </Text>
       )}
-    </KeyboardAvoidingView>
+      <Animated.View style={keyboardSpacer} />
+    </View>
+  );
+}
+
+type ThreadOrder = NonNullable<
+  NonNullable<FunctionReturnType<typeof api.messages.getThread>>["order"]
+>;
+
+/** The thread's payment as a chat bubble, on the side of whoever started it. */
+function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => void }) {
+  const { isImmersive, cardColor, cardBorder } = useAppTheme();
+  const muted = useThemeColor("muted");
+  const success = useThemeColor("success");
+  const foreground = useThemeColor("foreground");
+  const isPaid = order.status === "paid" || order.status === "fulfilled";
+  const { title, status: statusLabel, viewerReceives } = paymentBubbleText(order);
+
+  return (
+    <View className={order.fromViewer ? "items-end" : "items-start"}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title} de ${formatMxn(order.amountCents)}, ${order.concept}, ${statusLabel}. Ver detalle`}
+        onPress={onPress}
+        className="w-[68%] gap-4 rounded-3xl bg-surface-secondary px-5 py-4"
+        style={
+          isImmersive
+            ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
+            : undefined
+        }
+      >
+        <View className="flex-row items-center gap-1.5">
+          <Icon name={order.kind === "send" ? "send" : "receipt"} size={14} color={muted} />
+          <Text className="flex-1 text-xs font-semibold text-muted">{title}</Text>
+          <Icon name="chevron-forward" size={14} color={muted} />
+        </View>
+        <Text
+          className="text-center text-4xl font-bold"
+          style={{
+            color: isPaid && viewerReceives ? success : foreground,
+            fontVariant: ["tabular-nums"],
+            letterSpacing: -1,
+          }}
+          adjustsFontSizeToFit
+          numberOfLines={1}
+        >
+          {formatMxn(order.amountCents)}
+        </Text>
+        <View className="items-center gap-0.5">
+          <Text className="text-sm text-foreground" numberOfLines={1}>
+            {order.concept}
+          </Text>
+          <View className="flex-row items-center gap-1">
+            {isPaid ? <Icon name="checkmark-circle" size={12} color={success} /> : null}
+            <Text className="text-xs text-muted">{statusLabel}</Text>
+          </View>
+        </View>
+      </Pressable>
+      <Text className="mt-1 px-1 text-[10px] text-muted">{formatMessageTime(order.createdAt)}</Text>
+    </View>
   );
 }
 

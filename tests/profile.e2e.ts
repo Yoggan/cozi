@@ -33,6 +33,12 @@ test("elige un @handle permanente y cambia el nombre del perfil", async ({ app, 
   await screen.getByTestId("onboarding-handle-save").tap();
   await screen.getByTestId("onboarding-skip").tap();
 
+  // Saltar lleva al último paso, que exige vincular una CLABE. Credenciales de
+  // prueba de Pey: la CLABE y el titular van juntos.
+  await screen.getByTestId("bank-account-number").fill("012180015826225713");
+  await screen.getByTestId("bank-account-holder").fill("Ramón Orraca Lascurain");
+  await screen.getByTestId("bank-account-submit").tap();
+
   await screen.getByTestId("home-account").tap();
   await expect(screen.getByTestId("profile-name")).toHaveText("Prueba E2E");
 

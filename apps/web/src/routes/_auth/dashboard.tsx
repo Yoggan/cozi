@@ -1,20 +1,26 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { Button, buttonVariants } from "@cozi/ui/components/button";
+import { Button } from "@cozi/ui/components/button";
 import { Link, Navigate, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
+import type { Id } from "@cozi/backend/convex/_generated/dataModel";
+import type { ComponentType, ReactNode } from "react";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
   BankIcon,
+  CaretRightIcon,
+  ChartBarIcon,
   CopyIcon,
+  PlusIcon,
+  ReceiptIcon,
   ShareNetworkIcon,
-  StorefrontIcon,
 } from "@phosphor-icons/react";
 
 import { RecentActivity } from "@/components/activity-list";
-import { Avatar, Empty, Loading, Page, copyText, shareText } from "@/components/cozi";
+import { Amount, Avatar, Loading, copyText, shareText } from "@/components/cozi";
 import { RecentBusinessOrders } from "@/components/business-order-list";
 import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
+import { paid, payable } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 
 type DashboardSearch = { negocio?: string };
@@ -38,140 +44,215 @@ function Dashboard() {
     const business = profile.business;
 
     return (
-      <Page title={business.name} wide>
-        {business.handle && (
-          <HandleCard handle={business.handle} label="Tu negocio en Cozi" business />
-        )}
-        <FirstPaymentChecklist business={business} />
-        <div className="flex flex-wrap gap-3">
-          <Link to="/business/new-order" className={buttonVariants()}>
-            Nuevo pedido
-          </Link>
-          <Link to="/business" className={buttonVariants({ variant: "secondary" })}>
-            <StorefrontIcon /> Gestionar negocio
-          </Link>
-        </div>
-        <section className="stack">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="section-title">Pedidos recientes</h2>
-            <Link
-              to="/business/orders"
-              className="py-2 text-sm font-semibold underline underline-offset-4"
+      <main id="contenido" className="page">
+        <h1 className="sr-only">{business.name}</h1>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="space-y-4">
+            <HandleHero
+              eyebrow="Negocio · MXN"
+              title={business.name}
+              handle={business.handle}
+              business
             >
-              Ver pedidos
-            </Link>
+              <RoundAction to="/business/new-order" label="Nuevo pedido" Icon={PlusIcon} primary />
+              <RoundAction to="/business/orders" label="Pedidos" Icon={ReceiptIcon} />
+              <RoundAction to="/business/closeout" label="Corte" Icon={ChartBarIcon} />
+            </HandleHero>
+            <BusinessTotals businessId={business._id} />
+            <FirstPaymentChecklist business={business} />
           </div>
-          <RecentBusinessOrders businessId={business._id} limit={5} />
-        </section>
-      </Page>
+          <Card title="Pedidos recientes" to="/business/orders" more="Ver pedidos">
+            <RecentBusinessOrders businessId={business._id} limit={5} />
+          </Card>
+        </div>
+      </main>
     );
   }
 
   return (
-    <Page title={`Hola, ${profile.displayName}`} wide>
-      <div className="grid gap-4 md:grid-cols-[1.4fr_1fr]">
-        {profile.handle && <HandleCard handle={profile.handle} label="Tu @handle" />}
-        <nav aria-label="Acciones de pago" className="grid grid-cols-3 gap-2 md:grid-cols-1">
-          <Link
-            to="/send"
-            className={buttonVariants({
-              className: "h-full min-h-16 flex-col gap-1 px-2 md:min-h-11 md:flex-row",
-            })}
-          >
-            <ArrowUpRightIcon /> Enviar
-          </Link>
-          <Link
-            to="/request"
-            className={buttonVariants({
-              variant: "secondary",
-              className: "h-full min-h-16 flex-col gap-1 px-2 md:min-h-11 md:flex-row",
-            })}
-          >
-            <ArrowDownLeftIcon /> Cobrar
-          </Link>
-          <Link
-            to="/accounts"
-            className={buttonVariants({
-              variant: "secondary",
-              className: "h-full min-h-16 flex-col gap-1 px-2 md:min-h-11 md:flex-row",
-            })}
-          >
-            <BankIcon /> Cuenta
-          </Link>
-        </nav>
-      </div>
-      {!profile.hasReceivingAccount && (
-        <Link to="/accounts" className="panel flex items-center gap-3 hover:bg-muted">
-          <BankIcon className="size-5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-bold">
-              {profile.hasPendingBankAccount
-                ? "Tu cuenta está en validación"
-                : "Activa tu cuenta para cobrar"}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {profile.hasPendingBankAccount
-                ? "Consulta el estado de tu cuenta bancaria."
-                : "Vincula tu cuenta bancaria para recibir pagos por CoDi."}
-            </p>
-          </div>
-        </Link>
-      )}
-      <ContactsStrip />
-      <section className="stack">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="section-title">Actividad reciente</h2>
-          <Link to="/activity" className="py-2 text-sm font-semibold underline underline-offset-4">
-            Ver actividad
-          </Link>
+    <main id="contenido" className="page">
+      <h1 className="sr-only">Hola, {profile.displayName}</h1>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <HandleHero eyebrow="Personal · MXN" handle={profile.handle}>
+            <RoundAction to="/send" label="Enviar" Icon={ArrowUpRightIcon} primary />
+            <RoundAction to="/request" label="Cobrar" Icon={ArrowDownLeftIcon} />
+            <RoundAction to="/accounts" label="Cuenta" Icon={BankIcon} />
+          </HandleHero>
+          {!profile.hasReceivingAccount && (
+            <section className="panel space-y-4">
+              <div>
+                <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight">
+                  {profile.hasPendingBankAccount
+                    ? "Tu cuenta está en validación"
+                    : "Vincula tu cuenta bancaria"}
+                </h2>
+                <p className="mt-1 text-muted-foreground">
+                  {profile.hasPendingBankAccount
+                    ? "Banxico la revisa en 1 a 5 días hábiles. Consulta el estado aquí."
+                    : "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi."}
+                </p>
+              </div>
+              <Link
+                to="/accounts"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                {profile.hasPendingBankAccount ? "Ver estado" : "Agregar CLABE"}
+              </Link>
+            </section>
+          )}
+          <ContactsStrip />
         </div>
-        <RecentActivity limit={5} />
-      </section>
-    </Page>
+        <Card title="Actividad reciente" to="/activity" more="Ver todo">
+          <RecentActivity limit={6} />
+        </Card>
+      </div>
+    </main>
   );
 }
 
-function HandleCard({
+function HandleHero({
+  eyebrow,
+  title,
   handle,
-  label,
   business = false,
+  children,
 }: {
-  handle: string;
-  label: string;
+  eyebrow: string;
+  title?: string;
+  handle: string | null | undefined;
   business?: boolean;
+  children: ReactNode;
 }) {
   return (
-    <section className="panel flex min-w-0 flex-col justify-between gap-5 border-none bg-brand text-brand-foreground">
-      <div>
-        <h2 className="text-sm font-semibold">{label}</h2>
-        <p className="mt-2 text-3xl font-extrabold tracking-tight break-all sm:text-4xl">
-          @{handle}
+    <section className="panel space-y-6 px-4 py-8 text-center sm:py-10">
+      <div className="space-y-2">
+        <p className="eyebrow">{eyebrow}</p>
+        {title && <p className="text-lg font-semibold">{title}</p>}
+        <p className="text-[clamp(1.75rem,8vw,2.5rem)] leading-none font-extrabold tracking-[-0.05em] [overflow-wrap:anywhere]">
+          {handle ? `@${handle}` : "Sin @handle"}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          CoDi · Sin comisión · Sin compartir tu CLABE
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          className="bg-brand-foreground text-brand hover:bg-brand-foreground/90"
-          onClick={() => void copyText(`@${handle}`, "@handle copiado")}
-        >
-          <CopyIcon /> Copiar
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-brand-foreground hover:bg-brand-foreground/15 hover:text-brand-foreground"
-          onClick={() =>
-            void shareText(
-              `@${handle}`,
-              business ? new URL(`/b/${handle}`, window.location.origin).href : undefined,
-            )
-          }
-        >
-          <ShareNetworkIcon /> Compartir
-        </Button>
-      </div>
+      {handle && (
+        <div className="flex justify-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void copyText(`@${handle}`, "@handle copiado")}
+          >
+            <CopyIcon /> Copiar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              void shareText(
+                `@${handle}`,
+                business ? new URL(`/b/${handle}`, window.location.origin).href : undefined,
+              )
+            }
+          >
+            <ShareNetworkIcon /> Compartir
+          </Button>
+        </div>
+      )}
+      <nav aria-label="Acciones" className="flex justify-center gap-6 sm:gap-10">
+        {children}
+      </nav>
     </section>
+  );
+}
+
+function RoundAction({
+  to,
+  label,
+  Icon,
+  primary = false,
+}: {
+  to:
+    | "/send"
+    | "/request"
+    | "/accounts"
+    | "/business/new-order"
+    | "/business/orders"
+    | "/business/closeout";
+  label: string;
+  Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  primary?: boolean;
+}) {
+  return (
+    <Link to={to} className="group grid justify-items-center gap-2 text-sm font-semibold">
+      <span
+        className={`grid size-14 place-items-center rounded-full border transition-transform group-hover:-translate-y-0.5 ${primary ? "border-transparent bg-primary text-primary-foreground" : "bg-secondary"}`}
+      >
+        <Icon aria-hidden className="size-6" />
+      </span>
+      {label}
+    </Link>
+  );
+}
+
+function Card({
+  title,
+  to,
+  more,
+  children,
+}: {
+  title: string;
+  to: "/activity" | "/business/orders" | "/contacts";
+  more: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="panel h-fit space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="section-title">{title}</h2>
+        <Link
+          to={to}
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"
+        >
+          {more} <CaretRightIcon aria-hidden className="size-4" />
+        </Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function BusinessTotals({ businessId }: { businessId: Id<"businesses"> }) {
+  const orders = useQuery(api.orders.listBusinessOrders, { businessId, limit: 50 });
+
+  if (!orders) {
+    return <Loading />;
+  }
+
+  const pending = orders.filter((order) => payable(order.status));
+
+  const collected = orders
+    .filter((order) => paid(order.status))
+    .reduce((sum, order) => sum + order.totalCents, 0);
+
+  return (
+    <dl className="grid grid-cols-2 gap-4">
+      <div className="panel">
+        <dt className="text-sm text-muted-foreground">Cobrado</dt>
+        <dd className="mt-1 text-xl text-success">
+          <Amount cents={collected} />
+        </dd>
+      </div>
+      <div className="panel">
+        <dt className="text-sm text-muted-foreground">Por cobrar</dt>
+        <dd className="mt-1 text-xl">
+          <Amount cents={pending.reduce((sum, order) => sum + order.totalCents, 0)} />
+        </dd>
+        <dd className="text-xs text-muted-foreground">
+          {pending.length} pedido{pending.length === 1 ? "" : "s"}
+        </dd>
+      </div>
+    </dl>
   );
 }
 
@@ -180,25 +261,19 @@ function ContactsStrip() {
   const contacts = data ? [...data.saved, ...data.recent].slice(0, 6) : undefined;
 
   return (
-    <section className="stack">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="section-title">Contactos</h2>
-        <Link to="/contacts" className="py-2 text-sm font-semibold underline underline-offset-4">
-          Ver contactos
-        </Link>
-      </div>
+    <Card title="Contactos" to="/contacts" more="Ver contactos">
       {!contacts ? (
         <Loading />
       ) : contacts.length === 0 ? (
-        <Empty>Guarda un @handle para tenerlo a la mano.</Empty>
+        <p className="py-2 text-muted-foreground">Guarda un @handle para tenerlo a la mano.</p>
       ) : (
-        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-3 xl:grid-cols-6">
           {contacts.map((contact) => (
             <li key={contact.handle} className="min-w-0">
               <Link
                 to={contact.canSend ? "/send" : "/request"}
                 search={{ handle: contact.handle }}
-                className="grid justify-items-center gap-2 rounded-lg border bg-card px-2 py-3 hover:bg-muted"
+                className="grid justify-items-center gap-1.5 rounded-md px-1 py-3 hover:bg-foreground/5"
               >
                 <Avatar name={contact.nickname ?? contact.displayName} />
                 <span className="max-w-full truncate text-sm font-semibold">
@@ -212,6 +287,6 @@ function ContactsStrip() {
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }

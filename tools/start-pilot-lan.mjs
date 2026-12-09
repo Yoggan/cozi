@@ -2,9 +2,11 @@
 // Run from the repo root: node tools/start-pilot-lan.mjs [lan-ip]   Ctrl+C stops both servers. Data stays in ./pilot.
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, networkInterfaces } from "node:os";
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
+
+import { localBackendBin } from "./convex-local-backend.mjs";
 
 const repo = dirname(import.meta.dirname);
 const pilot = join(repo, "pilot");
@@ -27,32 +29,7 @@ if (!ip) {
   throw new Error("No LAN IPv4 found. Pass it: node tools/start-pilot-lan.mjs 192.168.x.x");
 }
 
-const exe = process.platform === "win32" ? ".exe" : "";
-
-const bin =
-  process.env.CONVEX_LOCAL_BACKEND ??
-  (() => {
-    const cache =
-      process.platform === "win32"
-        ? (process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
-        : join(homedir(), ".cache");
-
-    const dir = join(cache, "convex", "binaries");
-
-    const versions = existsSync(dir)
-      ? readdirSync(dir)
-          .filter((v) => existsSync(join(dir, v, `convex-local-backend${exe}`)))
-          .sort()
-      : [];
-
-    if (!versions.length) {
-      throw new Error(
-        `Convex local backend not found under ${dir}. Run \`pnpm dev:server\` once, or set CONVEX_LOCAL_BACKEND.`,
-      );
-    }
-
-    return join(dir, versions.at(-1), `convex-local-backend${exe}`);
-  })();
+const bin = localBackendBin();
 
 const cloud = `http://${ip}:3210`;
 const site = `http://${ip}:3211`;

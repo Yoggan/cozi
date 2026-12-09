@@ -2,6 +2,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
+import BankAccounts from "@/components/bank-accounts";
 import { Field, Form, Loading, Page, field } from "@/components/cozi";
 import SignOutForm from "@/components/sign-out-form";
 import type { Profile } from "@/lib/profile";
@@ -39,6 +40,32 @@ export function businessFields(data: FormData) {
 }
 
 export default function Onboarding({ profile }: { profile: Profile | null }) {
+  // Una cuenta personal con @handle solo necesita vincular su cuenta para terminar.
+  return profile?.handle && profile.accountType === "personal" ? (
+    <AccountStep profile={profile} />
+  ) : (
+    <ProfileStep profile={profile} />
+  );
+}
+
+function AccountStep({ profile }: { profile: Profile }) {
+  const completeOnboarding = useMutation(api.users.completeOnboarding);
+
+  return (
+    <Page
+      title="Vincula tu cuenta"
+      subtitle="Agrega tu CLABE o tarjeta de débito una sola vez para recibir pagos con CoDi, sin comisiones."
+    >
+      <BankAccounts />
+      {(profile.hasReceivingAccount || profile.hasPendingBankAccount) && (
+        <Form className="stack" submit="Continuar" onSubmit={() => completeOnboarding({})} />
+      )}
+      <SignOutForm />
+    </Page>
+  );
+}
+
+function ProfileStep({ profile }: { profile: Profile | null }) {
   const authUser = useQuery(api.auth.getCurrentUser);
   const [openedAt] = useState(Date.now);
 
@@ -70,19 +97,33 @@ export default function Onboarding({ profile }: { profile: Profile | null }) {
         }
       >
         {!profile && (
-          <label className="field">
-            Tipo de cuenta
-            <select
-              className="field-control"
-              value={accountType}
-              onChange={(event) =>
-                setAccountType(event.target.value === "business" ? "business" : "personal")
-              }
-            >
-              <option value="personal">Personal</option>
-              <option value="business">Negocio</option>
-            </select>
-          </label>
+          <fieldset className="field">
+            <legend className="mb-2">Tipo de cuenta</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ["personal", "Personal", "Envía, cobra y divide"],
+                  ["business", "Negocio", "Catálogo, pedidos y corte"],
+                ] as const
+              ).map(([value, label, detail]) => (
+                <label
+                  key={value}
+                  className={`cursor-pointer rounded-md border p-4 has-focus-visible:outline-2 has-focus-visible:outline-ring ${accountType === value ? "border-foreground bg-muted" : "border-input"}`}
+                >
+                  <input
+                    type="radio"
+                    name="accountType"
+                    value={value}
+                    checked={accountType === value}
+                    onChange={() => setAccountType(value)}
+                    className="sr-only"
+                  />
+                  <span className="block font-semibold">{label}</span>
+                  <span className="block text-sm font-normal text-muted-foreground">{detail}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         )}
         <Field
           name="displayName"

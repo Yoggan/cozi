@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { createTestBackend } from "../test-utils/harness";
+import { createTestBackend, linkReceivingClabe } from "../test-utils/harness";
 import { api } from "./_generated/api";
 
 test("chooses a unique personal handle once, before completing onboarding", async () => {
@@ -38,6 +38,10 @@ test("chooses a unique personal handle once, before completing onboarding", asyn
     handle: "mi_handle",
     created: false,
   });
+  await linkReceivingClabe(owner, {
+    clabe: "012180015826225713",
+    holderName: "Ramón Orraca Lascurain",
+  });
   await owner.mutation(api.users.completeOnboarding, {});
   await expect(owner.mutation(api.users.ensureProfile, { handle: "otro_handle" })).rejects.toThrow(
     "permanente",
@@ -71,6 +75,28 @@ test("a legacy native signup can finish on the web and reopen the same account",
     business: { handle: "tienda_ana" },
     onboardingCompleted: true,
   });
+});
+
+test("la cuenta personal termina el onboarding hasta vincular su CLABE o tarjeta", async () => {
+  const t = createTestBackend();
+  const client = t.withIdentity({ subject: "new_person", name: "Luis", email: "luis@cozi.test" });
+
+  await client.mutation(api.users.finishOnboarding, {
+    accountType: "personal",
+    displayName: "Luis Gómez",
+    handle: "luis_gomez",
+  });
+  expect(await client.query(api.users.getMe, {})).toMatchObject({ onboardingCompleted: false });
+  await expect(client.mutation(api.users.completeOnboarding, {})).rejects.toThrow(
+    "Agrega tu CLABE o tarjeta para continuar",
+  );
+
+  await linkReceivingClabe(client, {
+    clabe: "012180015826225713",
+    holderName: "Ramón Orraca Lascurain",
+  });
+  await client.mutation(api.users.completeOnboarding, {});
+  expect(await client.query(api.users.getMe, {})).toMatchObject({ onboardingCompleted: true });
 });
 
 test("el onboarding de negocio guarda el perfil solo si puede crear el negocio", async () => {

@@ -149,7 +149,11 @@ async function readBusinessContext(ctx: QueryCtx | MutationCtx, businessId: Id<"
   };
 }
 
-async function readOrderContext(ctx: QueryCtx | MutationCtx, thread: Doc<"messageThreads">) {
+async function readOrderContext(
+  ctx: QueryCtx | MutationCtx,
+  thread: Doc<"messageThreads">,
+  viewerId: Id<"users">,
+) {
   if (!thread.orderId) {
     return null;
   }
@@ -160,13 +164,21 @@ async function readOrderContext(ctx: QueryCtx | MutationCtx, thread: Doc<"messag
     return null;
   }
 
-  return toOrderView(order);
+  return toOrderView(order, viewerId);
 }
 
-function toOrderView(order: Doc<"orders">) {
+function toOrderView(order: Doc<"orders">, viewerId: Id<"users">) {
+  // A "send" is started by the payer; a request or business order by the receiver.
+  const kind = order.p2pKind === "send" ? ("send" as const) : ("request" as const);
+  const initiatorId = kind === "send" ? order.buyerId : order.sellerId;
+
   return {
-    createdAt: order.createdAt,
     publicId: order.publicId,
+    kind,
+    fromViewer: initiatorId === viewerId,
+    direction: order.sellerId === viewerId ? ("in" as const) : ("out" as const),
+    isRequest: order.p2pKind === "request",
+    createdAt: order.createdAt,
     isBusinessOrder: Boolean(order.businessId),
     status: effectiveOrderStatus(order.status, orderDeadline(order), Date.now()),
     amountCents: order.totalCents,
@@ -252,11 +264,7 @@ async function readPersonalOrders(ctx: QueryCtx, thread: Thread, viewerId: Id<"u
     .flat()
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, MAX_MESSAGES)
-    .map((order) => ({
-      ...toOrderView(order),
-      direction: order.sellerId === viewerId ? ("in" as const) : ("out" as const),
-      isRequest: order.p2pKind === "request",
-    }));
+    .map((order) => toOrderView(order, viewerId));
 }
 
 async function buildThreadSummary(
@@ -270,7 +278,7 @@ async function buildThreadSummary(
 
   const [counterpart, order, business, [lastMessage]] = await Promise.all([
     readCounterpart(ctx, thread, viewerId),
-    readOrderContext(ctx, thread),
+    readOrderContext(ctx, thread, viewerId),
     thread.businessId ? readBusinessContext(ctx, thread.businessId) : Promise.resolve(null),
     readMessages(ctx, threads, 1),
   ]);
@@ -580,9 +588,15 @@ export const getThread = query({
 
     const messages = rows.reverse().map((message) => toMessageView(message, viewer._id));
 
+    const orders = !personal && summary.order ? [summary.order] : personalOrders;
+
     const timeline = [
       ...messages.map((message) => ({ kind: "message" as const, ...message })),
-      ...personalOrders.map((order) => ({ kind: "transaction" as const, ...order })),
+      ...orders.map(({ kind: orderKind, ...order }) => ({
+        kind: "transaction" as const,
+        orderKind,
+        ...order,
+      })),
     ].sort((a, b) => a.createdAt - b.createdAt);
 
     return {

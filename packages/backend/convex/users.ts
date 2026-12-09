@@ -249,7 +249,7 @@ export const dismissBusinessPrompt = mutation({
   },
 });
 
-/** Marca el onboarding de bienvenida como visto. */
+/** Termina el onboarding; una cuenta personal antes vincula su CLABE o tarjeta. */
 export const completeOnboarding = mutation({
   args: {},
   handler: async (ctx) => {
@@ -263,16 +263,36 @@ export const completeOnboarding = mutation({
       throw new ConvexError(HANDLE_PICKER_REQUIRED);
     }
 
-    if (user.onboardingCompletedAt === undefined) {
-      await ctx.db.patch(user._id, {
-        onboardingCompletedAt: Date.now(),
-        updatedAt: Date.now(),
-      });
+    if (user.onboardingCompletedAt !== undefined) {
+      return;
     }
+
+    if ((user.accountType ?? "personal") === "personal") {
+      const accounts = await ctx.db
+        .query("bankAccounts")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .collect();
+
+      // Mismo criterio que hasReceivingAccount || hasPendingBankAccount en getMe.
+      const linked = accounts.some(
+        (account) =>
+          account.businessId === undefined &&
+          (account.status === "pending" || account.status === "verified"),
+      );
+
+      if (!linked) {
+        throw new ConvexError("Agrega tu CLABE o tarjeta para continuar");
+      }
+    }
+
+    await ctx.db.patch(user._id, {
+      onboardingCompletedAt: Date.now(),
+      updatedAt: Date.now(),
+    });
   },
 });
 
-/** Completa el alta web en una transacción, incluidas las reservas de @handle. */
+/** Guarda el alta web en una transacción, incluidas las reservas de @handle. */
 export const finishOnboarding = mutation({
   args: {
     accountType: v.union(v.literal("personal"), v.literal("business")),
@@ -315,10 +335,11 @@ export const finishOnboarding = mutation({
 
         await ctx.runMutation(api.businesses.create, args.business);
       }
+
+      await ctx.runMutation(api.users.completeOnboarding, {});
     }
 
-    await ctx.runMutation(api.users.completeOnboarding, {});
-
+    // La cuenta personal termina después, al vincular su CLABE o tarjeta.
     return null;
   },
 });

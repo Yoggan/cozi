@@ -91,8 +91,10 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
     expect(senderThreads[0].order?.publicId).toBe(transfer.publicId);
     expect(senderThreads[0].order?.amountCents).toBe(25_000);
     expect(senderThreads[0].order?.concept).toBe("Boleto de cine");
+    expect(senderThreads[0].order).toMatchObject({ kind: "send", fromViewer: true });
 
     const receiverThreads = await receiver.client.query(api.messages.listThreads, {});
+    expect(receiverThreads[0].order).toMatchObject({ kind: "send", fromViewer: false });
     expect(receiverThreads[0].viewerRole).toBe("owner");
     expect(receiverThreads[0].counterpartName).toBe("Sofía Morales");
     expect(receiverThreads[0].unreadCount).toBe(1);
@@ -215,11 +217,15 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
           kind: "transaction",
           publicId: outbound.publicId,
           direction: "out",
+          orderKind: "send",
+          fromViewer: true,
         }),
         expect.objectContaining({
           kind: "transaction",
           publicId: inbound.publicId,
           direction: "in",
+          orderKind: "send",
+          fromViewer: false,
         }),
         expect.objectContaining({ kind: "message", text: "Legacy" }),
       ]),
