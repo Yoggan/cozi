@@ -1,3 +1,4 @@
+import { FilterPill } from "@/components/filter-pill";
 import { tabBarClearance } from "@/components/glass-tab-bar";
 import { Icon } from "@/components/icon";
 import { useFonts } from "expo-font";
@@ -254,32 +255,15 @@ export default function ActivityScreen() {
             </View>
           ) : null}
           <View className="flex-row flex-wrap gap-2">
-            {FILTERS.map(({ id, label }) => {
-              const selected = filter === id;
-
-              return (
-                <Pressable
-                  key={id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  className="min-h-9 justify-center rounded-full border px-4 py-2"
-                  hitSlop={{ top: 4, bottom: 4 }}
-                  style={
-                    selected
-                      ? { backgroundColor: palette.accent.softHex, borderColor: "transparent" }
-                      : palette.glassStyle
-                  }
-                  onPress={() => setFilter(id)}
-                >
-                  <Text
-                    className="text-[15px] leading-[18px]"
-                    style={[semibold, { color: selected ? palette.selectedText : palette.muted }]}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {FILTERS.map(({ id, label }) => (
+              <FilterPill
+                key={id}
+                label={label}
+                selected={filter === id}
+                textStyle={semibold}
+                onPress={() => setFilter(id)}
+              />
+            ))}
           </View>
         </View>
       ) : null}

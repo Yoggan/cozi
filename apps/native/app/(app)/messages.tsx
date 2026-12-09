@@ -1,3 +1,4 @@
+import { FilterPill } from "@/components/filter-pill";
 import { tabBarClearance } from "@/components/glass-tab-bar";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
@@ -11,7 +12,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
-import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 import { formatMxn } from "@/lib/money";
 
 const FILTERS = [
@@ -41,10 +41,11 @@ export default function MessagesScreen() {
   const threads = useQuery(api.messages.listThreads, { limit: 50 });
   const [unreadOnly, setUnreadOnly] = useState(false);
   const recentThreads = threads ?? [];
+
   const visibleThreads = unreadOnly
     ? recentThreads.filter((thread) => thread.unreadCount > 0)
     : recentThreads;
-  const palette = useCoziGlassPalette();
+
   const foreground = useThemeColor("foreground");
   const { isImmersive, cardColor, cardBorder } = useAppTheme();
 
@@ -70,33 +71,15 @@ export default function MessagesScreen() {
 
       {threads && threads.length > 0 ? (
         <View className="mb-4 flex-row gap-2">
-          {FILTERS.map(({ label, unread }) => {
-            const selected = unreadOnly === unread;
-
-            return (
-              <Pressable
-                key={label}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}, conversaciones recientes`}
-                accessibilityState={{ selected }}
-                className="min-h-9 justify-center rounded-full border px-4 py-2"
-                hitSlop={{ top: 4, bottom: 4 }}
-                style={
-                  selected
-                    ? { backgroundColor: palette.accent.softHex, borderColor: "transparent" }
-                    : palette.glassStyle
-                }
-                onPress={() => setUnreadOnly(unread)}
-              >
-                <Text
-                  className="text-[15px] font-semibold leading-[18px]"
-                  style={{ color: selected ? palette.selectedText : palette.muted }}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
+          {FILTERS.map(({ label, unread }) => (
+            <FilterPill
+              key={label}
+              label={label}
+              selected={unreadOnly === unread}
+              accessibilityLabel={`${label}, conversaciones recientes`}
+              onPress={() => setUnreadOnly(unread)}
+            />
+          ))}
         </View>
       ) : null}
 
