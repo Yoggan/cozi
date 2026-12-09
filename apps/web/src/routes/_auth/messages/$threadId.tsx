@@ -4,6 +4,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useEffect, useRef, useState } from "react";
+import { BellSimpleIcon, BellSimpleSlashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import { Empty, Form, Loading, Page, field } from "@/components/cozi";
@@ -18,6 +19,8 @@ function Thread() {
   const markRead = useMutation(api.messages.markRead);
   const setCounterpartBlocked = useMutation(api.messages.setCounterpartBlocked);
   const reportThread = useMutation(api.messages.reportThread);
+  const setMuted = useMutation(api.messages.setMuted);
+  const authUser = useQuery(api.auth.getCurrentUser);
   const [draft, setDraft] = useState("");
   const [isModerating, setIsModerating] = useState(false);
   const conversation = useRef<HTMLUListElement>(null);
@@ -84,69 +87,98 @@ function Thread() {
         </Link>
       )}
       <div key={thread.threadId} className="panel space-y-4">
-        {thread.canBlockOrReport && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isModerating}
-              onClick={() => {
-                const blocked = !thread.blockedByViewer;
-
-                const prompt = blocked
-                  ? "¿Bloquear esta cuenta? Se desactivará el envío entre ambas cuentas. Podrás seguir leyendo el historial."
-                  : "¿Desbloquear esta cuenta en todas tus conversaciones?";
-
-                if (window.confirm(prompt)) {
-                  void moderate(
-                    () => setCounterpartBlocked({ threadId: thread.threadId, blocked }),
-                    "No pudimos cambiar el bloqueo.",
-                  );
-                }
-              }}
-            >
-              {thread.blockedByViewer ? "Desbloquear" : "Bloquear"}
-            </Button>
-            {thread.reportStatus !== "available" ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                {thread.reportStatus === "pending" ? "Reporte enviado" : "Reporte revisado"}
-              </p>
-            ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isModerating || !authUser}
+            onClick={() => {
+              if (authUser) {
+                void moderate(
+                  () =>
+                    setMuted({
+                      threadId: thread.threadId,
+                      muted: !thread.isMuted,
+                      authUserId: authUser._id,
+                    }),
+                  "No pudimos actualizar esta conversación.",
+                );
+              }
+            }}
+          >
+            {thread.isMuted ? <BellSimpleIcon /> : <BellSimpleSlashIcon />}
+            {thread.isMuted ? "Quitar silencio" : "Silenciar"}
+          </Button>
+          {thread.canBlockOrReport && (
+            <>
               <Button
+                size="sm"
                 type="button"
                 variant="outline"
                 disabled={isModerating}
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "¿Reportar esta conversación? Soporte de Cozi podrá revisar hasta 20 mensajes, incluido el último que recibiste.",
-                    )
-                  ) {
+                  const blocked = !thread.blockedByViewer;
+
+                  const prompt = blocked
+                    ? "¿Bloquear esta cuenta? Se desactivará el envío entre ambas cuentas. Podrás seguir leyendo el historial."
+                    : "¿Desbloquear esta cuenta en todas tus conversaciones?";
+
+                  if (window.confirm(prompt)) {
                     void moderate(
-                      () => reportThread({ threadId: thread.threadId }),
-                      "No pudimos enviar el reporte.",
+                      () => setCounterpartBlocked({ threadId: thread.threadId, blocked }),
+                      "No pudimos cambiar el bloqueo.",
                     );
                   }
                 }}
               >
-                Reportar conversación
+                {thread.blockedByViewer ? "Desbloquear" : "Bloquear"}
               </Button>
-            )}
-          </div>
-        )}
+              {thread.reportStatus !== "available" ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {thread.reportStatus === "pending" ? "Reporte enviado" : "Reporte revisado"}
+                </p>
+              ) : (
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  disabled={isModerating}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "¿Reportar esta conversación? Soporte de Cozi podrá revisar hasta 20 mensajes, incluido el último que recibiste.",
+                      )
+                    ) {
+                      void moderate(
+                        () => reportThread({ threadId: thread.threadId }),
+                        "No pudimos enviar el reporte.",
+                      );
+                    }
+                  }}
+                >
+                  Reportar conversación
+                </Button>
+              )}
+            </>
+          )}
+        </div>
         <ul
           ref={conversation}
           aria-label="Conversación"
           tabIndex={0}
-          className="grid max-h-[55svh] gap-3 overflow-y-auto p-1"
+          className="grid max-h-[55svh] gap-2 overflow-y-auto p-1"
         >
+          {thread.messages.length === 0 && (
+            <li className="py-8 text-center text-sm text-muted-foreground">Aún no hay mensajes.</li>
+          )}
           {thread.messages.map((message) => (
             <li
               key={message.messageId}
-              className={`max-w-[90%] rounded-md border p-3 ${message.isMine ? "justify-self-end bg-muted" : "justify-self-start bg-background"}`}
+              className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${message.isMine ? "justify-self-end rounded-br-sm bg-primary text-primary-foreground" : "justify-self-start rounded-bl-sm bg-muted"}`}
             >
               <p className="break-words whitespace-pre-wrap">{message.text}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-xs opacity-70">
                 {message.isMine ? "Tú" : thread.counterpartName} · {dateTime(message.createdAt)}
               </p>
             </li>

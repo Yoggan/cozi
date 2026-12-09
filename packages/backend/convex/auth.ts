@@ -68,6 +68,7 @@ function createAuth(ctx: GenericCtx<DataModel>) {
     },
     advanced: {
       trustedProxyHeaders: true,
+      cookiePrefix: process.env.AUTH_COOKIE_PREFIX,
     },
     trustedOrigins: [
       ...new Set([siteUrl, ...additionalSiteUrls, nativeAppUrl, "exp://", ...expoWebOrigins]),
