@@ -52,7 +52,7 @@ export default function ContactsScreen() {
   const [editingHandle, setEditingHandle] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [search, setSearch] = useState("");
-  const visibleContacts = contacts === undefined ? undefined : filterContacts(contacts, search);
+  const visibleContacts = filterContacts(contacts ?? [], search);
 
   const cleanHandle = handle.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
   const canSave = (editingHandle !== null || cleanHandle.length >= 3) && !isSaving;
@@ -282,13 +282,13 @@ export default function ContactsScreen() {
               ) : null}
 
               <View style={cardStyle}>
-                {visibleContacts === undefined ? (
+                {contacts === undefined ? (
                   <View style={{ paddingVertical: 24 }}>
                     <Text style={{ color: theme.textMuted, fontSize: 13, textAlign: "center" }}>
                       Cargando contactos...
                     </Text>
                   </View>
-                ) : contacts?.length === 0 ? (
+                ) : contacts.length === 0 ? (
                   <View
                     style={{ alignItems: "center", paddingVertical: 28, paddingHorizontal: 18 }}
                   >
