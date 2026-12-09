@@ -380,8 +380,6 @@ export function AppLockScreen() {
   );
 }
 
-export default AppLockScreen;
-
 const styles = StyleSheet.create({
   root: {
     position: "absolute",

@@ -19,7 +19,6 @@
     "@cozi/ui": "workspace:*",
     "@phosphor-icons/react": "catalog:",
     "@tailwindcss/vite": "^4.3.5",
-    "@tanstack/react-form": "catalog:",
     "@tanstack/react-query": "^5.107.1",
     "@tanstack/react-router": "^1.170.46",
     "@tanstack/react-router-ssr-query": "^1.167.3",
@@ -41,16 +40,11 @@
   },
   "devDependencies": {
     "@cozi/config": "workspace:*",
-    "@tanstack/react-router-devtools": "^1.167.3",
-    "@testing-library/dom": "^10.4.2",
-    "@testing-library/react": "^16.3.3",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "^6.3.0",
-    "jsdom": "^31.0.0",
     "typescript": "^6.0.3",
     "vite": "^8.3.8",
-    "web-vitals": "^6.2.3",
     "wrangler": "^4.169.0"
   }
 }

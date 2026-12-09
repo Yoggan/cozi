@@ -20,3 +20,18 @@ Use the five default triage labels. See `docs/agents/triage-labels.md`.
 ### Domain docs
 
 Use the single-context layout. See `docs/agents/domain.md`.
+
+## Review guidelines
+
+Cozi moves real money over CoDi via Pey. Review with that in mind.
+
+- Treat money paths as P1: amounts, splits, refunds, closeouts, billing, Pey calls and webhooks
+  (`packages/backend/convex/{pey,billing,refunds,orders,p2p,requestSplit,closeout}*`). Flag wrong
+  rounding, float math on money, double charges or refunds, and missing idempotency.
+- Flag any Convex query or mutation that skips the auth check or lets one user read or change
+  another user's or business's data.
+- Flag webhook handlers that skip signature checks, and secrets or tokens in code or logs.
+- Flag schema changes in `packages/backend/convex` that break existing data without a migration.
+- Flag new money or auth logic that ships without a test.
+- UI PRs need before/after screenshots or recordings in the description.
+- Skip style and formatting nits: Oxlint and Oxfmt handle those.
