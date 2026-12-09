@@ -21,6 +21,14 @@ const INSET_X = 6;
 const INSET_Y = 5;
 const TAB_TIMING = { duration: 180, easing: Easing.out(Easing.cubic) };
 
+function tabBarBottom(inset: number) {
+  return Math.max(inset, 10) + 6;
+}
+
+export function tabBarClearance(inset: number) {
+  return tabBarBottom(inset) + TAB_BAR_HEIGHT + 8;
+}
+
 function TabIcon({ focused, children }: { focused: boolean; children: ReactNode }) {
   const scale = useSharedValue(1);
 
@@ -92,7 +100,7 @@ export function GlassTabBar({
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.wrapper, { bottom: Math.max(insets.bottom, 10) + 6 }]}
+      style={[styles.wrapper, { bottom: tabBarBottom(insets.bottom) }]}
     >
       <View
         style={[

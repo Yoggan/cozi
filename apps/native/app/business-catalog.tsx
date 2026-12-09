@@ -27,7 +27,8 @@ import {
   useToast,
 } from "heroui-native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Modal, Pressable, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { Container } from "@/components/container";
@@ -65,6 +66,7 @@ export default function BusinessCatalogScreen() {
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [stock, setStock] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isPickingPhoto, setIsPickingPhoto] = useState(false);
   const [photoDraft, setPhotoDraft] = useState<ImagePickerAsset | null>();
@@ -120,6 +122,7 @@ export default function BusinessCatalogScreen() {
     setDescription("");
     setStock("");
     setPhotoDraft(undefined);
+    setFormError(null);
     setShowForm(true);
   }
 
@@ -132,6 +135,7 @@ export default function BusinessCatalogScreen() {
     setDescription(product.description ?? "");
     setStock(product.stock === null ? "" : String(product.stock));
     setPhotoDraft(undefined);
+    setFormError(null);
     setShowForm(true);
   }
 
@@ -150,6 +154,7 @@ export default function BusinessCatalogScreen() {
       return;
     }
 
+    setFormError(null);
     setIsPickingPhoto(true);
 
     try {
@@ -170,7 +175,7 @@ export default function BusinessCatalogScreen() {
         setPhotoDraft(asset);
       }
     } catch {
-      toast.show({ variant: "danger", label: "No pudimos abrir tus fotos" });
+      setFormError("No pudimos abrir tus fotos");
     } finally {
       setIsPickingPhoto(false);
     }
@@ -184,13 +189,13 @@ export default function BusinessCatalogScreen() {
     const priceCents = parseAmountToCents(price);
 
     if (!name.trim()) {
-      toast.show({ variant: "danger", label: "Escribe el nombre del producto" });
+      setFormError("Escribe el nombre del producto");
 
       return;
     }
 
     if (priceCents === null || priceCents < 100) {
-      toast.show({ variant: "danger", label: "Escribe un precio válido (mínimo $1 MXN)" });
+      setFormError("Escribe un precio válido (mínimo $1 MXN)");
 
       return;
     }
@@ -201,10 +206,7 @@ export default function BusinessCatalogScreen() {
       const parsed = Number(stock.trim());
 
       if (!Number.isInteger(parsed) || parsed < 0) {
-        toast.show({
-          variant: "danger",
-          label: "El inventario debe ser un entero mayor o igual a 0",
-        });
+        setFormError("El inventario debe ser un entero mayor o igual a 0");
 
         return;
       }
@@ -212,6 +214,7 @@ export default function BusinessCatalogScreen() {
       stockValue = parsed;
     }
 
+    setFormError(null);
     setIsSaving(true);
 
     try {
@@ -294,13 +297,11 @@ export default function BusinessCatalogScreen() {
         pendingUploadRef.current = null;
       }
 
-      toast.show({
-        variant: "danger",
-        label:
-          error instanceof ConvexError && typeof error.data === "string"
-            ? error.data
-            : "No pudimos guardar el producto",
-      });
+      setFormError(
+        error instanceof ConvexError && typeof error.data === "string"
+          ? error.data
+          : "No pudimos guardar el producto",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -346,121 +347,160 @@ export default function BusinessCatalogScreen() {
             Lo que tus clientes pueden pedir.
           </Text>
         </View>
-        <Button
-          size="sm"
-          variant="secondary"
-          isDisabled={formBusy}
-          onPress={showForm ? () => closeForm() : openCreate}
-        >
-          <Button.Label>{showForm ? "Cerrar" : "Agregar"}</Button.Label>
+        <Button size="sm" variant="secondary" isDisabled={formBusy} onPress={openCreate}>
+          <Button.Label>Agregar</Button.Label>
         </Button>
       </Animated.View>
 
-      {showForm ? (
-        <Animated.View
-          entering={FadeInDown.duration(220)}
-          className={cn("mt-4 gap-3 rounded-2xl p-4", !isImmersive && "bg-surface")}
-          style={glass}
-        >
-          <TextField>
-            <Label>Nombre del producto</Label>
-            <Input
-              value={name}
-              onChangeText={setName}
-              placeholder="Ej. Café americano"
-              autoCapitalize="sentences"
-            />
-          </TextField>
-
-          <TextField>
-            <Label>Precio (MXN)</Label>
-            <Input
-              value={price}
-              onChangeText={setPrice}
-              placeholder="45.00"
-              keyboardType="decimal-pad"
-            />
-          </TextField>
-
-          <TextField>
-            <Label>Categoría</Label>
-            <Input value={category} onChangeText={setCategory} placeholder="Ej. Bebidas" />
-          </TextField>
-
-          <TextField>
-            <Label>Descripción</Label>
-            <Input
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Opcional"
-              autoCapitalize="sentences"
-            />
-          </TextField>
-
-          <TextField>
-            <Label>Inventario</Label>
-            <Input
-              value={stock}
-              onChangeText={setStock}
-              placeholder="Opcional; déjalo vacío para no controlarlo"
-              keyboardType="number-pad"
-            />
-          </TextField>
-
-          <View className="gap-2">
-            <Text className="text-sm font-medium" style={textPrimary}>
-              Foto (opcional)
-            </Text>
-            {photoUri ? (
-              <Image source={photoUri} style={{ width: 80, height: 80, borderRadius: 8 }} />
-            ) : null}
-            <Text className="text-xs text-muted" style={textSecondary}>
-              {photoDraft === null
-                ? "La foto se quitará al guardar."
-                : "JPG, PNG o WebP. La reducimos antes de subirla."}
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              <Button size="sm" variant="secondary" isDisabled={formBusy} onPress={handlePickPhoto}>
-                <Button.Label>{photoUri ? "Reemplazar foto" : "Elegir foto"}</Button.Label>
+      <Modal
+        visible={showForm}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => {
+          if (!formBusy) {
+            closeForm();
+          }
+        }}
+      >
+        <Container isScrollable={false} showBackdrop={false}>
+          <KeyboardAwareScrollView
+            contentContainerStyle={{ padding: 16, paddingTop: 52 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View className="flex-row items-center justify-between gap-3">
+              <Text
+                accessibilityRole="header"
+                className="flex-1 text-xl font-semibold"
+                style={textPrimary}
+              >
+                {editingId ? "Editar producto" : "Nuevo producto"}
+              </Text>
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={formBusy}
+                onPress={() => closeForm()}
+              >
+                <Button.Label>Cerrar</Button.Label>
               </Button>
-              {currentPhotoUrl && photoDraft !== null ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={formBusy}
-                  onPress={() => {
-                    discardPendingUpload();
-                    setPhotoDraft(null);
-                  }}
-                >
-                  <Button.Label>Quitar foto</Button.Label>
-                </Button>
-              ) : null}
-              {photoDraft !== undefined ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={formBusy}
-                  onPress={() => {
-                    discardPendingUpload();
-                    setPhotoDraft(undefined);
-                  }}
-                >
-                  <Button.Label>Deshacer cambio de foto</Button.Label>
-                </Button>
-              ) : null}
             </View>
-          </View>
+            <Animated.View
+              entering={FadeInDown.duration(220)}
+              className={cn("mt-4 gap-3 rounded-2xl p-4", !isImmersive && "bg-surface")}
+              style={glass}
+            >
+              <TextField>
+                <Label>Nombre del producto</Label>
+                <Input
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Ej. Café americano"
+                  autoCapitalize="sentences"
+                />
+              </TextField>
 
-          <Button isDisabled={formBusy} onPress={handleSave}>
-            {isSaving ? (
-              <Spinner size="sm" color="default" />
-            ) : (
-              <Button.Label>{editingId ? "Guardar producto" : "Agregar producto"}</Button.Label>
-            )}
-          </Button>
-        </Animated.View>
-      ) : null}
+              <TextField>
+                <Label>Precio (MXN)</Label>
+                <Input
+                  value={price}
+                  onChangeText={setPrice}
+                  placeholder="45.00"
+                  keyboardType="decimal-pad"
+                />
+              </TextField>
+
+              <TextField>
+                <Label>Categoría</Label>
+                <Input value={category} onChangeText={setCategory} placeholder="Ej. Bebidas" />
+              </TextField>
+
+              <TextField>
+                <Label>Descripción</Label>
+                <Input
+                  value={description}
+                  onChangeText={setDescription}
+                  placeholder="Opcional"
+                  autoCapitalize="sentences"
+                />
+              </TextField>
+
+              <TextField>
+                <Label>Inventario</Label>
+                <Input
+                  value={stock}
+                  onChangeText={setStock}
+                  placeholder="Opcional; déjalo vacío para no controlarlo"
+                  keyboardType="number-pad"
+                />
+              </TextField>
+
+              <View className="gap-2">
+                <Text className="text-sm font-medium" style={textPrimary}>
+                  Foto (opcional)
+                </Text>
+                {photoUri ? (
+                  <Image source={photoUri} style={{ width: 80, height: 80, borderRadius: 8 }} />
+                ) : null}
+                <Text className="text-xs text-muted" style={textSecondary}>
+                  {photoDraft === null
+                    ? "La foto se quitará al guardar."
+                    : "JPG, PNG o WebP. La reducimos antes de subirla."}
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={formBusy}
+                    onPress={handlePickPhoto}
+                  >
+                    <Button.Label>{photoUri ? "Reemplazar foto" : "Elegir foto"}</Button.Label>
+                  </Button>
+                  {currentPhotoUrl && photoDraft !== null ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      isDisabled={formBusy}
+                      onPress={() => {
+                        discardPendingUpload();
+                        setPhotoDraft(null);
+                      }}
+                    >
+                      <Button.Label>Quitar foto</Button.Label>
+                    </Button>
+                  ) : null}
+                  {photoDraft !== undefined ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      isDisabled={formBusy}
+                      onPress={() => {
+                        discardPendingUpload();
+                        setPhotoDraft(undefined);
+                      }}
+                    >
+                      <Button.Label>Deshacer cambio de foto</Button.Label>
+                    </Button>
+                  ) : null}
+                </View>
+              </View>
+            </Animated.View>
+          </KeyboardAwareScrollView>
+          <View className="gap-2 px-4 pb-3 pt-2">
+            {formError ? (
+              <Text accessibilityRole="alert" className="text-sm font-medium text-danger">
+                {formError}
+              </Text>
+            ) : null}
+            <Button isDisabled={formBusy} onPress={handleSave}>
+              {isSaving ? (
+                <Spinner size="sm" color="default" />
+              ) : (
+                <Button.Label>{editingId ? "Guardar producto" : "Agregar producto"}</Button.Label>
+              )}
+            </Button>
+          </View>
+        </Container>
+      </Modal>
 
       <Animated.View
         entering={FadeInDown.duration(220).delay(80)}

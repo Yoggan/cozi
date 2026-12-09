@@ -431,6 +431,7 @@ export default defineSchema({
       "createdAt",
     ])
     .index("by_business_channel_created", ["businessId", "channel", "createdAt"])
+    .index("by_personal_pair", ["businessId", "sellerId", "buyerId", "createdAt"])
     .index("by_seller_created", ["sellerId", "createdAt"])
     .index("by_buyer_created", ["buyerId", "createdAt"])
     .index("by_chat_session", ["chatSessionId"])
@@ -830,6 +831,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_order", ["orderId"])
+    .index("by_participants", ["businessId", "ownerId", "customerId"])
     .index("by_business_customer", ["businessId", "customerId"])
     .index("by_customer_last_message", ["customerId", "lastMessageAt"])
     .index("by_owner_last_message", ["ownerId", "lastMessageAt"]),

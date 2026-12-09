@@ -218,7 +218,7 @@ export default function SendScreen() {
 
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 20 }}>
         <View style={{ width: "100%", maxWidth: 460, alignSelf: "center" }}>
-          <PaymentHeader title="Enviar dinero" onBack={() => router.back()} />
+          <PaymentHeader modal title="Enviar dinero" onBack={() => router.back()} />
         </View>
       </View>
 

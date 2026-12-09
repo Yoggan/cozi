@@ -5,6 +5,8 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { canTransition, MESSAGE_REPORT_TRANSITIONS } from "./lib/stateMachines";
 
+import { readConversation } from "./messages";
+
 const REVIEW_QUEUE_LIMIT = 10;
 
 async function getReviewer(ctx: QueryCtx | MutationCtx) {
@@ -34,7 +36,14 @@ export const listPendingReports = query({
 
     return await Promise.all(
       reports.map(async (report) => {
-        const messages = await Promise.all(report.evidenceIds.map((id) => ctx.db.get(id)));
+        const [thread, messages] = await Promise.all([
+          ctx.db.get(report.threadId),
+          Promise.all(report.evidenceIds.map((id) => ctx.db.get(id))),
+        ]);
+
+        const threadIds = new Set(
+          thread ? (await readConversation(ctx, thread)).map((row) => row._id) : [],
+        );
 
         return {
           reportId: report._id,
@@ -44,7 +53,7 @@ export const listPendingReports = query({
           evidence: messages
             .filter(
               (message): message is Doc<"messages"> =>
-                message !== null && message.threadId === report.threadId,
+                message !== null && threadIds.has(message.threadId),
             )
             .map((message) => ({
               messageId: message._id,

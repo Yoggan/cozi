@@ -1,3 +1,4 @@
+import { tabBarClearance } from "@/components/glass-tab-bar";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
 import { usePaginatedQuery } from "convex-helpers/react";
@@ -6,7 +7,7 @@ import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
 import type { ErrorBoundaryProps } from "expo-router";
 import { Button, Skeleton, Text } from "heroui-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlatList, Keyboard, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
@@ -73,7 +74,7 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
     <Container
       className="px-4"
       style={[
-        { paddingTop: insets.top, paddingBottom: insets.bottom + 96 },
+        { paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) },
         palette.canvas ? { backgroundColor: palette.canvas } : undefined,
       ]}
     >
@@ -146,6 +147,27 @@ export default function ActivityScreen() {
   const hasActiveQuery = filter !== "all" || activeSearch !== "";
   const isEmpty = exhausted && results.length === 0 && !hasActiveQuery && !searchOpen;
   const canSearch = searchOpen || (!loading && !isEmpty);
+
+  const scanningSearch = hasActiveQuery && !exhausted && results.length === 0;
+
+  const continuation = useRef<{ filter: ActivityFilter; search: string; count: number }>(null);
+
+  useEffect(() => {
+    const pending = continuation.current;
+
+    const continuingEmptyPage =
+      pending?.filter === filter &&
+      pending.search === activeSearch &&
+      pending.count === results.length;
+
+    if (pending && !continuingEmptyPage) {
+      continuation.current = null;
+    }
+
+    if (!offline && status === "CanLoadMore" && (scanningSearch || continuingEmptyPage)) {
+      loadMore(PAGE_SIZE);
+    }
+  }, [activeSearch, filter, loadMore, offline, results.length, scanningSearch, status]);
 
   const groups = groupByDay(results);
 
@@ -314,19 +336,14 @@ export default function ActivityScreen() {
         </View>
       ) : null}
 
-      {!isEmpty && !loading && !exhausted && rows.length === 0 ? (
-        <View className="items-center gap-2 py-10">
-          <Text
-            accessibilityRole="header"
-            className="text-center text-base"
-            style={[semibold, { color: palette.text }]}
-          >
-            Sin coincidencias en los movimientos revisados
-          </Text>
-          <Text className="text-center text-sm" style={{ color: palette.muted }}>
-            Aún hay movimientos anteriores por revisar. Carga más para seguir buscando.
-          </Text>
-        </View>
+      {scanningSearch && !loading && !offline ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          className="py-10 text-center text-sm"
+          style={{ color: palette.muted }}
+        >
+          Buscando en tus movimientos…
+        </Text>
       ) : null}
 
       {!isEmpty && exhausted && rows.length === 0 ? (
@@ -359,7 +376,7 @@ export default function ActivityScreen() {
       className="px-4"
       isScrollable={false}
       style={[
-        { paddingTop: insets.top, paddingBottom: insets.bottom + 80 },
+        { paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) },
         palette.canvas ? { backgroundColor: palette.canvas } : undefined,
       ]}
     >
@@ -369,9 +386,25 @@ export default function ActivityScreen() {
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        onEndReached={
+          hasActiveQuery && results.length > 0 && !offline && status === "CanLoadMore"
+            ? () => {
+                continuation.current = { filter, search: activeSearch, count: results.length };
+                loadMore(PAGE_SIZE);
+              }
+            : undefined
+        }
         ListHeaderComponent={header}
         ListFooterComponent={
-          status === "CanLoadMore" || status === "LoadingMore" ? (
+          hasActiveQuery && status === "LoadingMore" && !scanningSearch ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="py-4 text-center text-sm"
+              style={{ color: palette.muted }}
+            >
+              Buscando más movimientos…
+            </Text>
+          ) : !hasActiveQuery && (status === "CanLoadMore" || status === "LoadingMore") ? (
             <Button
               variant="secondary"
               className="mt-4 self-start border"

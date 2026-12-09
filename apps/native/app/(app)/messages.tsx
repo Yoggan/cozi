@@ -1,3 +1,4 @@
+import { tabBarClearance } from "@/components/glass-tab-bar";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
 import { useQuery } from "convex/react";
@@ -37,7 +38,7 @@ export default function MessagesScreen() {
   return (
     <Container
       className="px-4"
-      style={{ paddingTop: insets.top, paddingBottom: insets.bottom + 80 }}
+      style={{ paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) }}
     >
       <View className="pb-4 pt-4">
         <Text
@@ -78,7 +79,7 @@ export default function MessagesScreen() {
           </View>
         ) : (
           threads.map((thread, index) => {
-            const context = thread.order
+            const context = thread.order?.isBusinessOrder
               ? `${thread.order.concept} · ${formatMxn(thread.order.amountCents)}`
               : thread.business
                 ? thread.business.name
@@ -121,7 +122,7 @@ export default function MessagesScreen() {
                       >
                         {thread.counterpartName}
                       </Text>
-                      <Text className="text-[11px] text-muted">
+                      <Text className="text-xs text-muted">
                         {formatThreadDate(thread.lastMessageAt)}
                       </Text>
                     </View>
@@ -143,7 +144,7 @@ export default function MessagesScreen() {
                       className="h-5 items-center justify-center rounded-full bg-success px-1.5"
                       style={{ minWidth: 20 }}
                     >
-                      <Text className="text-[10px] font-bold text-success-foreground">
+                      <Text className="text-xs font-bold text-success-foreground">
                         {thread.unreadCount > 9 ? "9+" : thread.unreadCount}
                       </Text>
                     </View>
@@ -154,8 +155,6 @@ export default function MessagesScreen() {
           })
         )}
       </View>
-
-      <View style={{ height: 100 }} />
     </Container>
   );
 }

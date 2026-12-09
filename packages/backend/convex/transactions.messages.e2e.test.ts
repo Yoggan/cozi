@@ -131,6 +131,99 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
     ).rejects.toThrow("1000 caracteres");
   });
 
+  test("shares a timeline across payment directions and legacy thread links", async () => {
+    const t = createTestBackend();
+
+    const alice = await createUser(t, {
+      subject: "pair_alice",
+      name: "Alice",
+      email: "alice@example.com",
+      handle: "pair_alice",
+    });
+
+    const bob = await createUser(t, {
+      subject: "pair_bob",
+      name: "Bob",
+      email: "bob@example.com",
+      handle: "pair_bob",
+    });
+
+    const outbound = await alice.client.mutation(api.p2p.createTransfer, {
+      recipientHandle: "pair_bob",
+      amountCents: 2000,
+    });
+
+    const inbound = await bob.client.mutation(api.p2p.createTransfer, {
+      recipientHandle: "pair_alice",
+      amountCents: 3000,
+    });
+
+    const [first, second] = await Promise.all([
+      alice.client.mutation(api.messages.getOrCreateOrderThread, {
+        orderPublicId: outbound.publicId,
+      }),
+      bob.client.mutation(api.messages.getOrCreateOrderThread, { orderPublicId: inbound.publicId }),
+    ]);
+
+    expect(first.threadId).toBe(second.threadId);
+
+    const legacyId = await t.run(async (ctx) => {
+      const now = Date.now();
+
+      const order = await ctx.db
+        .query("orders")
+        .withIndex("by_public_id", (q) => q.eq("publicId", inbound.publicId))
+        .unique();
+
+      const threadId = await ctx.db.insert("messageThreads", {
+        orderId: order?._id,
+        ownerId: alice.userId,
+        customerId: bob.userId,
+        channel: "app",
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+        ownerUnread: 1,
+        customerUnread: 0,
+      });
+
+      await ctx.db.insert("messages", {
+        threadId,
+        senderId: bob.userId,
+        text: "Legacy",
+        createdAt: now,
+      });
+
+      return threadId;
+    });
+
+    const inbox = await alice.client.query(api.messages.listThreads, {});
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ threadId: first.threadId, unreadCount: 1 });
+    const conversation = await alice.client.query(api.messages.getThread, { threadId: legacyId });
+    expect(conversation?.threadId).toBe(first.threadId);
+    expect(conversation?.timeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "transaction",
+          publicId: outbound.publicId,
+          direction: "out",
+        }),
+        expect.objectContaining({
+          kind: "transaction",
+          publicId: inbound.publicId,
+          direction: "in",
+        }),
+        expect.objectContaining({ kind: "message", text: "Legacy" }),
+      ]),
+    );
+    await alice.client.mutation(api.messages.markRead, { threadId: first.threadId });
+    await expect(alice.client.query(api.messages.unreadTotal, {})).resolves.toBe(0);
+    await alice.client.mutation(api.messages.sendMessage, { threadId: legacyId, text: "Reply" });
+    const reply = await bob.client.query(api.messages.getThread, { threadId: first.threadId });
+    expect(reply?.messages.map(({ text }) => text)).toEqual(["Legacy", "Reply"]);
+  });
+
   test("a request whose payer has no Cozi account cannot open a thread", async () => {
     const t = createTestBackend();
 
@@ -398,12 +491,12 @@ describe("Messaging guardrails", () => {
       customer.client.query(api.messages.getOrderThreadState, {
         orderPublicId: anotherOrder.publicId,
       }),
-    ).resolves.toEqual({ canMessage: false, threadId: null });
+    ).resolves.toEqual({ canMessage: true, threadId: orderThread });
     await expect(
       customer.client.mutation(api.messages.getOrCreateOrderThread, {
         orderPublicId: anotherOrder.publicId,
       }),
-    ).rejects.toThrow(blockedError);
+    ).resolves.toEqual({ threadId: orderThread });
     await expect(
       owner.client.mutation(api.messages.getOrCreateBusinessThread, {
         businessId: reverseBusiness.businessId,
@@ -662,12 +755,20 @@ describe("Unread counters", () => {
     });
   });
   test("counts the same conversations the inbox can show, even past 50 threads", async () => {
-    const { t, customer, owner } = await setupGuardrailThreads();
+    const { t, owner } = await setupGuardrailThreads();
 
     await t.run(async (ctx) => {
       for (let index = 0; index < 55; index += 1) {
+        const customerId = await ctx.db.insert("users", {
+          authUserId: `inbox-customer-${index}`,
+          displayName: `Customer ${index}`,
+          phoneVerified: false,
+          createdAt: index,
+          updatedAt: index,
+        });
+
         const threadId = await ctx.db.insert("messageThreads", {
-          customerId: customer.userId,
+          customerId,
           ownerId: owner.userId,
           channel: "app",
           lastMessageAt: index,
@@ -677,7 +778,7 @@ describe("Unread counters", () => {
 
         await ctx.db.insert("messages", {
           threadId,
-          senderId: customer.userId,
+          senderId: customerId,
           text: "Hola",
           createdAt: index,
         });

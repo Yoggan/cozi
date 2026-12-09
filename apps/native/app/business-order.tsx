@@ -172,7 +172,7 @@ export default function BusinessOrderScreen() {
 
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 20 }}>
         <View style={{ width: "100%", maxWidth: 460, alignSelf: "center" }}>
-          <PaymentHeader title="Nuevo pedido" onBack={() => router.back()} />
+          <PaymentHeader modal title="Nuevo pedido" onBack={() => router.back()} />
         </View>
       </View>
 

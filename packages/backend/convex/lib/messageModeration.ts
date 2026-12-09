@@ -59,28 +59,41 @@ export async function setBlock(
 
 async function readReportState(
   ctx: QueryCtx | MutationCtx,
-  threadId: Id<"messageThreads">,
+  threadIds: Array<Id<"messageThreads">>,
   reporterId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
-  const [latestReport, source] = await Promise.all([
-    ctx.db
-      .query("messageReports")
-      .withIndex("by_threadId_and_reporterId", (q) =>
-        q.eq("threadId", threadId).eq("reporterId", reporterId),
-      )
-      .order("desc")
-      .first(),
-    ctx.db
-      .query("messages")
-      .withIndex("by_threadId_and_senderId", (q) =>
-        q.eq("threadId", threadId).eq("senderId", counterpartId),
-      )
-      .order("desc")
-      .first(),
-  ]);
+  const states = await Promise.all(
+    threadIds.map(async (threadId) => {
+      const [report, source] = await Promise.all([
+        ctx.db
+          .query("messageReports")
+          .withIndex("by_threadId_and_reporterId", (q) =>
+            q.eq("threadId", threadId).eq("reporterId", reporterId),
+          )
+          .order("desc")
+          .first(),
+        ctx.db
+          .query("messages")
+          .withIndex("by_threadId_and_senderId", (q) =>
+            q.eq("threadId", threadId).eq("senderId", counterpartId),
+          )
+          .order("desc")
+          .first(),
+      ]);
 
-  if (latestReport?.status === "pending") {
+      return { report, source };
+    }),
+  );
+
+  const source = states
+    .flatMap((state) => (state.source ? [state.source] : []))
+    .sort((a, b) => b._creationTime - a._creationTime)[0];
+
+  const reports = states.flatMap((state) => (state.report ? [state.report] : []));
+  const latestReport = reports.sort((a, b) => b._creationTime - a._creationTime)[0];
+
+  if (reports.some((report) => report.status === "pending")) {
     return { status: "pending" as const, source };
   }
 
@@ -93,13 +106,13 @@ async function readReportState(
 
 export async function readModerationState(
   ctx: QueryCtx,
-  threadId: Id<"messageThreads">,
+  threadIds: Array<Id<"messageThreads">>,
   viewerId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
   const [blockState, report] = await Promise.all([
     readBlockState(ctx, viewerId, counterpartId),
-    readReportState(ctx, threadId, viewerId, counterpartId),
+    readReportState(ctx, threadIds, viewerId, counterpartId),
   ]);
 
   return {
@@ -112,6 +125,7 @@ export async function readModerationState(
 export async function submitReport(
   ctx: MutationCtx,
   threadId: Id<"messageThreads">,
+  threadIds: Array<Id<"messageThreads">>,
   reporterId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
@@ -119,17 +133,26 @@ export async function submitReport(
     throw new ConvexError("No puedes reportar tu propia cuenta");
   }
 
-  const { status, source } = await readReportState(ctx, threadId, reporterId, counterpartId);
+  const { status, source } = await readReportState(ctx, threadIds, reporterId, counterpartId);
 
   if (status !== "available") {
     return;
   }
 
-  const evidence = await ctx.db
-    .query("messages")
-    .withIndex("by_thread_created", (q) => q.eq("threadId", threadId))
-    .order("desc")
-    .take(REPORT_EVIDENCE_LIMIT);
+  const rows = await Promise.all(
+    threadIds.map((id) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created", (q) => q.eq("threadId", id))
+        .order("desc")
+        .take(REPORT_EVIDENCE_LIMIT),
+    ),
+  );
+
+  const evidence = rows
+    .flat()
+    .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)
+    .slice(0, REPORT_EVIDENCE_LIMIT);
 
   const evidenceIds = evidence.map((message) => message._id);
 

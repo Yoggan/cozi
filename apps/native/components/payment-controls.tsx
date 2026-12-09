@@ -67,13 +67,21 @@ export function usePaymentTheme() {
   };
 }
 
-export function PaymentHeader({ title, onBack }: { title: string; onBack: () => void }) {
+export function PaymentHeader({
+  title,
+  onBack,
+  modal = false,
+}: {
+  title: string;
+  onBack: () => void;
+  modal?: boolean;
+}) {
   const theme = usePaymentTheme();
 
   return (
     <View style={styles.header}>
       <Pressable
-        accessibilityLabel="Volver"
+        accessibilityLabel={modal ? "Cerrar" : "Volver"}
         accessibilityRole="button"
         hitSlop={8}
         onPress={onBack}
@@ -86,7 +94,7 @@ export function PaymentHeader({ title, onBack }: { title: string; onBack: () => 
           },
         ]}
       >
-        <Icon name="arrow-back" size={20} color={theme.text} />
+        <Icon name={modal ? "close" : "arrow-back"} size={20} color={theme.text} />
       </Pressable>
       <Text
         numberOfLines={1}
