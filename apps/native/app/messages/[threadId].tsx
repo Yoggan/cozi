@@ -7,15 +7,9 @@ import { ConvexError } from "convex/values";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Spinner, Text, useThemeColor, useToast } from "heroui-native";
 import { useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Pressable, ScrollView, TextInput, View } from "react-native";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppTheme } from "@/contexts/app-theme-context";
@@ -64,6 +58,15 @@ export default function ConversationScreen() {
   const [isSavingMute, setIsSavingMute] = useState(false);
   const [isModerating, setIsModerating] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+  // RN's KeyboardAvoidingView misses the keyboard under KeyboardProvider (edge-to-edge),
+  // so reserve the keyboard's height here; this screen's bottom is the window's bottom.
+  const keyboard = useReanimatedKeyboardAnimation();
+
+  const keyboardSpacer = useAnimatedStyle(() => ({
+    // Trade the home-indicator padding for a 12pt gap while the keyboard is up.
+    height: Math.max(0, -keyboard.height.value - insets.bottom + 12 * keyboard.progress.value),
+  }));
+
   const messageCount = thread?.messages.length ?? 0;
   const conversationId = thread?.threadId;
 
@@ -204,10 +207,7 @@ export default function ConversationScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={{ flex: 1, backgroundColor: isImmersive ? baseColor : background }}
-    >
+    <View style={{ flex: 1, backgroundColor: isImmersive ? baseColor : background }}>
       <View className="px-5 pb-2 pt-4">
         <View className="flex-row items-center justify-between gap-3">
           <Text className="flex-1 text-lg font-semibold text-foreground">
@@ -271,6 +271,8 @@ export default function ConversationScreen() {
           paddingVertical: 12,
         }}
         keyboardShouldPersistTaps="handled"
+        // Keep the latest message visible as the keyboard shrinks the list.
+        onLayout={() => scrollRef.current?.scrollToEnd({ animated: false })}
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
       >
@@ -364,7 +366,8 @@ export default function ConversationScreen() {
           No se pueden enviar mensajes en esta conversación.
         </Text>
       )}
-    </KeyboardAvoidingView>
+      <Animated.View style={keyboardSpacer} />
+    </View>
   );
 }
 
