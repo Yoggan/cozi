@@ -56,6 +56,12 @@ function OrderDetail({
   const thread = useQuery(api.messages.getOrderThreadState, { orderPublicId: order.publicId });
   const startThread = useMutation(api.messages.getOrCreateOrderThread);
   const saveContact = useMutation(api.contacts.save);
+
+  const counterpartSaved = useQuery(
+    api.contacts.isSaved,
+    order.counterpart.handle && !order.business ? { handle: order.counterpart.handle } : "skip",
+  );
+
   const fulfill = useMutation(api.orders.fulfill);
   const cancel = useMutation(api.orders.cancel);
   const markReturned = useMutation(api.orders.markDuplicatePaymentReturned);
@@ -281,11 +287,11 @@ function OrderDetail({
             />
           )
         )}
-        {!business && order.counterpart.handle && (
+        {!business && order.counterpart.handle && counterpartSaved === false && (
           <Form
-            className="stack"
+            className="stack rounded-lg bg-muted/50 p-4"
             submit="Guardar contacto"
-            variant="ghost"
+            variant="secondary"
             onSubmit={async () => {
               if (order.counterpart.handle) {
                 await saveContact({ handle: order.counterpart.handle });
@@ -293,7 +299,14 @@ function OrderDetail({
 
               toast.success("Contacto guardado");
             }}
-          />
+          >
+            <div>
+              <p className="font-semibold">¿Guardar a {counterpartLabel}?</p>
+              <p className="text-sm text-muted-foreground">
+                Para enviarle o cobrarle más rápido la próxima vez.
+              </p>
+            </div>
+          </Form>
         )}
       </div>
     </Page>

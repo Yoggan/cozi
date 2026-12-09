@@ -339,9 +339,15 @@ function ProductEditor({
           </Button>
         </div>
       )}
-      <label className="flex items-center gap-2">
-        <input type="checkbox" name="active" defaultChecked={product?.active ?? true} /> Mostrar en
-        el catálogo
+      <label className="flex min-h-11 items-center justify-between gap-4">
+        <span>Mostrar en el catálogo</span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          name="active"
+          defaultChecked={product?.active ?? true}
+        />
       </label>
     </Form>
   );

@@ -1,16 +1,16 @@
-import { buttonVariants } from "@cozi/ui/components/button";
 import { Link } from "@tanstack/react-router";
-import { UserCircleIcon } from "@phosphor-icons/react";
 
-export default function UserMenu() {
+import { Avatar } from "@/components/cozi";
+
+export default function UserMenu({ name, src }: { name: string; src?: string | null }) {
   return (
     <Link
       to="/profile"
       aria-label="Perfil"
-      className={buttonVariants({ variant: "ghost", size: "icon" })}
-      activeProps={{ className: "bg-highlight text-highlight-foreground" }}
+      className="block rounded-full ring-offset-2 ring-offset-background hover:opacity-90"
+      activeProps={{ className: "ring-2 ring-highlight" }}
     >
-      <UserCircleIcon aria-hidden="true" className="size-5" />
+      <Avatar name={name} src={src} size="sm" />
     </Link>
   );
 }

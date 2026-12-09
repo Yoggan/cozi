@@ -55,13 +55,23 @@ export function Amount({ cents, className = "" }: { cents: number; className?: s
   return <span className={`amount ${className}`}>{money(cents)}</span>;
 }
 
-export function Avatar({ name, src }: { name: string; src?: string | null }) {
+const avatarSizes = { sm: "size-8 text-xs", md: "size-11 text-sm", lg: "size-16 text-xl" };
+
+export function Avatar({
+  name,
+  src,
+  size = "md",
+}: {
+  name: string;
+  src?: string | null;
+  size?: keyof typeof avatarSizes;
+}) {
   return src ? (
-    <img src={src} alt="" className="size-11 shrink-0 rounded-full object-cover" />
+    <img src={src} alt="" className={`${avatarSizes[size]} shrink-0 rounded-full object-cover`} />
   ) : (
     <span
       aria-hidden="true"
-      className="grid size-11 shrink-0 place-items-center rounded-full bg-highlight font-bold text-highlight-foreground"
+      className={`${avatarSizes[size]} grid shrink-0 place-items-center rounded-full bg-highlight font-bold text-highlight-foreground`}
     >
       {name.trim().slice(0, 2).toLocaleUpperCase("es-MX")}
     </span>
