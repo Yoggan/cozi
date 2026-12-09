@@ -25,6 +25,7 @@ import type * as lib_billing from "../lib/billing.js";
 import type * as lib_businessDay from "../lib/businessDay.js";
 import type * as lib_codiQr from "../lib/codiQr.js";
 import type * as lib_email from "../lib/email.js";
+import type * as lib_equalShares from "../lib/equalShares.js";
 import type * as lib_expiry from "../lib/expiry.js";
 import type * as lib_guestCheckout from "../lib/guestCheckout.js";
 import type * as lib_handles from "../lib/handles.js";
@@ -92,6 +93,7 @@ declare const fullApi: ApiFromModules<{
   "lib/businessDay": typeof lib_businessDay;
   "lib/codiQr": typeof lib_codiQr;
   "lib/email": typeof lib_email;
+  "lib/equalShares": typeof lib_equalShares;
   "lib/expiry": typeof lib_expiry;
   "lib/guestCheckout": typeof lib_guestCheckout;
   "lib/handles": typeof lib_handles;
