@@ -136,13 +136,7 @@ export default function ActivityScreen() {
   const palette = useCoziGlassPalette();
   const offline = network.isConnected === false || network.isInternetReachable === false;
   const hasActiveQuery = filter !== "all" || activeSearch !== "";
-  const queryScope = hasActiveQuery ? JSON.stringify([filter, activeSearch]) : null;
-
-  const { results, status, requestMore, scanPaused } = useActivityPages(
-    queryArgs,
-    queryScope,
-    offline,
-  );
+  const { results, status, requestMore, scanPaused } = useActivityPages(queryArgs, offline);
 
   const loading = status === "LoadingFirstPage";
   const exhausted = status === "Exhausted";

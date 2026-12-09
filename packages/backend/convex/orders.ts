@@ -436,6 +436,7 @@ export const getByPublicId = query({
       unresolvedPaymentId: unresolved?._id ?? null,
       codi: codiPresentation(
         status,
+        deadline,
         payment,
         latestPayment,
         unresolved,

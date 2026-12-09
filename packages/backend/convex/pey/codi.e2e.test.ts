@@ -1,3 +1,4 @@
+import { codiPresentationAt } from "../lib/codiPresentationDeadline";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { AuthedClient, BackendTest } from "../../test-utils/harness";
@@ -156,6 +157,17 @@ test("stores Pey's exact QR string without requesting or storing the PNG", async
   expect(p2p?.payment).toMatchObject({ qrString, qrImageUrl: null });
   expect(order?.codi).toMatchObject({ kind: "active", paymentId: charge.paymentId, qrString });
   expect(p2p?.codi).toEqual(order?.codi);
+
+  if (order?.codi.kind !== "active" || order.codi.expiresAt === null) {
+    throw new Error("Expected a charge with a presentation deadline");
+  }
+
+  expect(codiPresentationAt(order.codi, order.codi.expiresAt - 1)).toEqual(order.codi);
+  expect(codiPresentationAt(order.codi, order.codi.expiresAt)).toEqual({
+    kind: "confirming",
+    paymentId: charge.paymentId,
+  });
+  expect((await getPayment(t, charge.paymentId)).status).toBe("pending");
 
   const [legacyCharge, legacyOrder, legacyP2p] = await Promise.all([
     chargeQr(sender.client, orderId),

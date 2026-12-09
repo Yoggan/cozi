@@ -3,15 +3,17 @@ import { ConvexError, v } from "convex/values";
 
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
+  consolidationStatus,
   findConsolidatedThread,
   isPersonal,
   pairDirections,
   personalPairKey,
   readConversation,
   readPersonalThreads,
+  schedulePairMerge,
 } from "./lib/conversationThreads";
 import type { Thread } from "./lib/conversationThreads";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
@@ -682,6 +684,12 @@ export const markRead = mutation({
     const now = Date.now();
     await Promise.all(threads.map((thread) => markThreadRead(ctx, thread, viewerId, now)));
 
+    const canonical = threads[0];
+
+    if (canonical.consolidation === "deferred") {
+      await schedulePairMerge(ctx, canonical._id);
+    }
+
     return { ok: true as const };
   },
 });
@@ -769,50 +777,114 @@ export const consolidatePersonalThreads = internalMutation({
   },
 });
 
+// The discovery sweep may visit every legacy row, but only the canonical row can
+// claim a job. The status and scheduled mutation are written atomically.
 export const mergePersonalThread = internalMutation({
   args: { threadId: v.id("messageThreads") },
   handler: async (ctx, { threadId }) => {
-    const source = await ctx.db.get(threadId);
+    const thread = await ctx.db.get(threadId);
 
     if (
-      !source ||
-      source.redirectTo ||
-      source.personalPairKey ||
-      !(await isPersonal(ctx, source))
+      !thread ||
+      thread.redirectTo ||
+      thread.personalPairKey ||
+      (await consolidationStatus(ctx, thread)) === "running" ||
+      !(await isPersonal(ctx, thread))
     ) {
       return;
     }
 
-    const [canonical, ...aliases] = await readPersonalThreads(
-      ctx,
-      source.ownerId,
-      source.customerId,
-      3,
-    );
+    const [canonical] = await readPersonalThreads(ctx, thread.ownerId, thread.customerId, 1);
 
-    if (!canonical) {
+    if (canonical?._id === threadId) {
+      await schedulePairMerge(ctx, canonical._id);
+    }
+  },
+});
+
+export const personalThreadConsolidationProgress = internalQuery({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, { cursor }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("messageThreads")
+      .paginate({ cursor: cursor ?? null, numItems: MERGE_BATCH });
+
+    const counts = { running: 0, deferred: 0, failed: 0, complete: 0, unclassifiedThreads: 0 };
+
+    for (const thread of page) {
+      const status = await consolidationStatus(ctx, thread);
+
+      if (status) {
+        counts[status] += 1;
+      } else if (!thread.redirectTo && !thread.personalPairKey && (await isPersonal(ctx, thread))) {
+        counts.unclassifiedThreads += 1;
+      }
+    }
+
+    return { counts, isDone, continueCursor };
+  },
+});
+
+type MergeOutcome = "more" | "deferred" | "complete";
+
+export const runPersonalThreadMerge = internalMutation({
+  args: { threadId: v.id("messageThreads") },
+  handler: async (ctx, { threadId }) => {
+    const canonical = await ctx.db.get(threadId);
+
+    if (canonical?.consolidation !== "running") {
       return;
     }
 
-    if (canonical._id === threadId) {
-      if (aliases.length === 0) {
-        await ctx.db.patch(canonical._id, {
-          personalPairKey: personalPairKey(source.ownerId, source.customerId),
-        });
-      }
+    let outcome: MergeOutcome;
+
+    try {
+      outcome = await ctx.runMutation(internal.messages.advancePersonalThreadMerge, { threadId });
+    } catch (error) {
+      console.error("Personal thread consolidation failed", { threadId, error });
+      await ctx.db.patch(threadId, { consolidation: "failed", consolidationJobId: undefined });
 
       return;
+    }
+
+    if (outcome === "more") {
+      await schedulePairMerge(ctx, threadId);
+
+      return;
+    }
+
+    await ctx.db.patch(threadId, { consolidation: outcome, consolidationJobId: undefined });
+  },
+});
+
+export const advancePersonalThreadMerge = internalMutation({
+  args: { threadId: v.id("messageThreads") },
+  handler: async (ctx, { threadId }): Promise<MergeOutcome> => {
+    const canonical = await ctx.db.get(threadId);
+
+    if (!canonical || canonical.personalPairKey) {
+      return "complete";
+    }
+
+    const [, source] = await readPersonalThreads(ctx, canonical.ownerId, canonical.customerId, 2);
+
+    if (!source) {
+      await ctx.db.patch(threadId, {
+        personalPairKey: personalPairKey(canonical.ownerId, canonical.customerId),
+      });
+
+      return "complete";
     }
 
     const [rows, reports] = await Promise.all([
       ctx.db
         .query("messages")
-        .withIndex("by_thread_created", (q) => q.eq("threadId", threadId))
+        .withIndex("by_thread_created", (q) => q.eq("threadId", source._id))
         .order("desc")
         .take(MERGE_BATCH),
       ctx.db
         .query("messageReports")
-        .withIndex("by_threadId_and_reporterId", (q) => q.eq("threadId", threadId))
+        .withIndex("by_threadId_and_reporterId", (q) => q.eq("threadId", source._id))
         .take(MERGE_BATCH),
     ]);
 
@@ -827,7 +899,7 @@ export const mergePersonalThread = internalMutation({
       // For oversized legacy unread histories, wait for a participant to read
       // the conversation before moving messages whose read states differ.
       if (ownerUnread === null || customerUnread === null) {
-        return;
+        return "deferred";
       }
 
       const movedUnread = (viewerId: Id<"users">) => {
@@ -869,15 +941,11 @@ export const mergePersonalThread = internalMutation({
     ]);
 
     if (rows.length === MERGE_BATCH || reports.length === MERGE_BATCH) {
-      await ctx.scheduler.runAfter(0, internal.messages.mergePersonalThread, { threadId });
-
-      return;
+      return "more";
     }
 
     await ctx.db.patch(source._id, { redirectTo: canonical._id });
     await ctx.db.patch(canonical._id, {
-      personalPairKey:
-        aliases.length === 1 ? personalPairKey(source.ownerId, source.customerId) : undefined,
       lastMessageAt: Math.max(canonical.lastMessageAt, source.lastMessageAt),
       ownerMuted:
         canonical.ownerMuted ??
@@ -886,6 +954,8 @@ export const mergePersonalThread = internalMutation({
         canonical.customerMuted ??
         (source.ownerId === canonical.ownerId ? source.customerMuted : source.ownerMuted),
     });
+
+    return "more";
   },
 });
 

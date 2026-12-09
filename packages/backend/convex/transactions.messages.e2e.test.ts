@@ -857,6 +857,62 @@ describe("Unread counters", () => {
       customerUnread: 0,
     });
   });
+  test("records an oversized merge as deferred and resumes it when the viewer reads", async () => {
+    const { t, customer, owner, orderThread } = await setupGuardrailThreads();
+
+    const legacyId = await t.run(async (ctx) => {
+      await ctx.db.patch(orderThread, { personalPairKey: undefined, ownerUnread: undefined });
+
+      for (let index = 0; index < 5001; index += 1) {
+        await ctx.db.insert("messages", {
+          threadId: orderThread,
+          senderId: customer.userId,
+          text: "Pendiente",
+          createdAt: index,
+        });
+      }
+
+      const threadId = await ctx.db.insert("messageThreads", {
+        ownerId: owner.userId,
+        customerId: customer.userId,
+        channel: "app",
+        createdAt: 5002,
+        updatedAt: 5002,
+        lastMessageAt: 5002,
+      });
+
+      await ctx.db.insert("messages", {
+        threadId,
+        senderId: customer.userId,
+        text: "Legacy",
+        createdAt: 5002,
+      });
+
+      return threadId;
+    });
+
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messages.consolidatePersonalThreads, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const deferred = await t.query(internal.messages.personalThreadConsolidationProgress, {});
+      expect(deferred.counts.deferred).toBe(1);
+      await owner.client.mutation(api.messages.markRead, { threadId: legacyId });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const completed = await t.query(internal.messages.personalThreadConsolidationProgress, {});
+      expect(completed.counts).toMatchObject({ deferred: 0, complete: 1 });
+      await expect(
+        owner.client.query(api.messages.getThread, { threadId: legacyId }),
+      ).resolves.toMatchObject({
+        threadId: orderThread,
+        unreadCount: 0,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("counts a long thread without spending the budget on read history", async () => {
     const { t, customer, orderThread } = await setupGuardrailThreads();
 

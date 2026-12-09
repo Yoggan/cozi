@@ -1,6 +1,7 @@
 import { codiPresentation } from "./lib/codiPresentation";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import type { ObjectType } from "convex/values";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "./_generated/dataModel";
@@ -364,85 +365,121 @@ export const listActivity = query({
 const activityDirection = v.union(v.literal("in"), v.literal("out"));
 const activityKind = v.union(v.literal("send"), v.literal("request"));
 
+const activityPageArgs = {
+  paginationOpts: paginationOptsValidator,
+  direction: v.optional(activityDirection),
+  kind: v.optional(activityKind),
+  search: v.optional(v.string()),
+};
+
+const activityItem = v.object({
+  publicId: v.string(),
+  amountCents: v.number(),
+  note: v.string(),
+  status: orderStatusValidator,
+  kind: activityKind,
+  direction: activityDirection,
+  counterpartName: v.string(),
+  counterpartHandle: v.union(v.string(), v.null()),
+  createdAt: v.number(),
+  expiresAt: v.number(),
+});
+
 export const listActivityPage = query({
-  args: {
-    paginationOpts: paginationOptsValidator,
-    direction: v.optional(activityDirection),
-    kind: v.optional(activityKind),
-    search: v.optional(v.string()),
-  },
+  args: activityPageArgs,
+  returns: paginationResultValidator(activityItem),
+  handler: readActivityPage,
+});
+
+// A marker identifies the page requested and whether that page matched. Live
+// updates to earlier rows cannot impersonate completion of a continuation.
+export const listScannedActivityPage = query({
+  args: activityPageArgs,
   returns: paginationResultValidator(
-    v.object({
-      publicId: v.string(),
-      amountCents: v.number(),
-      note: v.string(),
-      status: orderStatusValidator,
-      kind: activityKind,
-      direction: activityDirection,
-      counterpartName: v.string(),
-      counterpartHandle: v.union(v.string(), v.null()),
-      createdAt: v.number(),
-      expiresAt: v.number(),
-    }),
+    v.union(
+      activityItem,
+      v.object({
+        scanCursor: v.union(v.string(), v.null()),
+        matched: v.boolean(),
+      }),
+    ),
   ),
-  handler: async (ctx, { direction, kind, search, paginationOpts }) => {
-    const { user } = await getViewer(ctx);
-    const orders = stream(ctx.db, schema).query("orders");
-    const searchTerms = parseHistorySearchTerms(search);
-    const counterpartResolver = createCounterpartResolver(ctx, user._id);
-
-    const incoming = orders
-      .withIndex("by_seller_created", (q) => q.eq("sellerId", user._id))
-      .order("desc");
-
-    const outgoing = orders
-      .withIndex("by_buyer_created", (q) => q.eq("buyerId", user._id))
-      .order("desc")
-      // A movement that lists the viewer on both sides is incoming, as in the preview.
-      .filterWith(async (order) => order.sellerId !== user._id);
-
-    const visible = (stream: typeof incoming) =>
-      stream.filterWith(async (order) => order.splitRole !== "share");
-
-    const activity = mergedStream(
-      direction === "in"
-        ? [visible(incoming)]
-        : direction === "out"
-          ? [outgoing]
-          : [visible(incoming), outgoing],
-      ["createdAt"],
-    );
-
-    const matches =
-      kind || searchTerms.length > 0
-        ? activity.filterWith(async (order) => {
-            if (kind && (order.p2pKind ?? "send") !== kind) {
-              return false;
-            }
-
-            if (searchTerms.length === 0) {
-              return true;
-            }
-
-            const counterpart = await counterpartResolver(order);
-            const note = order.note ?? order.items[0]?.name ?? "Pago Cozi";
-
-            const searchable = normalizeHistorySearch(
-              `@${counterpart.handle ?? ""} ${counterpart.name} ${note}`,
-            );
-
-            return searchTerms.every((term) => searchable.includes(term));
-          })
-        : activity;
-
-    const result = await matches.paginate(normalizeHistoryPaginationOpts(paginationOpts));
+  handler: async (ctx, args) => {
+    const result = await readActivityPage(ctx, args);
 
     return {
       ...result,
-      page: await activityItems(ctx, result.page, user._id, counterpartResolver),
+      page: [
+        ...result.page,
+        {
+          scanCursor: args.paginationOpts.cursor,
+          matched: result.page.length > 0,
+        },
+      ],
     };
   },
 });
+
+async function readActivityPage(
+  ctx: QueryCtx,
+  { direction, kind, search, paginationOpts }: ObjectType<typeof activityPageArgs>,
+) {
+  const { user } = await getViewer(ctx);
+  const orders = stream(ctx.db, schema).query("orders");
+  const searchTerms = parseHistorySearchTerms(search);
+  const counterpartResolver = createCounterpartResolver(ctx, user._id);
+
+  const incoming = orders
+    .withIndex("by_seller_created", (q) => q.eq("sellerId", user._id))
+    .order("desc");
+
+  const outgoing = orders
+    .withIndex("by_buyer_created", (q) => q.eq("buyerId", user._id))
+    .order("desc")
+    // A movement that lists the viewer on both sides is incoming, as in the preview.
+    .filterWith(async (order) => order.sellerId !== user._id);
+
+  const visible = (stream: typeof incoming) =>
+    stream.filterWith(async (order) => order.splitRole !== "share");
+
+  const activity = mergedStream(
+    direction === "in"
+      ? [visible(incoming)]
+      : direction === "out"
+        ? [outgoing]
+        : [visible(incoming), outgoing],
+    ["createdAt"],
+  );
+
+  const matches =
+    kind || searchTerms.length > 0
+      ? activity.filterWith(async (order) => {
+          if (kind && (order.p2pKind ?? "send") !== kind) {
+            return false;
+          }
+
+          if (searchTerms.length === 0) {
+            return true;
+          }
+
+          const counterpart = await counterpartResolver(order);
+          const note = order.note ?? order.items[0]?.name ?? "Pago Cozi";
+
+          const searchable = normalizeHistorySearch(
+            `@${counterpart.handle ?? ""} ${counterpart.name} ${note}`,
+          );
+
+          return searchTerms.every((term) => searchable.includes(term));
+        })
+      : activity;
+
+  const result = await matches.paginate(normalizeHistoryPaginationOpts(paginationOpts));
+
+  return {
+    ...result,
+    page: await activityItems(ctx, result.page, user._id, counterpartResolver),
+  };
+}
 
 type CounterpartResolver = (
   order: Doc<"orders">,
@@ -569,6 +606,7 @@ export const getOrder = query({
       unresolvedPaymentId: unresolved?._id ?? null,
       codi: codiPresentation(
         status,
+        deadline,
         payment,
         latestPayment,
         unresolved,

@@ -816,6 +816,15 @@ export default defineSchema({
   messageThreads: defineTable({
     redirectTo: v.optional(v.id("messageThreads")),
     personalPairKey: v.optional(v.string()),
+    consolidationJobId: v.optional(v.id("_scheduled_functions")),
+    consolidation: v.optional(
+      v.union(
+        v.literal("running"),
+        v.literal("deferred"),
+        v.literal("failed"),
+        v.literal("complete"),
+      ),
+    ),
     orderId: v.optional(v.id("orders")),
     businessId: v.optional(v.id("businesses")),
     customerId: v.id("users"),

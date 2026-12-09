@@ -15,6 +15,7 @@ import { BusinessOrderActivity, OrderRefund } from "@/components/order-refund";
 import { PaymentHeader } from "@/components/payment-controls";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { getErrorMessage } from "@/lib/errors";
+import { orderCodi } from "@/lib/order-codi";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 import { refundStatus } from "../../../shared/refund-order";
@@ -212,9 +213,7 @@ export default function OrderScreen() {
       !hasSettlementException &&
       (businessOrder.status === "draft" || businessOrder.status === "awaiting_payment");
 
-    const canPay =
-      !hasSettlementException &&
-      (businessOrder.status === "draft" || businessOrder.status === "awaiting_payment");
+    const businessCodi = orderCodi(businessOrder, isBusinessSeller);
 
     const customer =
       [
@@ -390,30 +389,30 @@ export default function OrderScreen() {
               entregar o reembolsar y no generes otro cobro.
             </Text>
           </View>
-        ) : businessExpired && businessOrder.codi.kind === "confirming" ? (
+        ) : businessExpired && businessCodi.kind === "confirming" ? (
           <View className="mt-6">
-            <CodiPayment orderId={businessOrder.orderId} state={businessOrder.codi} />
+            <CodiPayment orderId={businessOrder.orderId} state={businessCodi} />
           </View>
         ) : businessExpired ? (
           <View className="mt-6 gap-3">
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">
-                {isBusinessSeller && businessOrder.canRenew
+                {businessCodi.kind === "charge"
                   ? "Este pedido expiró. Renueva el cobro para seguir cobrando."
                   : isBusinessSeller
                     ? "Este pedido expiró. Crea un pedido nuevo para volver a cobrar."
                     : "Este pedido expiró. Pide al negocio que lo renueve."}
               </Text>
             </View>
-            {isBusinessSeller && businessOrder.canRenew ? (
-              <CodiPayment orderId={businessOrder.orderId} state={businessOrder.codi} />
+            {businessCodi.kind === "charge" ? (
+              <CodiPayment orderId={businessOrder.orderId} state={businessCodi} />
             ) : null}
           </View>
-        ) : canPay ? (
+        ) : businessCodi.kind !== "closed" ? (
           <View className="mt-6">
             <CodiPayment
               orderId={businessOrder.orderId}
-              state={businessOrder.codi}
+              state={businessCodi}
               isPayer={!isBusinessSeller}
             />
           </View>
@@ -586,6 +585,7 @@ export default function OrderScreen() {
   const isExpired = current.status === "expired";
   const isIncoming = current.direction === "in";
   const isRequest = current.kind === "request";
+  const personalCodi = orderCodi(current, isIncoming && isRequest);
 
   const counterpart = current.counterpartHandle
     ? `@${current.counterpartHandle}`
@@ -711,32 +711,32 @@ export default function OrderScreen() {
         </View>
       ) : (
         <View className="mt-6 gap-3">
-          {isExpired && current.codi.kind === "confirming" ? (
-            <CodiPayment orderId={current.orderId} state={current.codi} />
+          {isExpired && personalCodi.kind === "confirming" ? (
+            <CodiPayment orderId={current.orderId} state={personalCodi} />
           ) : isExpired ? (
             <>
               <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
                 <Text className="text-center text-sm text-muted">
-                  {isIncoming && isRequest && current.canRenew
+                  {personalCodi.kind === "charge"
                     ? "Este cobro expiró. Renueva el cobro para seguir cobrando."
                     : isIncoming
                       ? "Este cobro expiró. Crea un cobro nuevo para volver a cobrar."
                       : "Este cobro expiró. Pide a quien te cobró que lo renueve."}
                 </Text>
               </View>
-              {isIncoming && isRequest && current.canRenew ? (
-                <CodiPayment orderId={current.orderId} state={current.codi} />
+              {personalCodi.kind === "charge" ? (
+                <CodiPayment orderId={current.orderId} state={personalCodi} />
               ) : null}
             </>
-          ) : !isIncoming || isRequest ? (
-            <CodiPayment orderId={current.orderId} state={current.codi} isPayer={!isIncoming} />
-          ) : (
+          ) : (!isIncoming || isRequest) && personalCodi.kind !== "closed" ? (
+            <CodiPayment orderId={current.orderId} state={personalCodi} isPayer={!isIncoming} />
+          ) : isIncoming && !isRequest && current.status !== "cancelled" ? (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">
                 Te están enviando dinero. El pago se confirmará automáticamente.
               </Text>
             </View>
-          )}
+          ) : null}
         </View>
       )}
 

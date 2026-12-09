@@ -1,6 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import type { CodiPresentation } from "@cozi/backend/convex/lib/codiPresentation";
+import { codiPresentationAt } from "@cozi/backend/convex/lib/codiPresentationDeadline";
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { useAction } from "convex/react";
@@ -8,7 +9,7 @@ import { Image } from "expo-image";
 import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useState } from "react";
-import { AccessibilityInfo, Platform, View } from "react-native";
+import { AccessibilityInfo, AppState, Platform, View } from "react-native";
 
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
@@ -51,11 +52,15 @@ export function CodiPayment({
     }
   }
 
-  const activePayment = state.kind === "active" ? state : null;
+  const [presentationTime, setPresentationTime] = useState(() => Date.now());
+  const visible = codiPresentationAt(state, presentationTime);
+  const activePayment = visible.kind === "active" ? visible : null;
+  const expiry = activePayment?.expiresAt;
   const qrString = activePayment?.qrString;
+
   const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? activePayment?.qrImageUrl;
-  const waitingFor = state.kind === "confirming" ? state.paymentId : null;
+  const waitingFor = visible.kind === "confirming" ? visible.paymentId : null;
 
   function verifyPayment(paymentId: Id<"payments">) {
     setCheckedPaymentId(null);
@@ -73,21 +78,25 @@ export function CodiPayment({
     }, "No pudimos verificar el pago. Intenta de nuevo.");
   }
 
-  const expiry = activePayment?.expiresAt;
-  const activePaymentId = activePayment?.paymentId;
-
   useEffect(() => {
-    if (!expiry || !activePaymentId) {
+    if (!expiry) {
       return;
     }
 
-    const timer = setTimeout(
-      () => void refreshPayment({ paymentId: activePaymentId }).catch(() => undefined),
-      Math.max(0, expiry - Date.now()),
-    );
+    const updateClock = () => setPresentationTime(Date.now());
+    const timer = setTimeout(updateClock, Math.max(0, expiry - Date.now()));
 
-    return () => clearTimeout(timer);
-  }, [activePaymentId, expiry, refreshPayment]);
+    const subscription = AppState.addEventListener("change", (status) => {
+      if (status === "active") {
+        updateClock();
+      }
+    });
+
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [expiry]);
 
   // Late settlement can arrive after the screen opened: keep asking Pey while it is unresolved.
   useEffect(() => {
@@ -95,10 +104,10 @@ export function CodiPayment({
       return;
     }
 
-    const timer = setInterval(
-      () => void refreshPayment({ paymentId: waitingFor }).catch(() => undefined),
-      15_000,
-    );
+    const refresh = () => void refreshPayment({ paymentId: waitingFor }).catch(() => undefined);
+
+    refresh();
+    const timer = setInterval(refresh, 15_000);
 
     return () => clearInterval(timer);
   }, [waitingFor, refreshPayment]);

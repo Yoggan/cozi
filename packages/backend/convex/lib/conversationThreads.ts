@@ -1,3 +1,4 @@
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
@@ -94,4 +95,28 @@ export async function readConversation(ctx: QueryCtx | MutationCtx, thread: Thre
   return (await isPersonal(ctx, thread))
     ? await readPersonalThreads(ctx, thread.ownerId, thread.customerId)
     : [thread];
+}
+
+export async function consolidationStatus(ctx: QueryCtx | MutationCtx, thread: Thread) {
+  if (thread.consolidation !== "running") {
+    return thread.consolidation;
+  }
+
+  const job = thread.consolidationJobId ? await ctx.db.system.get(thread.consolidationJobId) : null;
+
+  return job?.state.kind === "pending" || job?.state.kind === "inProgress"
+    ? ("running" as const)
+    : ("failed" as const);
+}
+
+export async function schedulePairMerge(ctx: MutationCtx, threadId: Id<"messageThreads">) {
+  const consolidationJobId = await ctx.scheduler.runAfter(
+    0,
+    internal.messages.runPersonalThreadMerge,
+    {
+      threadId,
+    },
+  );
+
+  await ctx.db.patch(threadId, { consolidation: "running", consolidationJobId });
 }

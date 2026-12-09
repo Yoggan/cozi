@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import { legacyQrImageUrl } from "../pey/qrCompatibility";
+import { codiPresentationDeadline } from "./codiPresentationDeadline";
 import type { OrderStatus, PaymentMethod } from "../schema";
 import { isOrderOpen } from "./stateMachines";
 
@@ -19,6 +20,7 @@ export type CodiPresentation =
 
 export function codiPresentation(
   status: OrderStatus,
+  deadline: number,
   payment: Doc<"payments"> | null,
   latest: Doc<"payments"> | null,
   unresolved: Doc<"payments"> | null,
@@ -35,7 +37,7 @@ export function codiPresentation(
       paymentId: payment._id,
       method: payment.method,
       processing: payment.status === "processing",
-      expiresAt: payment.expiresAt ?? null,
+      expiresAt: codiPresentationDeadline(payment.expiresAt, deadline),
       qrString: payment.qrString ?? null,
       qrImageUrl: legacyQrImageUrl(payment, supportsQrString) ?? null,
     };
