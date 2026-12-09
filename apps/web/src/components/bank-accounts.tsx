@@ -1,5 +1,6 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { useAction, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -106,14 +107,20 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
       >
         <label className="field">
           Tipo de cuenta
-          <select
-            className="field-control"
-            value={accountType}
-            onChange={(event) => setAccountType(event.target.value === "card" ? "card" : "clabe")}
-          >
-            <option value="clabe">CLABE</option>
-            <option value="card">Tarjeta de débito</option>
-          </select>
+          <span className="relative block">
+            <select
+              className="field-control appearance-none pe-11 forced-colors:appearance-auto"
+              value={accountType}
+              onChange={(event) => setAccountType(event.target.value === "card" ? "card" : "clabe")}
+            >
+              <option value="clabe">CLABE</option>
+              <option value="card">Tarjeta de débito</option>
+            </select>
+            <CaretDownIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute end-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground forced-colors:hidden"
+            />
+          </span>
         </label>
         <Field
           key={accountType}
