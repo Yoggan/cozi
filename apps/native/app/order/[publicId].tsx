@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Button, Chip, Spinner, Text, useThemeColor, useToast } from "heroui-native";
 import { Icon } from "@/components/icon";
-import { Alert, View } from "react-native";
+import { Alert, Clipboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CodiPayment } from "@/components/codi-payment";
@@ -63,6 +63,25 @@ function formatDate(timestamp: number): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function CopyReferenceButton({ publicId }: { publicId: string }) {
+  const { toast } = useToast();
+  const muted = useThemeColor("muted");
+
+  return (
+    <Button
+      accessibilityLabel="Copiar referencia"
+      variant="ghost"
+      isIconOnly
+      onPress={() => {
+        Clipboard.setString(publicId);
+        toast.show({ variant: "success", label: "Referencia copiada" });
+      }}
+    >
+      <Icon name="copy-outline" size={18} color={muted} />
+    </Button>
+  );
 }
 
 export default function OrderScreen() {
@@ -241,9 +260,12 @@ export default function OrderScreen() {
           <Text className="mt-4 text-sm text-muted">
             {businessOrder.business?.name ?? "Pedido del negocio"}
           </Text>
-          <Text className="mt-1 text-base font-semibold text-foreground">
-            Pedido {businessOrder.publicId}
-          </Text>
+          <View className="flex-row items-center">
+            <Text className="shrink text-base font-semibold text-foreground">
+              Pedido {businessOrder.publicId}
+            </Text>
+            <CopyReferenceButton publicId={businessOrder.publicId} />
+          </View>
           <Text className="mt-2 text-sm text-muted">
             {businessPaid ? "Pago original" : "Total del pedido"}
           </Text>
@@ -674,6 +696,15 @@ export default function OrderScreen() {
           <Text className="max-w-[60%] text-right text-sm font-medium text-foreground">
             {order.note}
           </Text>
+        </View>
+        <View className="flex-row items-center justify-between">
+          <Text className="text-sm text-muted">Referencia</Text>
+          <View className="shrink flex-row items-center">
+            <Text className="shrink text-right text-sm font-medium text-foreground">
+              {order.publicId}
+            </Text>
+            <CopyReferenceButton publicId={order.publicId} />
+          </View>
         </View>
         <View className="flex-row justify-between">
           <Text className="text-sm text-muted">Creado</Text>
