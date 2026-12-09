@@ -408,7 +408,6 @@ export default function ConversationScreen() {
                   className={message.isMine ? "items-end" : "items-start"}
                 >
                   <Pressable
-                    accessibilityHint="Mantén presionado para copiar"
                     accessibilityActions={[{ name: "copy", label: "Copiar mensaje" }]}
                     onAccessibilityAction={({ nativeEvent }) => {
                       if (nativeEvent.actionName === "copy") {
