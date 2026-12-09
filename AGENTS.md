@@ -16,11 +16,16 @@ other app.
 
 ## Visual evidence for UI changes
 
-Every pull request that changes the UI must include before-and-after screenshots or recordings for
-each affected screen or flow on each affected platform. Capture the PR baseline and the updated
-build at matching viewport sizes and with comparable data. For a new screen or flow, show its
-entry point in the baseline. Add the evidence to the PR description before requesting review and
-verify that reviewers can open it from the PR.
+Every pull request that changes what users see or how they interact with the app needs before-and-after
+screenshots or short recordings for each affected screen or flow on each affected platform.
+
+- Capture the baseline from the base branch before editing and the updated build from the PR branch.
+  Match the viewport, screen state, and data. For a new screen or flow, capture its entry point on
+  the baseline.
+- Capture native changes on an Android emulator or iOS simulator and web changes in a browser.
+- Put the captures side by side under `## Before / After` in the PR description. Verify that
+  reviewers can open them before requesting review.
+- If evidence is unavailable, explain why in the PR description and keep the PR in draft.
 
 ## Agent skills
 
