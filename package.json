@@ -20,6 +20,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
     "check": "oxlint && oxfmt --write",
+    "verify": "pnpm check-types --force && pnpm exec oxlint && pnpm exec oxfmt --check && pnpm test",
     "deploy": "turbo run build --filter=@cozi/web && pnpm --filter @cozi/web run deploy",
     "deploy:check": "turbo run build --filter=@cozi/web && pnpm --filter @cozi/web exec wrangler deploy --dry-run --outdir /tmp/cozi-web-dry-run"
   },
