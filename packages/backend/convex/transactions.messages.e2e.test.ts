@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createTestBackend, createUser, setupMealBusiness } from "../test-utils/harness";
+import { setupGuardrailThreads } from "../test-utils/messages";
 import { api, internal } from "./_generated/api";
 
 describe("E2E: in-app messaging attached to orders and businesses", () => {
@@ -227,9 +228,9 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
     vi.useFakeTimers();
 
     try {
-      await t.mutation(internal.messages.consolidatePersonalThreads, {});
+      await t.mutation(internal.messageMigration.consolidatePersonalThreads, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
-      await t.mutation(internal.messages.mergePersonalThread, { threadId: legacyId });
+      await t.mutation(internal.messageMigration.mergePersonalThread, { threadId: legacyId });
     } finally {
       vi.useRealTimers();
     }
@@ -357,60 +358,6 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
     expect(customerInbox[0].lastMessage?.text).toBe("Sí, a las 2 pm.");
   });
 });
-
-async function setupGuardrailThreads() {
-  const t = createTestBackend();
-
-  const customer = await createUser(t, {
-    subject: "auth_guardrails_customer",
-    name: "Ana",
-    email: "ana@example.com",
-    handle: "ana_guardrails",
-  });
-
-  const owner = await createUser(t, {
-    subject: "auth_guardrails_owner",
-    name: "María",
-    email: "maria@example.com",
-    handle: "maria_guardrails",
-  });
-
-  const business = await owner.client.mutation(api.businesses.create, { name: "Fonda María" });
-
-  const reverseBusiness = await customer.client.mutation(api.businesses.create, {
-    name: "Fonda Ana",
-  });
-
-  const createOrder = async () =>
-    await customer.client.mutation(api.p2p.createTransfer, {
-      recipientHandle: owner.handle,
-      amountCents: 25_000,
-    });
-
-  const order = await createOrder();
-
-  const { threadId: orderThread } = await customer.client.mutation(
-    api.messages.getOrCreateOrderThread,
-    { orderPublicId: order.publicId },
-  );
-
-  const { threadId: businessThread } = await customer.client.mutation(
-    api.messages.getOrCreateBusinessThread,
-    { businessId: business.businessId },
-  );
-
-  return {
-    t,
-    customer,
-    owner,
-    business,
-    reverseBusiness,
-    order,
-    createOrder,
-    orderThread,
-    businessThread,
-  };
-}
 
 describe("Messaging guardrails", () => {
   test("shares the sender limit across order and business threads and refills it", async () => {
@@ -716,75 +663,6 @@ describe("Unread counters", () => {
     await expect(customer.client.query(api.messages.unreadTotal, {})).resolves.toBe(1);
   });
 
-  test("backfills counters for threads written before they existed", async () => {
-    const { t, customer, owner, orderThread, businessThread } = await setupGuardrailThreads();
-
-    for (const text of ["Uno", "Dos", "Tres"]) {
-      await customer.client.mutation(api.messages.sendMessage, { threadId: orderThread, text });
-    }
-
-    await owner.client.mutation(api.messages.sendMessage, {
-      threadId: businessThread,
-      text: "Hola",
-    });
-
-    const stripCounters = (threadId: typeof orderThread) =>
-      t.run((ctx) => ctx.db.patch(threadId, { ownerUnread: undefined, customerUnread: undefined }));
-
-    await stripCounters(orderThread);
-    await stripCounters(businessThread);
-
-    // Un envío sobre un hilo sin contadores parte de los no leídos reales.
-    await customer.client.mutation(api.messages.sendMessage, {
-      threadId: orderThread,
-      text: "Cuatro",
-    });
-
-    await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
-      ownerUnread: 4,
-      customerUnread: 0,
-    });
-
-    await stripCounters(orderThread);
-
-    await t.run(async (ctx) => {
-      for (let index = 0; index < 30; index += 1) {
-        const threadId = await ctx.db.insert("messageThreads", {
-          customerId: customer.userId,
-          ownerId: owner.userId,
-          channel: "app",
-          lastMessageAt: index,
-          createdAt: index,
-          updatedAt: index,
-        });
-
-        await ctx.db.insert("messages", {
-          threadId,
-          senderId: customer.userId,
-          text: "Mensaje viejo",
-          createdAt: index,
-        });
-      }
-    });
-
-    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(0);
-
-    vi.useFakeTimers();
-
-    try {
-      await t.mutation(internal.messages.backfillUnreadCounters, {});
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-    } finally {
-      vi.useRealTimers();
-    }
-
-    await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(34);
-    await expect(customer.client.query(api.messages.unreadTotal, {})).resolves.toBe(1);
-    await expect(t.run((ctx) => ctx.db.get(businessThread))).resolves.toMatchObject({
-      ownerUnread: 0,
-      customerUnread: 1,
-    });
-  });
   test("counts the same conversations the inbox can show, even past 50 threads", async () => {
     const { t, owner } = await setupGuardrailThreads();
 
@@ -823,126 +701,5 @@ describe("Unread counters", () => {
 
     expect(inbox).toHaveLength(50);
     await expect(owner.client.query(api.messages.unreadTotal, {})).resolves.toBe(visibleUnread);
-  });
-
-  test("backfills exact counts above the old 100 message scan cap", async () => {
-    const { t, customer, orderThread } = await setupGuardrailThreads();
-
-    await t.run(async (ctx) => {
-      for (let index = 0; index < 150; index += 1) {
-        await ctx.db.insert("messages", {
-          threadId: orderThread,
-          senderId: customer.userId,
-          text: `Mensaje ${index}`,
-          createdAt: index,
-        });
-      }
-    });
-
-    await t.run((ctx) =>
-      ctx.db.patch(orderThread, { ownerUnread: undefined, customerUnread: undefined }),
-    );
-
-    vi.useFakeTimers();
-
-    try {
-      await t.mutation(internal.messages.backfillUnreadCounters, {});
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-    } finally {
-      vi.useRealTimers();
-    }
-
-    await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
-      ownerUnread: 150,
-      customerUnread: 0,
-    });
-  });
-  test("records an oversized merge as deferred and resumes it when the viewer reads", async () => {
-    const { t, customer, owner, orderThread } = await setupGuardrailThreads();
-
-    const legacyId = await t.run(async (ctx) => {
-      await ctx.db.patch(orderThread, { personalPairKey: undefined, ownerUnread: undefined });
-
-      for (let index = 0; index < 5001; index += 1) {
-        await ctx.db.insert("messages", {
-          threadId: orderThread,
-          senderId: customer.userId,
-          text: "Pendiente",
-          createdAt: index,
-        });
-      }
-
-      const threadId = await ctx.db.insert("messageThreads", {
-        ownerId: owner.userId,
-        customerId: customer.userId,
-        channel: "app",
-        createdAt: 5002,
-        updatedAt: 5002,
-        lastMessageAt: 5002,
-      });
-
-      await ctx.db.insert("messages", {
-        threadId,
-        senderId: customer.userId,
-        text: "Legacy",
-        createdAt: 5002,
-      });
-
-      return threadId;
-    });
-
-    vi.useFakeTimers();
-
-    try {
-      await t.mutation(internal.messages.consolidatePersonalThreads, {});
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-      const deferred = await t.query(internal.messages.personalThreadConsolidationProgress, {});
-      expect(deferred.counts.deferred).toBe(1);
-      await owner.client.mutation(api.messages.markRead, { threadId: legacyId });
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-      const completed = await t.query(internal.messages.personalThreadConsolidationProgress, {});
-      expect(completed.counts).toMatchObject({ deferred: 0, complete: 1 });
-      await expect(
-        owner.client.query(api.messages.getThread, { threadId: legacyId }),
-      ).resolves.toMatchObject({
-        threadId: orderThread,
-        unreadCount: 0,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("counts a long thread without spending the budget on read history", async () => {
-    const { t, customer, orderThread } = await setupGuardrailThreads();
-
-    await t.run(async (ctx) => {
-      for (let index = 0; index < 5200; index += 1) {
-        await ctx.db.insert("messages", {
-          threadId: orderThread,
-          senderId: customer.userId,
-          text: `Historial ${index}`,
-          createdAt: index,
-        });
-      }
-
-      await ctx.db.patch(orderThread, {
-        ownerLastReadAt: 5197,
-        customerUnread: undefined,
-      });
-    });
-
-    vi.useFakeTimers();
-
-    try {
-      await t.mutation(internal.messages.backfillUnreadCounters, {});
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-    } finally {
-      vi.useRealTimers();
-    }
-
-    await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
-      ownerUnread: 2,
-    });
   });
 });

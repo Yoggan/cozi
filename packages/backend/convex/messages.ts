@@ -1,18 +1,20 @@
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 
-import { components, internal } from "./_generated/api";
+import { components } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
-  consolidationStatus,
-  findConsolidatedThread,
+  CONVERSATION_LIMIT,
+  claimConversation,
+  conversationKey,
+  findCanonicalThread,
   isPersonal,
   pairDirections,
   personalPairKey,
   readConversation,
-  readPersonalThreads,
+  readPairPage,
   schedulePairMerge,
 } from "./lib/conversationThreads";
 import type { Thread } from "./lib/conversationThreads";
@@ -25,15 +27,33 @@ import {
   setBlock,
   submitReport,
 } from "./lib/messageModeration";
+import {
+  countUnread,
+  getCounterpartId,
+  incomingMessagePatch,
+  readPatch,
+} from "./lib/messageUnread";
+
+// Previously scheduled jobs and operator commands still address these functions here.
+export {
+  advancePersonalThreadMerge,
+  backfillThreadUnreadCounters,
+  backfillUnreadCounters,
+  consolidatePersonalThreads,
+  mergePersonalThread,
+  personalThreadConsolidationProgress,
+  runPersonalThreadMerge,
+} from "./messageMigration";
 
 const DEFAULT_THREAD_LIMIT = 30;
 const MAX_THREAD_LIMIT = 50;
 const MAX_MESSAGES = 200;
 const MAX_MESSAGE_LENGTH = 1000;
-const UNREAD_SCAN_LIMIT = 100;
-const UNREAD_SCAN_BUDGET = 5000;
-const UNREAD_BACKFILL_BATCH = 10;
-const MERGE_BATCH = 64;
+
+// shortcut: an inbox scans this many threads per index, so a pair with more unmerged recent
+// threads hides older conversations until consolidatePersonalThreads finishes.
+const INBOX_SCAN_LIMIT = 500;
+const INBOX_THREAD_BUDGET = 512;
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   sendMessage: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
@@ -70,10 +90,6 @@ function getViewerRole(thread: Doc<"messageThreads">, viewerId: Id<"users">) {
   return null;
 }
 
-function getCounterpartId(thread: Doc<"messageThreads">, viewerId: Id<"users">) {
-  return thread.ownerId === viewerId ? thread.customerId : thread.ownerId;
-}
-
 async function requireParticipant(ctx: MutationCtx, threadId: Id<"messageThreads">) {
   const viewer = await getViewer(ctx);
   const thread = await ctx.db.get(threadId);
@@ -82,6 +98,7 @@ async function requireParticipant(ctx: MutationCtx, threadId: Id<"messageThreads
     throw new ConvexError("Conversación no encontrada");
   }
 
+  await claimConversation(ctx, thread);
   const threads = await readConversation(ctx, thread);
 
   return {
@@ -178,59 +195,6 @@ async function readCounterpart(
   return await readUserSummary(ctx, thread.ownerId);
 }
 
-async function countUnreadCapped(
-  ctx: QueryCtx | MutationCtx,
-  thread: Doc<"messageThreads">,
-  viewerId: Id<"users">,
-): Promise<number> {
-  const lastReadAt =
-    thread.ownerId === viewerId ? thread.ownerLastReadAt : thread.customerLastReadAt;
-
-  // Solo para mostrar: topa a 100 mensajes por hilo.
-  const rows =
-    lastReadAt === undefined
-      ? await ctx.db
-          .query("messages")
-          .withIndex("by_thread_created", (q) => q.eq("threadId", thread._id))
-          .order("desc")
-          .take(UNREAD_SCAN_LIMIT)
-      : await ctx.db
-          .query("messages")
-          .withIndex("by_thread_created", (q) =>
-            q.eq("threadId", thread._id).gt("createdAt", lastReadAt),
-          )
-          .order("desc")
-          .take(UNREAD_SCAN_LIMIT);
-
-  return rows.filter((row) => row.senderId !== viewerId).length;
-}
-
-async function countUnreadExact(
-  ctx: QueryCtx | MutationCtx,
-  thread: Thread,
-  viewerId: Id<"users">,
-): Promise<number | null> {
-  const counterpartId = getCounterpartId(thread, viewerId);
-
-  if (counterpartId === viewerId) {
-    return 0;
-  }
-
-  const lastReadAt =
-    thread.ownerId === viewerId ? thread.ownerLastReadAt : thread.customerLastReadAt;
-
-  const rows = await ctx.db
-    .query("messages")
-    .withIndex("by_threadId_and_senderId", (q) => {
-      const incoming = q.eq("threadId", thread._id).eq("senderId", counterpartId);
-
-      return lastReadAt === undefined ? incoming : incoming.gt("createdAt", lastReadAt);
-    })
-    .take(UNREAD_SCAN_BUDGET + 1);
-
-  return rows.length > UNREAD_SCAN_BUDGET ? null : rows.length;
-}
-
 function toMessageView(message: Doc<"messages">, viewerId: Id<"users">) {
   return {
     messageId: message._id,
@@ -240,25 +204,34 @@ function toMessageView(message: Doc<"messages">, viewerId: Id<"users">) {
   };
 }
 
-function storedUnread(thread: Thread, viewerId: Id<"users">) {
-  return thread.ownerId === viewerId ? thread.ownerUnread : thread.customerUnread;
-}
+async function readMessages(ctx: QueryCtx, threads: Array<Thread>, limit: number) {
+  const recentFirst = [...threads].sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+  let newest: Array<Doc<"messages">> = [];
 
-function readMessages(ctx: QueryCtx, threads: Array<Thread>, limit: number) {
-  return Promise.all(
-    threads.map((thread) =>
-      ctx.db
-        .query("messages")
-        .withIndex("by_thread_created", (q) => q.eq("threadId", thread._id))
-        .order("desc")
-        .take(limit),
-    ),
-  ).then((rows) =>
-    rows
-      .flat()
+  for (const thread of recentFirst) {
+    const cutoff = newest.length === limit ? newest[limit - 1].createdAt : undefined;
+
+    // The remaining threads are older still, so they cannot reach the newest `limit`.
+    if (cutoff !== undefined && thread.lastMessageAt < cutoff) {
+      break;
+    }
+
+    const rows = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created", (q) => {
+        const inThread = q.eq("threadId", thread._id);
+
+        return cutoff === undefined ? inThread : inThread.gte("createdAt", cutoff);
+      })
+      .order("desc")
+      .take(limit);
+
+    newest = [...newest, ...rows]
       .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)
-      .slice(0, limit),
-  );
+      .slice(0, limit);
+  }
+
+  return newest;
 }
 
 // Chat shows actual payments between these participants, including split shares.
@@ -286,18 +259,20 @@ async function readPersonalOrders(ctx: QueryCtx, thread: Thread, viewerId: Id<"u
     }));
 }
 
-async function buildThreadSummary(ctx: QueryCtx, threads: Array<Thread>, viewerId: Id<"users">) {
+async function buildThreadSummary(
+  ctx: QueryCtx,
+  threads: Array<Thread>,
+  viewerId: Id<"users">,
+  unreadCount: number,
+) {
   const thread = threads[0];
   const viewerRole = thread.ownerId === viewerId ? ("owner" as const) : ("customer" as const);
 
-  const [counterpart, order, business, [lastMessage], unreadCounts] = await Promise.all([
+  const [counterpart, order, business, [lastMessage]] = await Promise.all([
     readCounterpart(ctx, thread, viewerId),
     readOrderContext(ctx, thread),
     thread.businessId ? readBusinessContext(ctx, thread.businessId) : Promise.resolve(null),
     readMessages(ctx, threads, 1),
-    Promise.all(
-      threads.map((row) => storedUnread(row, viewerId) ?? countUnreadCapped(ctx, row, viewerId)),
-    ),
   ]);
 
   return {
@@ -309,7 +284,7 @@ async function buildThreadSummary(ctx: QueryCtx, threads: Array<Thread>, viewerI
     business,
     lastMessage: lastMessage ? toMessageView(lastMessage, viewerId) : null,
     lastMessageAt: threads.reduce((latest, row) => Math.max(latest, row.lastMessageAt), 0),
-    unreadCount: unreadCounts.reduce((sum, count) => sum + count, 0),
+    unreadCount,
   };
 }
 
@@ -349,8 +324,13 @@ export const getOrCreateOrderThread = mutation({
 
     const now = Date.now();
 
+    // Nothing to merge when the whole pair was scanned and no personal thread turned up.
+    const isNewPair =
+      !order.businessId && (await readPairPage(ctx, order.sellerId, order.buyerId)).next === null;
+
     const threadId = await ctx.db.insert("messageThreads", {
       orderId: order._id,
+      consolidation: isNewPair ? "complete" : undefined,
       personalPairKey: order.businessId
         ? undefined
         : personalPairKey(order.sellerId, order.buyerId),
@@ -361,6 +341,10 @@ export const getOrCreateOrderThread = mutation({
       createdAt: now,
       updatedAt: now,
     });
+
+    if (!order.businessId && !isNewPair) {
+      await schedulePairMerge(ctx, threadId);
+    }
 
     return { threadId };
   },
@@ -412,11 +396,11 @@ export const getOrCreateBusinessThread = mutation({
 
 async function readThreadForOrder(ctx: QueryCtx | MutationCtx, order: Doc<"orders">) {
   if (!order.businessId && order.buyerId) {
-    const consolidated = await findConsolidatedThread(ctx, order.sellerId, order.buyerId);
+    const canonical = await findCanonicalThread(ctx, order.sellerId, order.buyerId);
 
-    return (
-      consolidated ?? (await readPersonalThreads(ctx, order.sellerId, order.buyerId, 1))[0] ?? null
-    );
+    if (canonical) {
+      return canonical;
+    }
   }
 
   return await ctx.db
@@ -443,16 +427,48 @@ async function readRecentThreads(ctx: QueryCtx, viewerId: Id<"users">, limit: nu
 
   const conversations = new Map<string, Array<Thread>>();
   const seen = new Set<Id<"messageThreads">>();
+  const visited = new Set<string>();
+  let budget = INBOX_THREAD_BUDGET;
+  const legacyReads = { remaining: 2400 };
 
   for (const index of candidates) {
     const found = new Set<Id<"messageThreads">>();
 
+    let scanned = 0;
+
     for await (const thread of index) {
+      scanned += 1;
+
+      if (scanned > INBOX_SCAN_LIMIT) {
+        break;
+      }
+
       if (seen.has(thread._id)) {
         continue;
       }
 
-      const threads = await readConversation(ctx, thread);
+      // A large pair has threads outside the ones its conversation read.
+      const key = await conversationKey(ctx, thread);
+
+      if (!key || visited.has(key)) {
+        continue;
+      }
+
+      visited.add(key);
+
+      const threads = await readConversation(
+        ctx,
+        thread,
+        Math.max(1, Math.min(CONVERSATION_LIMIT, budget)),
+        legacyReads,
+      );
+
+      // Keep a navigation link for an unclaimed pair. Opening it establishes the write target.
+      if (threads.length === 0) {
+        threads.push(thread);
+      }
+
+      budget -= threads.length;
       const canonical = threads[0];
       threads.forEach((row) => seen.add(row._id));
       conversations.set(canonical._id, threads);
@@ -486,7 +502,11 @@ export const listThreads = query({
 
     const threads = await readRecentThreads(ctx, viewer._id, limit);
 
-    return await Promise.all(threads.map((thread) => buildThreadSummary(ctx, thread, viewer._id)));
+    const unread = await countUnread(ctx, threads, viewer._id);
+
+    return await Promise.all(
+      threads.map((thread, index) => buildThreadSummary(ctx, thread, viewer._id, unread[index])),
+    );
   },
 });
 
@@ -497,12 +517,27 @@ export const unreadTotal = query({
     const viewer = await getViewer(ctx);
     const threads = await readRecentThreads(ctx, viewer._id, MAX_THREAD_LIMIT);
 
-    return threads.reduce(
-      (sum, conversation) =>
-        sum +
-        conversation.reduce((total, thread) => total + (storedUnread(thread, viewer._id) ?? 0), 0),
-      0,
-    );
+    const unread = await countUnread(ctx, threads, viewer._id);
+
+    return unread.reduce((sum, count) => sum + count, 0);
+  },
+});
+
+/** Resolve a legacy deep link when the query cannot identify its canonical thread. */
+export const openLegacyThread = mutation({
+  args: { threadId: v.string() },
+  handler: async (ctx, args) => {
+    const viewer = await getViewer(ctx);
+    const id = ctx.db.normalizeId("messageThreads", args.threadId);
+    const thread = id ? await ctx.db.get(id) : null;
+
+    if (thread && getViewerRole(thread, viewer._id) && (await isPersonal(ctx, thread))) {
+      const canonical = await claimConversation(ctx, thread);
+
+      if (!canonical.consolidation) {
+        await schedulePairMerge(ctx, canonical._id);
+      }
+    }
   },
 });
 
@@ -522,10 +557,17 @@ export const getThread = query({
 
     const threads = await readConversation(ctx, thread);
     const canonical = threads[0];
+
+    if (!canonical) {
+      return null;
+    }
+
     const personal = await isPersonal(ctx, canonical);
 
+    const [unreadCount] = await countUnread(ctx, [threads], viewer._id);
+
     const [summary, rows, moderation, personalOrders] = await Promise.all([
-      buildThreadSummary(ctx, threads, viewer._id),
+      buildThreadSummary(ctx, threads, viewer._id, unreadCount),
       readMessages(ctx, threads, MAX_MESSAGES),
       readModerationState(
         ctx,
@@ -559,10 +601,7 @@ export const getThread = query({
 export const sendMessage = mutation({
   args: { threadId: v.id("messageThreads"), text: v.string() },
   handler: async (ctx, args) => {
-    const { thread, threads, viewerId, counterpartId } = await requireParticipant(
-      ctx,
-      args.threadId,
-    );
+    const { thread, viewerId, counterpartId } = await requireParticipant(ctx, args.threadId);
 
     const text = args.text.trim();
 
@@ -582,9 +621,7 @@ export const sendMessage = mutation({
     }
 
     const now = Date.now();
-    const senderIsOwner = thread.ownerId === viewerId;
-    const stored = senderIsOwner ? thread.customerUnread : thread.ownerUnread;
-    const counterpartUnread = stored ?? (await countUnreadExact(ctx, thread, counterpartId));
+    const unreadPatch = await incomingMessagePatch(ctx, thread, counterpartId);
 
     const messageId = await ctx.db.insert("messages", {
       threadId: thread._id,
@@ -594,29 +631,11 @@ export const sendMessage = mutation({
     });
 
     await ctx.db.patch(thread._id, {
-      ...(senderIsOwner
-        ? { ownerLastReadAt: now, ownerUnread: 0 }
-        : { customerLastReadAt: now, customerUnread: 0 }),
+      ...readPatch(thread, viewerId, now),
+      ...unreadPatch,
       lastMessageAt: now,
       updatedAt: now,
     });
-
-    await Promise.all(
-      threads
-        .filter((row) => row._id !== thread._id)
-        .map((row) => markThreadRead(ctx, row, viewerId, now)),
-    );
-
-    // Un hilo viejo sin contadores se queda sin ellos hasta que el backfill lo recalcule:
-    // mejor eso que guardar un número topado.
-    if (counterpartUnread !== null) {
-      await ctx.db.patch(
-        thread._id,
-        senderIsOwner
-          ? { customerUnread: counterpartUnread + 1 }
-          : { ownerUnread: counterpartUnread + 1 },
-      );
-    }
 
     await enqueueMobileNotification(ctx, counterpartId, { kind: "businessMessage", id: messageId });
 
@@ -667,295 +686,21 @@ export const reportThread = mutation({
   },
 });
 
-function markThreadRead(ctx: MutationCtx, thread: Thread, viewerId: Id<"users">, now: number) {
-  return ctx.db.patch(
-    thread._id,
-    thread.ownerId === viewerId
-      ? { ownerLastReadAt: now, ownerUnread: 0 }
-      : { customerLastReadAt: now, customerUnread: 0 },
-  );
-}
-
 /** Marca como leído todo lo que el usuario tenga pendiente en el hilo. */
 export const markRead = mutation({
   args: { threadId: v.id("messageThreads") },
   handler: async (ctx, args) => {
-    const { threads, viewerId } = await requireParticipant(ctx, args.threadId);
-    const now = Date.now();
-    await Promise.all(threads.map((thread) => markThreadRead(ctx, thread, viewerId, now)));
+    const { thread: canonical, threads, viewerId } = await requireParticipant(ctx, args.threadId);
+    await ctx.db.patch(canonical._id, readPatch(canonical, viewerId, Date.now()));
 
-    const canonical = threads[0];
+    const isOversized =
+      threads.length === CONVERSATION_LIMIT && canonical.consolidation === undefined;
 
-    if (canonical.consolidation === "deferred") {
+    if (isOversized) {
       await schedulePairMerge(ctx, canonical._id);
     }
 
     return { ok: true as const };
-  },
-});
-
-/**
- * Completa los contadores de hilos que todav?a no tienen ambos contadores.
- * Idempotente; encadena un lote de hilos cada vez. Correr una vez tras el deploy:
- * `npx convex run messages:backfillUnreadCounters`.
- */
-export const backfillUnreadCounters = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, args) => {
-    const { page, isDone, continueCursor } = await ctx.db
-      .query("messageThreads")
-      .paginate({ numItems: UNREAD_BACKFILL_BATCH, cursor: args.cursor ?? null });
-
-    // Un hilo por mutación: un hilo enorme no puede tumbar el lote entero.
-    for (const thread of page) {
-      await ctx.scheduler.runAfter(0, internal.messages.backfillThreadUnreadCounters, {
-        threadId: thread._id,
-      });
-    }
-
-    if (!isDone) {
-      await ctx.scheduler.runAfter(0, internal.messages.backfillUnreadCounters, {
-        cursor: continueCursor,
-      });
-    }
-  },
-});
-
-/** Completa los contadores de un solo hilo; lo agenda `backfillUnreadCounters`. */
-export const backfillThreadUnreadCounters = internalMutation({
-  args: { threadId: v.id("messageThreads") },
-  handler: async (ctx, args) => {
-    const thread = await ctx.db.get(args.threadId);
-
-    if (
-      !thread ||
-      thread.redirectTo ||
-      (thread.ownerUnread !== undefined && thread.customerUnread !== undefined)
-    ) {
-      return;
-    }
-
-    const [ownerUnread, customerUnread] = await Promise.all([
-      thread.ownerUnread ?? countUnreadExact(ctx, thread, thread.ownerId),
-      thread.customerUnread ?? countUnreadExact(ctx, thread, thread.customerId),
-    ]);
-
-    if (ownerUnread === null || customerUnread === null) {
-      return;
-    }
-
-    await ctx.db.patch(thread._id, { ownerUnread, customerUnread });
-  },
-});
-
-/**
- * Run after deploying the new indexes. Each alias keeps its ID while its messages
- * and reports move in bounded transactions. Re-running is safe.
- */
-export const consolidatePersonalThreads = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
-    const { page, isDone, continueCursor } = await ctx.db
-      .query("messageThreads")
-      .paginate({ numItems: MERGE_BATCH, cursor: cursor ?? null });
-
-    await Promise.all(
-      page
-        .filter((thread) => !thread.redirectTo && !thread.personalPairKey && !thread.businessId)
-        .map((thread) =>
-          ctx.scheduler.runAfter(0, internal.messages.mergePersonalThread, {
-            threadId: thread._id,
-          }),
-        ),
-    );
-
-    if (!isDone) {
-      await ctx.scheduler.runAfter(0, internal.messages.consolidatePersonalThreads, {
-        cursor: continueCursor,
-      });
-    }
-  },
-});
-
-// The discovery sweep may visit every legacy row, but only the canonical row can
-// claim a job. The status and scheduled mutation are written atomically.
-export const mergePersonalThread = internalMutation({
-  args: { threadId: v.id("messageThreads") },
-  handler: async (ctx, { threadId }) => {
-    const thread = await ctx.db.get(threadId);
-
-    if (
-      !thread ||
-      thread.redirectTo ||
-      thread.personalPairKey ||
-      (await consolidationStatus(ctx, thread)) === "running" ||
-      !(await isPersonal(ctx, thread))
-    ) {
-      return;
-    }
-
-    const [canonical] = await readPersonalThreads(ctx, thread.ownerId, thread.customerId, 1);
-
-    if (canonical?._id === threadId) {
-      await schedulePairMerge(ctx, canonical._id);
-    }
-  },
-});
-
-export const personalThreadConsolidationProgress = internalQuery({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
-    const { page, isDone, continueCursor } = await ctx.db
-      .query("messageThreads")
-      .paginate({ cursor: cursor ?? null, numItems: MERGE_BATCH });
-
-    const counts = { running: 0, deferred: 0, failed: 0, complete: 0, unclassifiedThreads: 0 };
-
-    for (const thread of page) {
-      const status = await consolidationStatus(ctx, thread);
-
-      if (status) {
-        counts[status] += 1;
-      } else if (!thread.redirectTo && !thread.personalPairKey && (await isPersonal(ctx, thread))) {
-        counts.unclassifiedThreads += 1;
-      }
-    }
-
-    return { counts, isDone, continueCursor };
-  },
-});
-
-type MergeOutcome = "more" | "deferred" | "complete";
-
-export const runPersonalThreadMerge = internalMutation({
-  args: { threadId: v.id("messageThreads") },
-  handler: async (ctx, { threadId }) => {
-    const canonical = await ctx.db.get(threadId);
-
-    if (canonical?.consolidation !== "running") {
-      return;
-    }
-
-    let outcome: MergeOutcome;
-
-    try {
-      outcome = await ctx.runMutation(internal.messages.advancePersonalThreadMerge, { threadId });
-    } catch (error) {
-      console.error("Personal thread consolidation failed", { threadId, error });
-      await ctx.db.patch(threadId, { consolidation: "failed", consolidationJobId: undefined });
-
-      return;
-    }
-
-    if (outcome === "more") {
-      await schedulePairMerge(ctx, threadId);
-
-      return;
-    }
-
-    await ctx.db.patch(threadId, { consolidation: outcome, consolidationJobId: undefined });
-  },
-});
-
-export const advancePersonalThreadMerge = internalMutation({
-  args: { threadId: v.id("messageThreads") },
-  handler: async (ctx, { threadId }): Promise<MergeOutcome> => {
-    const canonical = await ctx.db.get(threadId);
-
-    if (!canonical || canonical.personalPairKey) {
-      return "complete";
-    }
-
-    const [, source] = await readPersonalThreads(ctx, canonical.ownerId, canonical.customerId, 2);
-
-    if (!source) {
-      await ctx.db.patch(threadId, {
-        personalPairKey: personalPairKey(canonical.ownerId, canonical.customerId),
-      });
-
-      return "complete";
-    }
-
-    const [rows, reports] = await Promise.all([
-      ctx.db
-        .query("messages")
-        .withIndex("by_thread_created", (q) => q.eq("threadId", source._id))
-        .order("desc")
-        .take(MERGE_BATCH),
-      ctx.db
-        .query("messageReports")
-        .withIndex("by_threadId_and_reporterId", (q) => q.eq("threadId", source._id))
-        .take(MERGE_BATCH),
-    ]);
-
-    if (rows.length > 0) {
-      const [ownerUnread, customerUnread] = await Promise.all([
-        storedUnread(canonical, canonical.ownerId) ??
-          countUnreadExact(ctx, canonical, canonical.ownerId),
-        storedUnread(canonical, canonical.customerId) ??
-          countUnreadExact(ctx, canonical, canonical.customerId),
-      ]);
-
-      // For oversized legacy unread histories, wait for a participant to read
-      // the conversation before moving messages whose read states differ.
-      if (ownerUnread === null || customerUnread === null) {
-        return "deferred";
-      }
-
-      const movedUnread = (viewerId: Id<"users">) => {
-        const incoming = rows.filter((row) => row.senderId !== viewerId);
-        const sourceUnread = storedUnread(source, viewerId);
-
-        // Moving newest first consumes the unread suffix, including messages
-        // sent within the same millisecond as the last read.
-        if (sourceUnread !== undefined) {
-          return Math.min(sourceUnread, incoming.length);
-        }
-
-        const lastRead =
-          source.ownerId === viewerId ? source.ownerLastReadAt : source.customerLastReadAt;
-
-        return incoming.filter((row) => lastRead === undefined || row.createdAt > lastRead).length;
-      };
-
-      await ctx.db.patch(canonical._id, {
-        ownerUnread: ownerUnread + movedUnread(canonical.ownerId),
-        customerUnread: customerUnread + movedUnread(canonical.customerId),
-        lastMessageAt: Math.max(canonical.lastMessageAt, source.lastMessageAt),
-      });
-      await ctx.db.patch(source._id, {
-        ownerUnread:
-          source.ownerUnread === undefined
-            ? undefined
-            : Math.max(0, source.ownerUnread - movedUnread(source.ownerId)),
-        customerUnread:
-          source.customerUnread === undefined
-            ? undefined
-            : Math.max(0, source.customerUnread - movedUnread(source.customerId)),
-      });
-    }
-
-    await Promise.all([
-      ...rows.map((row) => ctx.db.patch(row._id, { threadId: canonical._id })),
-      ...reports.map((row) => ctx.db.patch(row._id, { threadId: canonical._id })),
-    ]);
-
-    if (rows.length === MERGE_BATCH || reports.length === MERGE_BATCH) {
-      return "more";
-    }
-
-    await ctx.db.patch(source._id, { redirectTo: canonical._id });
-    await ctx.db.patch(canonical._id, {
-      lastMessageAt: Math.max(canonical.lastMessageAt, source.lastMessageAt),
-      ownerMuted:
-        canonical.ownerMuted ??
-        (source.ownerId === canonical.ownerId ? source.ownerMuted : source.customerMuted),
-      customerMuted:
-        canonical.customerMuted ??
-        (source.ownerId === canonical.ownerId ? source.customerMuted : source.ownerMuted),
-    });
-
-    return "more";
   },
 });
 

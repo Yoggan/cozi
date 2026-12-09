@@ -1,7 +1,8 @@
+import { useConversation } from "@cozi/backend/client/use-conversation";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/_auth/messages/$threadId")({ component: T
 
 function Thread() {
   const { threadId } = Route.useParams();
-  const thread = useQuery(api.messages.getThread, { threadId });
+  const thread = useConversation(threadId);
   const send = useMutation(api.messages.sendMessage);
   const markRead = useMutation(api.messages.markRead);
   const setCounterpartBlocked = useMutation(api.messages.setCounterpartBlocked);
@@ -118,7 +119,13 @@ function Thread() {
             </Button>
             {thread.reportStatus !== "available" ? (
               <p role="status" className="text-sm text-muted-foreground">
-                {thread.reportStatus === "pending" ? "Reporte enviado" : "Reporte revisado"}
+                {
+                  {
+                    pending: "Reporte enviado",
+                    reviewed: "Reporte revisado",
+                    syncing: "Actualizando reportes…",
+                  }[thread.reportStatus]
+                }
               </p>
             ) : (
               <Button

@@ -51,7 +51,7 @@ export function ProfileProvider({ children }: PropsWithChildren) {
 
     try {
       const accountType = await consumePendingAccountType();
-      await ensureProfile({ accountType });
+      await ensureProfile({ accountType, supportsHandlePicker: true });
     } catch (error_) {
       setError(error_ instanceof Error ? error_.message : "No pudimos crear tu perfil");
     } finally {

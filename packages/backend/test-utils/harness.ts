@@ -182,10 +182,9 @@ export async function createUser(
     email: input.email,
   });
 
-  const ensured = await client.mutation(api.users.ensureProfile, {});
+  const ensured = await client.mutation(api.users.ensureProfile, { handle: input.handle });
   await client.mutation(api.users.updateProfile, {
     displayName: input.name,
-    handle: input.handle,
     phone: input.phone,
   });
 

@@ -835,8 +835,14 @@ export default defineSchema({
     externalThreadId: v.optional(v.string()), // futuro WhatsApp/Instagram
     customerLastReadAt: v.optional(v.number()),
     ownerLastReadAt: v.optional(v.number()),
+    // Last time the participant read the whole conversation, set on its canonical thread only.
+    customerConversationReadAt: v.optional(v.number()),
+    ownerConversationReadAt: v.optional(v.number()),
     customerUnread: v.optional(v.number()),
     ownerUnread: v.optional(v.number()),
+    // Progress of an unread count too large for one transaction; cleared once the counter exists.
+    customerUnreadScan: v.optional(v.object({ count: v.number(), cursor: v.string() })),
+    ownerUnreadScan: v.optional(v.object({ count: v.number(), cursor: v.string() })),
     lastMessageAt: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -844,6 +850,13 @@ export default defineSchema({
     .index("by_order", ["orderId"])
     .index("by_personal_pair_key", ["personalPairKey"])
     .index("by_participants", ["businessId", "ownerId", "customerId", "redirectTo"])
+    .index("by_participants_last_message", [
+      "businessId",
+      "ownerId",
+      "customerId",
+      "redirectTo",
+      "lastMessageAt",
+    ])
     .index("by_business_customer", ["businessId", "customerId"])
     .index("by_customer_last_message", ["customerId", "redirectTo", "lastMessageAt"])
     .index("by_owner_last_message", ["ownerId", "redirectTo", "lastMessageAt"]),
@@ -921,6 +934,7 @@ export default defineSchema({
   }).index("by_blockerId_and_blockedId", ["blockerId", "blockedId"]),
 
   messageReports: defineTable({
+    conversationKey: v.optional(v.string()),
     threadId: v.id("messageThreads"),
     reporterId: v.id("users"),
     reportedId: v.id("users"),
@@ -931,7 +945,12 @@ export default defineSchema({
     reviewedAt: v.optional(v.number()),
   })
     .index("by_threadId_and_reporterId", ["threadId", "reporterId"])
-    .index("by_thread_reporter_status", ["threadId", "reporterId", "status"])
+    .index("by_conversation_reporter_status", [
+      "conversationKey",
+      "reporterId",
+      "reportedId",
+      "status",
+    ])
     .index("by_status", ["status"]),
 
   messageSupportReviewers: defineTable({

@@ -1,7 +1,8 @@
+import { useConversation } from "@cozi/backend/client/use-conversation";
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { OrderStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Spinner, Text, useThemeColor, useToast } from "heroui-native";
@@ -45,7 +46,7 @@ export default function ConversationScreen() {
   const success = useThemeColor("success");
   const successForeground = useThemeColor("success-foreground");
 
-  const thread = useQuery(api.messages.getThread, threadId ? { threadId } : "skip");
+  const thread = useConversation(threadId);
   const sendMessage = useMutation(api.messages.sendMessage);
   const markRead = useMutation(api.messages.markRead);
   const setMuted = useMutation(api.messages.setMuted);
@@ -301,7 +302,13 @@ export default function ConversationScreen() {
                 </Pressable>
                 {current.reportStatus !== "available" ? (
                   <Text accessibilityLiveRegion="polite" className="text-sm text-muted">
-                    {current.reportStatus === "pending" ? "Reporte enviado" : "Reporte revisado"}
+                    {
+                      {
+                        pending: "Reporte enviado",
+                        reviewed: "Reporte revisado",
+                        syncing: "Actualizando reportes…",
+                      }[current.reportStatus]
+                    }
                   </Text>
                 ) : (
                   <Pressable

@@ -46,6 +46,10 @@ const messages = {
     title: "Ya puedes usar tu @handle",
     body: "La reserva se aplicó a tu cuenta de Cozi.",
   },
+  permanent: {
+    title: "Tu cuenta ya tiene un @handle",
+    body: "El @handle de tu cuenta es permanente.",
+  },
   unavailable: {
     title: "No pudimos apartar ese @handle",
     body: "Ese @handle ya no está disponible o este correo ya tiene una reserva activa. Si ya apartaste un @handle, usa el enlace que confirmaste primero.",
@@ -79,7 +83,7 @@ function WaitlistConfirmCard({ token }: { token?: string }) {
   const [outcome, setOutcome] = useState<keyof typeof messages>(token ? "pending" : "invalid");
 
   const { title, body } = messages[outcome];
-  const canContinue = outcome === "ready" || outcome === "claimed";
+  const canContinue = outcome === "ready" || outcome === "claimed" || outcome === "permanent";
 
   return (
     <section className="space-y-6 rounded-[2rem] border border-border bg-card p-6 sm:p-8">

@@ -9,7 +9,6 @@ import {
   activeEmailReservation,
   activeHandleReservation,
   findHandle,
-  setUserHandle,
   userReservation,
 } from "./lib/handles";
 import { HANDLE_PATTERN } from "./lib/identifiers";
@@ -203,7 +202,7 @@ export const confirm = mutation({
 /** The confirmed link proves mailbox ownership only for this reservation. */
 export const claim = mutation({
   args: { token: v.string() },
-  handler: async (ctx, { token }): Promise<"ready" | "claimed" | "invalid"> => {
+  handler: async (ctx, { token }): Promise<"ready" | "permanent" | "invalid"> => {
     const identity = await ctx.auth.getUserIdentity();
 
     if (!identity?.email) {
@@ -224,20 +223,25 @@ export const claim = mutation({
       return "invalid";
     }
 
-    await ctx.db.patch("waitlist", request._id, { claimant: identity.tokenIdentifier });
-
     const user = await ctx.db
       .query("users")
       .withIndex("by_auth_user", (q) => q.eq("authUserId", identity.subject))
       .unique();
 
-    if (!user) {
-      return "ready";
+    if (user) {
+      const handle = await ctx.db
+        .query("handles")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .first();
+
+      if (handle) {
+        return "permanent";
+      }
     }
 
-    await setUserHandle(ctx, user._id, identity, request.handle, now);
+    await ctx.db.patch("waitlist", request._id, { claimant: identity.tokenIdentifier });
 
-    return "claimed";
+    return "ready";
   },
 });
 

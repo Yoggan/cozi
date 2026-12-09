@@ -5,6 +5,12 @@ import { internal } from "./_generated/api";
 const crons = cronJobs();
 
 crons.interval(
+  "index legacy conversation reports",
+  { minutes: 5 },
+  internal.messageSupport.backfillReportKeys,
+);
+
+crons.interval(
   "advance refund request deadlines",
   { minutes: 1 },
   internal.orders.advanceRefundRequestDeadlines,

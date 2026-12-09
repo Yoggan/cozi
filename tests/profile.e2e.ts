@@ -10,8 +10,9 @@ import { expect, test } from "e2e";
  * La foto de perfil queda fuera a propósito: elegir una imagen pasa por el
  * selector del sistema, que no forma parte de la app.
  */
-test("crea una cuenta y cambia el nombre del perfil", async ({ app, screen }) => {
-  const email = `e2e.${Date.now().toString(36)}@cozi.test`;
+test("elige un @handle permanente y cambia el nombre del perfil", async ({ app, screen }) => {
+  const handle = `e2e_${Date.now().toString(36)}`;
+  const email = `${handle}@cozi.test`;
 
   await app.clearState();
 
@@ -28,6 +29,8 @@ test("crea una cuenta y cambia el nombre del perfil", async ({ app, screen }) =>
 
   await toast.waitFor({ state: "visible", timeout: 15_000 });
   await toast.waitFor({ state: "hidden", timeout: 15_000 });
+  await screen.getByTestId("onboarding-handle").fill(handle);
+  await screen.getByTestId("onboarding-handle-save").tap();
   await screen.getByTestId("onboarding-skip").tap();
 
   await screen.getByTestId("home-account").tap();
@@ -38,4 +41,5 @@ test("crea una cuenta y cambia el nombre del perfil", async ({ app, screen }) =>
   await screen.getByTestId("edit-profile-save").tap();
 
   await expect(screen.getByTestId("profile-name")).toHaveText("Prueba Renombrada");
+  await expect(screen.getByTestId("profile-handle")).toHaveText(`@${handle}`);
 });
