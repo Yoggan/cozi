@@ -261,7 +261,7 @@ export default function OrderScreen() {
             {businessOrder.business?.name ?? "Pedido del negocio"}
           </Text>
           <View className="flex-row items-center">
-            <Text className="shrink text-base font-semibold text-foreground">
+            <Text className="shrink text-center text-base font-semibold text-foreground">
               Pedido {businessOrder.publicId}
             </Text>
             <CopyReferenceButton publicId={businessOrder.publicId} />
@@ -697,7 +697,7 @@ export default function OrderScreen() {
             {order.note}
           </Text>
         </View>
-        <View className="flex-row items-center justify-between">
+        <View className="flex-row items-center justify-between gap-4">
           <Text className="text-sm text-muted">Referencia</Text>
           <View className="shrink flex-row items-center">
             <Text className="shrink text-right text-sm font-medium text-foreground">
