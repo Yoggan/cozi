@@ -5,7 +5,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { canTransition, MESSAGE_REPORT_TRANSITIONS } from "./lib/stateMachines";
 
-import { readConversation } from "./messages";
+import { readConversation } from "./lib/conversationThreads";
 
 const REVIEW_QUEUE_LIMIT = 10;
 

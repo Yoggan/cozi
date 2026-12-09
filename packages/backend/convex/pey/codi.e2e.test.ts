@@ -154,6 +154,8 @@ test("stores Pey's exact QR string without requesting or storing the PNG", async
 
   expect(order?.payment).toMatchObject({ qrString, qrImageUrl: null });
   expect(p2p?.payment).toMatchObject({ qrString, qrImageUrl: null });
+  expect(order?.codi).toMatchObject({ kind: "active", paymentId: charge.paymentId, qrString });
+  expect(p2p?.codi).toEqual(order?.codi);
 
   const [legacyCharge, legacyOrder, legacyP2p] = await Promise.all([
     chargeQr(sender.client, orderId),
@@ -312,7 +314,7 @@ describe("Out-of-order and superseded charges", () => {
     });
 
     const expired = await sender.client.query(api.orders.getByPublicId, { publicId });
-    expect(expired?.status).toBe("expired");
+    expect(expired).toMatchObject({ status: "expired", codi: { kind: "closed" } });
 
     const late = await qrPaid(t, charge.paymentId, 250);
     expect(late.body).toEqual({ ok: true, outcome: "processed" });

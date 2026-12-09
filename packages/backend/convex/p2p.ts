@@ -1,3 +1,4 @@
+import { codiPresentation } from "./lib/codiPresentation";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { mergedStream, stream } from "convex-helpers/server/stream";
@@ -556,18 +557,24 @@ export const getOrder = query({
         ? await findUnresolvedPayment(ctx.db, order._id)
         : null;
 
+    const status = effectiveOrderStatus(order.status, deadline, Date.now());
+
     return {
       orderId: order._id,
       publicId: order.publicId,
-      status: effectiveOrderStatus(order.status, deadline, Date.now()),
+      status,
       canRenew: isOrderOpen(order.status) && !unresolved,
       publicCheckout: order.publicCheckout === true,
       splitRole: order.splitRole ?? null,
       unresolvedPaymentId: unresolved?._id ?? null,
-      lastAttemptStatus:
-        latestPayment?.status === "failed" || latestPayment?.status === "expired"
-          ? latestPayment.status
-          : null,
+      codi: codiPresentation(
+        status,
+        payment,
+        latestPayment,
+        unresolved,
+        isSeller && order.p2pKind === "request" && isOrderOpen(order.status),
+        args.supportsQrString,
+      ),
       expiresAt: deadline,
       amountCents: order.totalCents,
       note: order.note ?? order.items[0]?.name ?? "Pago Cozi",

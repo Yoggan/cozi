@@ -1,3 +1,4 @@
+import { codiPresentation } from "./lib/codiPresentation";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, getDocumentSize, v } from "convex/values";
 import { mergedStream, SingletonStream, stream } from "convex-helpers/server/stream";
@@ -419,22 +420,28 @@ export const getByPublicId = query({
     const activeSplit = splits.find((split) => split.status !== "cancelled") ?? null;
     const deadline = orderDeadline(order);
 
+    const status = effectiveOrderStatus(order.status, deadline, Date.now());
+
     return {
       orderId: order._id,
       publicId: order.publicId,
       channel: order.channel,
       p2pKind: order.p2pKind ?? null,
       direction: isSeller ? ("in" as const) : ("out" as const),
-      status: effectiveOrderStatus(order.status, deadline, Date.now()),
+      status,
       canRenew: !order.settlementException && !unresolved && isOrderOpen(order.status),
       publicCheckout: order.publicCheckout === true,
       splitRole: order.splitRole ?? null,
       isBillSplitRequest: order.billSplitSourceOrderId !== undefined,
       unresolvedPaymentId: unresolved?._id ?? null,
-      lastAttemptStatus:
-        latestPayment?.status === "failed" || latestPayment?.status === "expired"
-          ? latestPayment.status
-          : null,
+      codi: codiPresentation(
+        status,
+        payment,
+        latestPayment,
+        unresolved,
+        isSeller && !order.settlementException && isOrderOpen(order.status),
+        args.supportsQrString,
+      ),
       settlementException: order.settlementException ?? null,
       expiresAt: deadline,
       items: order.items,

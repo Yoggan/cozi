@@ -167,7 +167,11 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
 
     expect(first.threadId).toBe(second.threadId);
 
+    const legacyMessageCount = 65;
+
     const legacyId = await t.run(async (ctx) => {
+      await ctx.db.patch(first.threadId, { personalPairKey: undefined });
+
       const now = Date.now();
 
       const order = await ctx.db
@@ -183,23 +187,25 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
         lastMessageAt: now,
         createdAt: now,
         updatedAt: now,
-        ownerUnread: 1,
+        ownerUnread: legacyMessageCount,
         customerUnread: 0,
       });
 
-      await ctx.db.insert("messages", {
-        threadId,
-        senderId: bob.userId,
-        text: "Legacy",
-        createdAt: now,
-      });
+      for (let index = 0; index < legacyMessageCount; index += 1) {
+        await ctx.db.insert("messages", {
+          threadId,
+          senderId: bob.userId,
+          text: "Legacy",
+          createdAt: now - legacyMessageCount + index,
+        });
+      }
 
       return threadId;
     });
 
     const inbox = await alice.client.query(api.messages.listThreads, {});
     expect(inbox).toHaveLength(1);
-    expect(inbox[0]).toMatchObject({ threadId: first.threadId, unreadCount: 1 });
+    expect(inbox[0]).toMatchObject({ threadId: first.threadId, unreadCount: legacyMessageCount });
     const conversation = await alice.client.query(api.messages.getThread, { threadId: legacyId });
     expect(conversation?.threadId).toBe(first.threadId);
     expect(conversation?.timeline).toEqual(
@@ -217,11 +223,36 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
         expect.objectContaining({ kind: "message", text: "Legacy" }),
       ]),
     );
+    await alice.client.mutation(api.messages.reportThread, { threadId: legacyId });
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messages.consolidatePersonalThreads, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      await t.mutation(internal.messages.mergePersonalThread, { threadId: legacyId });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const merged = await alice.client.query(api.messages.getThread, { threadId: legacyId });
+    expect(merged?.messages).toEqual(conversation?.messages);
+    expect(merged).toMatchObject({
+      threadId: first.threadId,
+      unreadCount: legacyMessageCount,
+      reportStatus: "pending",
+    });
+    await expect(alice.client.query(api.messages.unreadTotal, {})).resolves.toBe(
+      legacyMessageCount,
+    );
+
+    const oldThread = await t.run((ctx) => ctx.db.get(legacyId));
+    expect(oldThread?.redirectTo).toBe(first.threadId);
     await alice.client.mutation(api.messages.markRead, { threadId: first.threadId });
     await expect(alice.client.query(api.messages.unreadTotal, {})).resolves.toBe(0);
     await alice.client.mutation(api.messages.sendMessage, { threadId: legacyId, text: "Reply" });
     const reply = await bob.client.query(api.messages.getThread, { threadId: first.threadId });
-    expect(reply?.messages.map(({ text }) => text)).toEqual(["Legacy", "Reply"]);
+    expect(reply?.messages).toHaveLength(legacyMessageCount + 1);
+    expect(reply?.messages.at(-1)?.text).toBe("Reply");
   });
 
   test("a request whose payer has no Cozi account cannot open a thread", async () => {

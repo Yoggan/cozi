@@ -390,6 +390,10 @@ export default function OrderScreen() {
               entregar o reembolsar y no generes otro cobro.
             </Text>
           </View>
+        ) : businessExpired && businessOrder.codi.kind === "confirming" ? (
+          <View className="mt-6">
+            <CodiPayment orderId={businessOrder.orderId} state={businessOrder.codi} />
+          </View>
         ) : businessExpired ? (
           <View className="mt-6 gap-3">
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
@@ -402,15 +406,14 @@ export default function OrderScreen() {
               </Text>
             </View>
             {isBusinessSeller && businessOrder.canRenew ? (
-              <CodiPayment orderId={businessOrder.orderId} payment={businessOrder.payment} renew />
+              <CodiPayment orderId={businessOrder.orderId} state={businessOrder.codi} />
             ) : null}
           </View>
         ) : canPay ? (
           <View className="mt-6">
             <CodiPayment
               orderId={businessOrder.orderId}
-              payment={businessOrder.payment}
-              lastAttemptStatus={businessOrder.lastAttemptStatus}
+              state={businessOrder.codi}
               isPayer={!isBusinessSeller}
             />
           </View>
@@ -708,12 +711,8 @@ export default function OrderScreen() {
         </View>
       ) : (
         <View className="mt-6 gap-3">
-          {isExpired && current.unresolvedPaymentId ? (
-            <CodiPayment
-              orderId={current.orderId}
-              payment={current.payment}
-              unresolvedPaymentId={current.unresolvedPaymentId}
-            />
+          {isExpired && current.codi.kind === "confirming" ? (
+            <CodiPayment orderId={current.orderId} state={current.codi} />
           ) : isExpired ? (
             <>
               <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
@@ -726,17 +725,11 @@ export default function OrderScreen() {
                 </Text>
               </View>
               {isIncoming && isRequest && current.canRenew ? (
-                <CodiPayment orderId={current.orderId} payment={current.payment} renew />
+                <CodiPayment orderId={current.orderId} state={current.codi} />
               ) : null}
             </>
           ) : !isIncoming || isRequest ? (
-            <CodiPayment
-              orderId={current.orderId}
-              payment={current.payment}
-              lastAttemptStatus={current.lastAttemptStatus}
-              isPayer={!isIncoming}
-              unresolvedPaymentId={current.unresolvedPaymentId}
-            />
+            <CodiPayment orderId={current.orderId} state={current.codi} isPayer={!isIncoming} />
           ) : (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">

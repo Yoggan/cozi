@@ -1,6 +1,6 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
-import type { PaymentMethod, PaymentStatus } from "@cozi/backend/convex/schema";
+import type { CodiPresentation } from "@cozi/backend/convex/lib/codiPresentation";
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { useAction } from "convex/react";
@@ -15,39 +15,14 @@ import { getErrorMessage } from "@/lib/errors";
 
 const PENDING_CONFIRMATION = "El pago sigue pendiente de confirmación.";
 
-type Payment = {
-  paymentId: Id<"payments">;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  qrString: string | null;
-  qrImageUrl: string | null;
-  expiresAt: number | null;
-} | null;
-
-function isActive(payment: Payment): payment is NonNullable<Payment> {
-  return Boolean(
-    payment &&
-    (payment.status === "pending" || payment.status === "processing") &&
-    (!payment.expiresAt || payment.expiresAt > Date.now()),
-  );
-}
-
-/** Cobra una orden por CoDi: QR para escanear en persona o push al celular de quien paga. */
+/** Cobra una orden por CoDi con el estado autorizado por el servidor. */
 export function CodiPayment({
   orderId,
-  payment,
-  renew = false,
+  state,
   isPayer = false,
-  unresolvedPaymentId = null,
-  lastAttemptStatus = null,
 }: {
   orderId: Id<"orders">;
-  payment: Payment;
-  lastAttemptStatus?: "failed" | "expired" | null;
-  renew?: boolean;
-  /** Public Request with an earlier attempt that may still settle: wait, never charge again. */
-  unresolvedPaymentId?: Id<"payments"> | null;
-  /** Solo quien paga ve su propio celular precargado; quien cobra lo captura. */
+  state: CodiPresentation;
   isPayer?: boolean;
 }) {
   const createCodiCharge = useAction(api.pey.actions.createCodiCharge);
@@ -76,11 +51,11 @@ export function CodiPayment({
     }
   }
 
-  const activePayment = !renew && isActive(payment) ? payment : null;
+  const activePayment = state.kind === "active" ? state : null;
   const qrString = activePayment?.qrString;
   const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? activePayment?.qrImageUrl;
-  const waitingFor = activePayment ? null : unresolvedPaymentId;
+  const waitingFor = state.kind === "confirming" ? state.paymentId : null;
 
   function verifyPayment(paymentId: Id<"payments">) {
     setCheckedPaymentId(null);
@@ -97,6 +72,22 @@ export function CodiPayment({
       }
     }, "No pudimos verificar el pago. Intenta de nuevo.");
   }
+
+  const expiry = activePayment?.expiresAt;
+  const activePaymentId = activePayment?.paymentId;
+
+  useEffect(() => {
+    if (!expiry || !activePaymentId) {
+      return;
+    }
+
+    const timer = setTimeout(
+      () => void refreshPayment({ paymentId: activePaymentId }).catch(() => undefined),
+      Math.max(0, expiry - Date.now()),
+    );
+
+    return () => clearTimeout(timer);
+  }, [activePaymentId, expiry, refreshPayment]);
 
   // Late settlement can arrive after the screen opened: keep asking Pey while it is unresolved.
   useEffect(() => {
@@ -150,9 +141,9 @@ export function CodiPayment({
     return (
       <View className="items-center gap-3">
         <Text accessibilityLiveRegion="polite" className="text-center text-sm font-semibold">
-          {activePayment.status === "processing" ? "Confirmando pago" : "Pago pendiente"}
+          {activePayment.processing ? "Confirmando pago" : "Pago pendiente"}
         </Text>
-        {activePayment.status === "processing" ? (
+        {activePayment.processing ? (
           <Text className="text-center text-sm text-muted">
             Espera la confirmación del banco antes de volver a pagar.
           </Text>
@@ -195,15 +186,18 @@ export function CodiPayment({
     );
   }
 
+  if (state.kind !== "charge") {
+    return null;
+  }
+
+  const { renew, previous } = state;
   const validPhone = /^\d{10}$/.test(phone);
 
   return (
     <View className="gap-3">
-      {!renew && lastAttemptStatus ? (
+      {!renew && previous ? (
         <Text accessibilityLiveRegion="polite" className="text-sm font-semibold text-foreground">
-          {lastAttemptStatus === "failed"
-            ? "El intento anterior falló."
-            : "El intento anterior expiró."}
+          {previous === "failed" ? "El intento anterior falló." : "El intento anterior expiró."}
         </Text>
       ) : null}
       <View className="flex-row gap-2">

@@ -1,13 +1,11 @@
 import { tabBarClearance } from "@/components/glass-tab-bar";
-import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
-import { usePaginatedQuery } from "convex-helpers/react";
 import { useFonts } from "expo-font";
 import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
 import type { ErrorBoundaryProps } from "expo-router";
 import { Button, Skeleton, Text } from "heroui-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { FlatList, Keyboard, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
@@ -18,9 +16,8 @@ import { ActivityRow } from "@/components/activity-row";
 import type { ActivityItem } from "@/components/activity-row";
 import { Container } from "@/components/container";
 import { searchIcon, searchLightIcon } from "@/lib/svg-xml";
+import { useActivityPages } from "@/lib/use-activity-pages";
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
-
-const PAGE_SIZE = 20;
 
 const FILTERS = [
   { id: "all", label: "Todo", args: {} },
@@ -136,38 +133,22 @@ export default function ActivityScreen() {
   const filterArgs = FILTERS.find((option) => option.id === filter)?.args ?? {};
   const queryArgs = activeSearch ? { ...filterArgs, search: activeSearch } : filterArgs;
 
-  const { results, status, loadMore } = usePaginatedQuery(api.p2p.listActivityPage, queryArgs, {
-    initialNumItems: PAGE_SIZE,
-  });
-
   const palette = useCoziGlassPalette();
   const offline = network.isConnected === false || network.isInternetReachable === false;
+  const hasActiveQuery = filter !== "all" || activeSearch !== "";
+  const queryScope = hasActiveQuery ? JSON.stringify([filter, activeSearch]) : null;
+
+  const { results, status, requestMore, scanPaused } = useActivityPages(
+    queryArgs,
+    queryScope,
+    offline,
+  );
+
   const loading = status === "LoadingFirstPage";
   const exhausted = status === "Exhausted";
-  const hasActiveQuery = filter !== "all" || activeSearch !== "";
   const isEmpty = exhausted && results.length === 0 && !hasActiveQuery && !searchOpen;
   const canSearch = searchOpen || (!loading && !isEmpty);
-
-  const scanningSearch = hasActiveQuery && !exhausted && results.length === 0;
-
-  const continuation = useRef<{ filter: ActivityFilter; search: string; count: number }>(null);
-
-  useEffect(() => {
-    const pending = continuation.current;
-
-    const continuingEmptyPage =
-      pending?.filter === filter &&
-      pending.search === activeSearch &&
-      pending.count === results.length;
-
-    if (pending && !continuingEmptyPage) {
-      continuation.current = null;
-    }
-
-    if (!offline && status === "CanLoadMore" && (scanningSearch || continuingEmptyPage)) {
-      loadMore(PAGE_SIZE);
-    }
-  }, [activeSearch, filter, loadMore, offline, results.length, scanningSearch, status]);
+  const scanningSearch = hasActiveQuery && !exhausted && !scanPaused && results.length === 0;
 
   const groups = groupByDay(results);
 
@@ -386,17 +367,19 @@ export default function ActivityScreen() {
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        onEndReached={
-          hasActiveQuery && results.length > 0 && !offline && status === "CanLoadMore"
-            ? () => {
-                continuation.current = { filter, search: activeSearch, count: results.length };
-                loadMore(PAGE_SIZE);
-              }
-            : undefined
-        }
+        onEndReached={hasActiveQuery && results.length > 0 && !scanPaused ? requestMore : undefined}
         ListHeaderComponent={header}
         ListFooterComponent={
-          hasActiveQuery && status === "LoadingMore" && !scanningSearch ? (
+          scanPaused ? (
+            <Button
+              variant="secondary"
+              isDisabled={offline}
+              onPress={requestMore}
+              className="mt-4 self-start"
+            >
+              <Button.Label>Seguir buscando en movimientos anteriores</Button.Label>
+            </Button>
+          ) : hasActiveQuery && status === "LoadingMore" && !scanningSearch ? (
             <Text
               accessibilityLiveRegion="polite"
               className="py-4 text-center text-sm"
@@ -410,7 +393,7 @@ export default function ActivityScreen() {
               className="mt-4 self-start border"
               style={palette.glassStyle}
               isDisabled={offline || status === "LoadingMore"}
-              onPress={() => loadMore(PAGE_SIZE)}
+              onPress={requestMore}
             >
               <Button.Label style={{ color: palette.text }}>
                 {status === "LoadingMore" ? "Cargando…" : "Cargar más movimientos"}

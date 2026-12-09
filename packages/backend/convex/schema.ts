@@ -814,6 +814,8 @@ export default defineSchema({
    * con IA por WhatsApp/Instagram; estas tablas son la base del inbox en app.
    */
   messageThreads: defineTable({
+    redirectTo: v.optional(v.id("messageThreads")),
+    personalPairKey: v.optional(v.string()),
     orderId: v.optional(v.id("orders")),
     businessId: v.optional(v.id("businesses")),
     customerId: v.id("users"),
@@ -831,10 +833,11 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_order", ["orderId"])
-    .index("by_participants", ["businessId", "ownerId", "customerId"])
+    .index("by_personal_pair_key", ["personalPairKey"])
+    .index("by_participants", ["businessId", "ownerId", "customerId", "redirectTo"])
     .index("by_business_customer", ["businessId", "customerId"])
-    .index("by_customer_last_message", ["customerId", "lastMessageAt"])
-    .index("by_owner_last_message", ["ownerId", "lastMessageAt"]),
+    .index("by_customer_last_message", ["customerId", "redirectTo", "lastMessageAt"])
+    .index("by_owner_last_message", ["ownerId", "redirectTo", "lastMessageAt"]),
 
   /** Mensajes de texto de un hilo. Sin adjuntos ni notas de voz por ahora. */
   mobileNotificationPreferences: defineTable({
@@ -901,7 +904,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_thread_created", ["threadId", "createdAt"])
-    .index("by_threadId_and_senderId", ["threadId", "senderId"]),
+    .index("by_threadId_and_senderId", ["threadId", "senderId", "createdAt"]),
 
   messageBlocks: defineTable({
     blockerId: v.id("users"),
@@ -919,6 +922,7 @@ export default defineSchema({
     reviewedAt: v.optional(v.number()),
   })
     .index("by_threadId_and_reporterId", ["threadId", "reporterId"])
+    .index("by_thread_reporter_status", ["threadId", "reporterId", "status"])
     .index("by_status", ["status"]),
 
   messageSupportReviewers: defineTable({

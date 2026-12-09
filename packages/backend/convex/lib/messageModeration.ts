@@ -65,7 +65,7 @@ async function readReportState(
 ) {
   const states = await Promise.all(
     threadIds.map(async (threadId) => {
-      const [report, source] = await Promise.all([
+      const [report, source, pending] = await Promise.all([
         ctx.db
           .query("messageReports")
           .withIndex("by_threadId_and_reporterId", (q) =>
@@ -80,9 +80,15 @@ async function readReportState(
           )
           .order("desc")
           .first(),
+        ctx.db
+          .query("messageReports")
+          .withIndex("by_thread_reporter_status", (q) =>
+            q.eq("threadId", threadId).eq("reporterId", reporterId).eq("status", "pending"),
+          )
+          .first(),
       ]);
 
-      return { report, source };
+      return { report, source, pending };
     }),
   );
 
@@ -93,7 +99,7 @@ async function readReportState(
   const reports = states.flatMap((state) => (state.report ? [state.report] : []));
   const latestReport = reports.sort((a, b) => b._creationTime - a._creationTime)[0];
 
-  if (reports.some((report) => report.status === "pending")) {
+  if (states.some((state) => state.pending)) {
     return { status: "pending" as const, source };
   }
 
