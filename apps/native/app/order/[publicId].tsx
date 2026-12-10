@@ -701,7 +701,12 @@ export default function OrderScreen() {
         <View className="flex-row items-center justify-between gap-4">
           <Text className="text-sm text-muted">Referencia</Text>
           <View className="shrink flex-row items-center">
-            <Text className="shrink text-right text-sm font-medium text-foreground">
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              accessibilityLabel={`Referencia ${order.publicId}`}
+              className="shrink text-right text-sm font-medium text-foreground"
+            >
               {order.publicId}
             </Text>
             <CopyReferenceButton publicId={order.publicId} />
