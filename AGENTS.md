@@ -1,3 +1,13 @@
+## Starting a new feature
+
+Before you write code for a new feature, run a grilling session with the user: invoke the
+`grilling` skill (the user may also type `/grill-me`). Walk the design tree with them until every
+decision is settled, and get their confirmation of the shared understanding before you plan or edit.
+If the skill isn't installed, do the same by hand: ask the open decisions in rounds with
+`AskUserQuestion`, and look up facts in the code yourself instead of asking.
+
+Skip it for bug fixes, refactors, copy tweaks, and follow-ups to a feature that was already grilled.
+
 ## Feature parity: mobile and web
 
 Every user-facing feature ships in **both** `apps/native` and `apps/web` in the same change. When you
