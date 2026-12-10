@@ -4,7 +4,11 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { businessStatusValidator, businessTimeZoneValidator } from "./schema";
-import { isVerifiedReceivingAccount } from "./lib/bankAccounts";
+import {
+  isVerifiedReceivingAccount,
+  listScopeAccounts,
+  summarizeAccounts,
+} from "./lib/bankAccounts";
 import { activeHandleReservation, claimHandle, findHandle } from "./lib/handles";
 import { HANDLE_PATTERN, handleBase, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
@@ -312,28 +316,9 @@ export const firstPaymentReadiness = query({
 export const listBankAccounts = query({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }) => {
-    await requireOwnedBusiness(ctx, businessId);
+    const business = await requireOwnedBusiness(ctx, businessId);
+    const accounts = await listScopeAccounts(ctx.db, business.ownerId, businessId);
 
-    const accounts = await ctx.db
-      .query("bankAccounts")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
-
-    return accounts
-      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || b.createdAt - a.createdAt)
-      .map((account) => ({
-        _id: account._id,
-        accountType: account.accountType,
-        accountNumberMasked: account.accountNumberMasked,
-        holderName: account.holderName,
-        institution: account.institution ?? null,
-        status: account.status,
-        providerStatus: account.providerStatus ?? null,
-        errorMessage: account.errorMessage ?? null,
-        isDefault: account.isDefault,
-        createdAt: account.createdAt,
-        verifiedAt: account.verifiedAt ?? null,
-        lastCheckedAt: account.lastCheckedAt ?? null,
-      }));
+    return summarizeAccounts(accounts, business.defaultBankAccountId);
   },
 });
