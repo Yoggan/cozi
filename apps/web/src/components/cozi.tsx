@@ -31,13 +31,16 @@ export function Page({
 export function Field({
   label,
   hint,
+  announceHint = false,
   ...props
 }: ComponentProps<typeof Input> & {
   label: string;
   hint?: string;
+  announceHint?: boolean;
 }) {
   const id = useId();
   const invalid = Boolean(props["aria-invalid"]);
+  const announced = invalid || announceHint;
 
   return (
     <div className="field">
@@ -50,9 +53,9 @@ export function Field({
           id={id}
           className={`font-normal ${invalid ? "text-destructive" : "text-muted-foreground"}`}
         >
-          {/* Only corrections are announced, so the live region outlives each one. */}
-          <span aria-live="polite">{invalid && hint}</span>
-          {!invalid && hint}
+          {/* Only corrections and outcomes are announced, so the live region outlives each one. */}
+          <span aria-live="polite">{announced && hint}</span>
+          {!announced && hint}
         </p>
       )}
     </div>
