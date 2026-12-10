@@ -122,7 +122,12 @@ async function settlePayment(
 
   if (status === "processing") {
     if (canTransition(PAYMENT_TRANSITIONS, payment.status, status)) {
-      await ctx.db.patch("payments", payment._id, { status, updatedAt: Date.now() });
+      // New activity restarts the checks, so a Payment once handed to support blocks again.
+      await ctx.db.patch("payments", payment._id, {
+        ...clearReconciliation,
+        status,
+        updatedAt: Date.now(),
+      });
     }
 
     return {};

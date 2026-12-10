@@ -149,7 +149,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
           if (result.status === "succeeded") {
             toast.success("Pago confirmado");
           } else if (result.status === "failed" || result.status === "expired") {
-            toast.error("Este intento terminó. Puedes generar otro pago.");
+            toast.error("Este intento de pago terminó sin completarse.");
           } else if (result.status === "refunded") {
             toast.info("Pago devuelto");
           } else {

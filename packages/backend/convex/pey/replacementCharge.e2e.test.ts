@@ -166,6 +166,23 @@ describe.each([
     expect((await charge(order)).reused).toBe(false);
   });
 
+  test("refuses a replacement when Pey starts processing a Payment already handed to support", async () => {
+    const t = createTestBackend();
+    const order = await setup(t);
+
+    const paymentId = await lapsedCharge(t, order, {
+      reconciliationAttempts: 6,
+      reconciliationIssue: "retry_limit",
+    });
+
+    await t.mutation(internal.pey.mutations.applyProviderStatus, {
+      paymentId,
+      status: "processing",
+    });
+
+    await expect(charge(order)).rejects.toThrow(UNRESOLVED_ATTEMPT_MESSAGE);
+  });
+
   test.each(["failed", "expired"] as const)(
     "replaces a processing Payment once Pey reports it %s",
     async (status) => {
