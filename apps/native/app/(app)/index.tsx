@@ -270,9 +270,18 @@ function PersonalHome() {
           <ThemeBackdrop backdrop={backdrop} height={470} />
         </Animated.View>
 
-        {/* Inset the scroll itself so content stops at the status bar instead of sliding under it. */}
+        {/* Pinned top bar outside the scroll, so content stops below it instead of sliding under it. */}
+        <View className="flex-row items-center px-4" style={{ paddingTop: insets.top + 10 }}>
+          <Pressable
+            accessibilityLabel="Perfil y cuentas"
+            testID="home-account"
+            onPress={() => router.push("/profile")}
+          >
+            <AccountsAvatar size="sm" />
+          </Pressable>
+        </View>
+
         <Animated.ScrollView
-          style={{ marginTop: insets.top }}
           onScroll={onScroll}
           showsVerticalScrollIndicator={false}
           showsHorizontalScrollIndicator={false}
@@ -280,18 +289,7 @@ function PersonalHome() {
             paddingBottom: tabBarClearance(insets.bottom),
           }}
         >
-          <View style={{ paddingTop: 10, paddingBottom: 24 }}>
-            {/* Top bar */}
-            <View className="flex-row items-center px-4">
-              <Pressable
-                accessibilityLabel="Perfil y cuentas"
-                testID="home-account"
-                onPress={() => router.push("/profile")}
-              >
-                <AccountsAvatar size="sm" />
-              </Pressable>
-            </View>
-
+          <View style={{ paddingBottom: 24 }}>
             {/* Centered Hero */}
             <Animated.View entering={ENTER} className="items-center px-6 pt-5">
               <Text style={{ color: "rgba(255,255,255,0.85)" }} className="text-sm font-medium">
