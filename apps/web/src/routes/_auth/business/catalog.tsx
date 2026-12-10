@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Empty, Field, Form, Loading, Page, field } from "@/components/cozi";
-import { centsFromInput } from "@/lib/cozi";
+import { centsFromInput } from "../../../../../shared/amount";
 import { useProfile } from "@/lib/profile";
 import { resizeImageFile } from "@/lib/resize-image";
 

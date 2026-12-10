@@ -37,17 +37,25 @@ export function Field({
   hint?: string;
 }) {
   const id = useId();
+  const invalid = Boolean(props["aria-invalid"]);
 
   return (
-    <label className="field">
-      <span>{label}</span>
-      <Input {...props} aria-describedby={hint ? id : props["aria-describedby"]} />
+    <div className="field">
+      <label className="grid min-w-0 gap-2">
+        <span>{label}</span>
+        <Input {...props} aria-describedby={hint ? id : props["aria-describedby"]} />
+      </label>
       {hint && (
-        <span id={id} className="font-normal text-muted-foreground">
-          {hint}
-        </span>
+        <p
+          id={id}
+          className={`font-normal ${invalid ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {/* Only corrections are announced, so the live region outlives each one. */}
+          <span aria-live="polite">{invalid && hint}</span>
+          {!invalid && hint}
+        </p>
       )}
-    </label>
+    </div>
   );
 }
 

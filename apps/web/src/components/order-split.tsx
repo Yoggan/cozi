@@ -13,7 +13,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
-import { centsFromInput, orderLabels } from "@/lib/cozi";
+import { orderLabels } from "@/lib/cozi";
+import { centsFromInput } from "../../../shared/amount";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 

@@ -13,7 +13,8 @@ import { Activity, OrderRefund } from "@/components/order-refund";
 import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
-import { centsFromInput, dateTime, orderLabels, paid, payable } from "@/lib/cozi";
+import { dateTime, orderLabels, paid, payable } from "@/lib/cozi";
+import { centsFromInput } from "../../../../../shared/amount";
 import { orderActivity, refundStatus } from "../../../../../shared/refund-order";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });

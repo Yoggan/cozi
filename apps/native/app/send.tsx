@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { p2pAmountProblem, p2pAmountRange } from "@cozi/backend/convex/lib/p2pAmount";
 import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
@@ -21,8 +22,9 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
+import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { INVALID_AMOUNT, centsFromInput } from "../../shared/amount";
 
 type RecipientLookup = {
   displayName: string;
@@ -123,7 +125,7 @@ export default function SendScreen() {
   const [handleFocused, setHandleFocused] = useState(false);
   const [suppressSuggestions, setSuppressSuggestions] = useState(false);
 
-  const amountCents = parseAmountToCents(amountText);
+  const amountCents = centsFromInput(amountText);
   const cleanRecipient = recipient.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
 
   const recipientLookup = useQuery(
@@ -136,18 +138,17 @@ export default function SendScreen() {
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const recipientEligible = recipientLookup?.canReceive === true && !recipientLookup.isSelf;
-  const minimumCents = recipientLookup?.sendMinimumCents ?? 1000;
-  const amountBelowMinimum = amountCents !== null && amountCents < minimumCents;
-  const invalidAmount = amountText.trim() !== "" && amountCents === null;
+  const minimumCents = recipientLookup?.sendMinimumCents;
+  let amountError: string | null = null;
 
-  const amountHint = invalidAmount
-    ? "Ingresa un monto válido, por ejemplo 10.50."
-    : amountBelowMinimum
-      ? `Ingresa al menos ${formatMxn(minimumCents)} MXN para continuar.`
-      : `Envío mínimo: ${formatMxn(minimumCents)} MXN`;
+  if (amountCents !== null) {
+    amountError = p2pAmountProblem(amountCents, minimumCents);
+  } else if (amountText.trim()) {
+    amountError = INVALID_AMOUNT;
+  }
 
   const canSubmit =
-    recipientEligible && amountCents !== null && !amountBelowMinimum && !isSubmitting;
+    recipientEligible && amountCents !== null && amountError === null && !isSubmitting;
 
   function handleRecipientChange(value: string) {
     setRecipient(value);
@@ -310,22 +311,20 @@ export default function SendScreen() {
               ) : null}
             </View>
 
-            <HeroAmount value={amountText} onChangeText={setAmountText} />
-            {recipientEligible ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={{
-                  color: invalidAmount || amountBelowMinimum ? theme.dangerText : theme.caption,
-                  textAlign: "center",
-                  fontSize: 13,
-                }}
-              >
-                {amountHint}
-              </Text>
-            ) : null}
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              hint={
+                amountError ??
+                (amountCents === null
+                  ? p2pAmountRange(minimumCents)
+                  : `${formatMxn(amountCents)} MXN`)
+              }
+              isInvalid={amountError !== null}
+            />
             <QuickAmountPicker
               amountCents={amountCents}
-              onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}
+              onSelect={(amount) => setAmountText(String(amount))}
             />
             <GlassField
               icon="chatbubble-outline"

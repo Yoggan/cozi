@@ -2,8 +2,16 @@ import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { ImpactFeedbackStyle, impactAsync, selectionAsync } from "expo-haptics";
 import { useThemeColor } from "heroui-native";
-import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { TextInputProps } from "react-native";
 import Animated, {
   Easing,
@@ -188,12 +196,23 @@ export function GlassField({
 export function HeroAmount({
   value,
   onChangeText,
+  hint,
+  isInvalid,
 }: {
   value: string;
   onChangeText: (value: string) => void;
+  hint: string;
+  isInvalid: boolean;
 }) {
   const theme = usePaymentTheme();
   const [valueWidth, setValueWidth] = useState(0);
+  const correction = isInvalid ? hint : null;
+
+  useEffect(() => {
+    if (correction) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(correction, { queue: true });
+    }
+  }, [correction]);
 
   return (
     <View style={styles.hero}>
@@ -202,7 +221,7 @@ export function HeroAmount({
         <TextInput
           accessibilityLabel="Monto en pesos"
           value={value}
-          onChangeText={(next) => onChangeText(next.replaceAll(/[^\d.,]/g, ""))}
+          onChangeText={onChangeText}
           placeholder="0.00"
           placeholderTextColor={theme.placeholder}
           keyboardType="decimal-pad"
@@ -214,6 +233,7 @@ export function HeroAmount({
       </View>
       <Text
         accessible={false}
+        importantForAccessibility="no"
         numberOfLines={1}
         onLayout={(event) => setValueWidth(event.nativeEvent.layout.width)}
         pointerEvents="none"
@@ -222,10 +242,21 @@ export function HeroAmount({
         {value || "0.00"}
       </Text>
       <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         style={[styles.mxnPill, { backgroundColor: theme.pillFill, borderColor: theme.pillBorder }]}
       >
         <Text style={[styles.mxnLabel, { color: theme.textMuted }]}>MXN</Text>
       </View>
+      <Text
+        style={[
+          styles.amountHint,
+          { color: isInvalid ? theme.dangerText : theme.caption },
+          theme.isImmersive ? styles.photoTextShadow : undefined,
+        ]}
+      >
+        {hint}
+      </Text>
     </View>
   );
 }
@@ -440,6 +471,13 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
+  },
+  amountHint: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
   },
   mxnLabel: {
     fontSize: 10,

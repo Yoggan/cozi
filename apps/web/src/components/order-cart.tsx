@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { Amount, Empty, Field, Form, field } from "@/components/cozi";
-import { centsFromInput } from "@/lib/cozi";
+import { centsFromInput } from "../../../shared/amount";
 import { quantityLimit } from "@/lib/storefront-cart";
 
 export type CatalogProduct = {

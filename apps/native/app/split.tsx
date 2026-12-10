@@ -20,8 +20,9 @@ import { SharedBillSplit } from "@/components/shared-bill-split";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
+import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { centsFromInput } from "../../shared/amount";
 
 const SPLIT_STATUS_LABELS: Record<BillSplitStatus, string> = {
   open: "Abierta",
@@ -134,9 +135,7 @@ export default function SplitScreen() {
       return;
     }
 
-    const customAmounts = participants.map((participant) =>
-      parseAmountToCents(participant.amountText),
-    );
+    const customAmounts = participants.map((participant) => centsFromInput(participant.amountText));
 
     if (mode === "custom") {
       if (customAmounts.some((amount) => amount === null || amount < MIN_SHARE_CENTS)) {
@@ -164,9 +163,7 @@ export default function SplitScreen() {
         participants: participants.map((participant) => ({
           handle: participant.handle,
           amountCents:
-            mode === "custom"
-              ? (parseAmountToCents(participant.amountText) ?? undefined)
-              : undefined,
+            mode === "custom" ? (centsFromInput(participant.amountText) ?? undefined) : undefined,
         })),
         note: note.trim() || undefined,
       });
@@ -246,9 +243,7 @@ export default function SplitScreen() {
   const equalDivisor = participants.length + (includeCreator ? 1 : 0);
   const equalShare = equalDivisor > 0 ? Math.floor(order.totalCents / equalDivisor) : 0;
 
-  const customAmounts = participants.map((participant) =>
-    parseAmountToCents(participant.amountText),
-  );
+  const customAmounts = participants.map((participant) => centsFromInput(participant.amountText));
 
   const customValid =
     mode === "equal" ||
@@ -599,7 +594,7 @@ export default function SplitScreen() {
                 {participants.length > 0 ? (
                   <View style={[cardStyle, { overflow: "hidden" }]}>
                     {participants.map((participant, index) => {
-                      const amount = parseAmountToCents(participant.amountText);
+                      const amount = centsFromInput(participant.amountText);
 
                       return (
                         <View

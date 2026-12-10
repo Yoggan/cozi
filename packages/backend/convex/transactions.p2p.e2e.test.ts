@@ -86,6 +86,40 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     }
   });
 
+  test("transfers and requests accept $10 to $20,000 and refuse a centavo beyond", async () => {
+    const t = createTestBackend();
+
+    const requester = await createUser(t, {
+      subject: "limits_requester",
+      name: "Test Requester",
+      email: "requester@example.com",
+      handle: "limits_requester",
+    });
+
+    const recipient = await createUser(t, {
+      subject: "limits_recipient",
+      name: "Test Recipient",
+      email: "recipient@example.com",
+      handle: "limits_recipient",
+    });
+
+    const actions = [
+      (amountCents: number) =>
+        requester.client.mutation(api.p2p.createTransfer, {
+          recipientHandle: recipient.handle,
+          amountCents,
+        }),
+      (amountCents: number) => requester.client.mutation(api.p2p.createRequest, { amountCents }),
+    ];
+
+    for (const create of actions) {
+      await expect(create(999)).rejects.toThrow("El monto mínimo es de $10 MXN");
+      expect(await create(1000)).toMatchObject({ amountCents: 1000 });
+      expect(await create(2_000_000)).toMatchObject({ amountCents: 2_000_000 });
+      await expect(create(2_000_001)).rejects.toThrow("El monto máximo es de $20,000 MXN");
+    }
+  });
+
   test("P2P transfer (Enviar) settles end-to-end via signed CoDi webhook after bank account activation webhook", async () => {
     const t = createTestBackend();
 
