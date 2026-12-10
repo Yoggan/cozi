@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery } from "../_generated/server";
 import type { DatabaseReader, QueryCtx } from "../_generated/server";
 import { isVerifiedReceivingAccount } from "../lib/bankAccounts";
+import { isPublicObligation } from "../lib/guestCheckout";
 import { isOrderPaid, isTakingOrders } from "../lib/stateMachines";
 import { CODI_PUSH_WINDOW_MS } from "./client";
 
@@ -125,6 +126,30 @@ export async function findUnresolvedPayment(
           payment.createdAt > now - UNPUBLISHED_PAYMENT_MS),
     ) ?? null
   );
+}
+
+/**
+ * The Payment that blocks a replacement charge on this Order, whatever its local deadline: on a
+ * private Order, one the bank is processing until reconciliation hands it to support; on a
+ * public obligation, any attempt that may still settle.
+ */
+export async function findBlockingPayment(
+  db: DatabaseReader,
+  order: Doc<"orders">,
+  now = Date.now(),
+) {
+  if (isPublicObligation(order)) {
+    return await findUnresolvedPayment(db, order._id, now);
+  }
+
+  return await db
+    .query("payments")
+    .withIndex("by_order", (q) => q.eq("orderId", order._id))
+    .order("desc")
+    .filter((q) =>
+      q.and(q.eq(q.field("status"), "processing"), q.eq(q.field("reconciliationIssue"), undefined)),
+    )
+    .first();
 }
 
 /**
