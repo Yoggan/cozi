@@ -43,7 +43,8 @@ export function codiPresentation(
     };
   }
 
-  if (unresolved && (status === "expired" || isOrderOpen(status))) {
+  // Whatever the order status: a cancelled public Request can still be paid late.
+  if (unresolved) {
     return { kind: "confirming", paymentId: unresolved._id };
   }
 

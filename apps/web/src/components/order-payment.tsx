@@ -1,5 +1,6 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { Id } from "@cozi/backend/convex/_generated/dataModel";
+import type { CodiPresentation } from "@cozi/backend/convex/lib/codiPresentation";
+import { codiPresentationAt } from "@cozi/backend/convex/lib/codiPresentationDeadline";
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { buttonVariants } from "@cozi/ui/components/button";
@@ -31,38 +32,79 @@ export function useDeadline(deadline: number | null | undefined) {
   return Boolean(deadline && elapsedDeadline === deadline);
 }
 
-/** An earlier attempt of a public Request may still settle: wait, keep checking, never renew. */
-function UnresolvedAttempt({ paymentId }: { paymentId: Id<"payments"> }) {
-  const refresh = useAction(api.pey.actions.refreshPayment);
-
-  useEffect(() => {
-    const timer = window.setInterval(
-      () => void refresh({ paymentId }).catch(() => undefined),
-      15_000,
-    );
-
-    return () => window.clearInterval(timer);
-  }, [refresh, paymentId]);
+/** A payment that is out: what the payer can do with it, or that they must wait. */
+export function PaymentPanel({
+  state,
+  deepLink,
+  onCheck,
+}: {
+  state: Extract<CodiPresentation, { kind: "active" | "confirming" }>;
+  deepLink: string | null;
+  onCheck: () => Promise<void>;
+}) {
+  const pending = state.kind === "active" && !state.processing ? state : null;
+  const qrString = pending?.qrString;
+  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
+  const qrImageUrl = generatedQr ?? pending?.qrImageUrl;
+  const link = pending && deepLink;
 
   return (
-    <section className="panel stack" role="status">
-      <h2 className="section-title">Pago anterior por confirmar</h2>
-      <p className="text-muted-foreground">
-        Un pago de este cobro todavía podría confirmarse. No generes otro cobro ni pidas al pagador
-        que pague de nuevo: seguimos revisando con Pey y aquí aparecerá la confirmación.
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Si pasa mucho tiempo sin confirmación, contacta a soporte de Cozi con el enlace de este
-        cobro.
-      </p>
+    <section className="panel stack">
+      <h2 className="section-title">
+        {state.kind === "confirming" ? "Pago anterior por confirmar" : "Pago"}
+      </h2>
+      {/* Always mounted, so a screen reader announces the change when the QR goes away. */}
+      <div role="status" className="space-y-2 empty:sr-only">
+        {state.kind === "confirming" ? (
+          <>
+            <p className="text-muted-foreground">
+              Un pago de este cobro todavía podría confirmarse. No generes otro cobro ni pidas que
+              paguen de nuevo: seguimos revisando con Pey y aquí aparecerá la confirmación.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Si pasa mucho tiempo sin confirmación, contacta a soporte de Cozi.
+            </p>
+          </>
+        ) : (
+          state.processing && (
+            <>
+              <p className="font-semibold">Confirmando pago</p>
+              <p className="text-muted-foreground">
+                Espera la confirmación del banco antes de volver a pagar.
+              </p>
+            </>
+          )
+        )}
+      </div>
+      {qrImageUrl && (
+        <figure className="space-y-2">
+          <img
+            src={qrImageUrl}
+            alt="Código QR de CoDi para este pago"
+            className="aspect-square w-full max-w-64 rounded-md bg-brand-foreground p-3"
+          />
+          <figcaption className="text-sm text-muted-foreground">
+            Escanea el código desde tu app bancaria.
+          </figcaption>
+        </figure>
+      )}
+      {link && (
+        <a href={link} className={buttonVariants({ variant: "secondary" })}>
+          Abrir CoDi
+        </a>
+      )}
+      {pending?.method === "codi_push" && (
+        <p className="text-muted-foreground">Confirma el cobro en la app bancaria de quien paga.</p>
+      )}
+      {pending && !(qrImageUrl || link) && pending.method !== "codi_push" && (
+        <p className="text-muted-foreground">Estamos preparando el pago.</p>
+      )}
       <Form
         className="stack"
-        submit="Actualizar estado"
+        submit="Verificar pago"
         variant="secondary"
-        fallback="No pudimos actualizar el pago."
-        onSubmit={async () => {
-          await refresh({ paymentId });
-        }}
+        fallback="No pudimos verificar el pago. Intenta de nuevo."
+        onSubmit={onCheck}
       />
     </section>
   );
@@ -72,25 +114,53 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
   const createCodi = useAction(api.pey.actions.createCodiCharge);
   const refresh = useAction(api.pey.actions.refreshPayment);
   const [method, setMethod] = useState<"qr" | "push">("qr");
-  const orderExpired = status === "expired";
-  const paymentExpired = useDeadline(order.payment?.expiresAt);
-  const payment = paymentExpired ? null : order.payment;
-  const open = payable(status);
-  const qrString = open && !order.settlementException ? payment?.qrString : null;
-  const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
-  const qrImageUrl = generatedQr ?? payment?.qrImageUrl;
+  const expiresAt = order.codi.kind === "active" ? order.codi.expiresAt : null;
+  const elapsed = useDeadline(expiresAt);
+  const state = codiPresentationAt(order.codi, elapsed && expiresAt ? expiresAt : 0);
+  const waitingFor = state.kind === "confirming" ? state.paymentId : null;
+  const canRenew = status === "expired" && order.direction === "in" && order.canRenew;
 
-  const canRenew = orderExpired && order.direction === "in" && order.canRenew;
+  // Late settlement can arrive after the screen opened: keep asking Pey while it is unresolved.
+  useEffect(() => {
+    if (!waitingFor) {
+      return;
+    }
+
+    const timer = window.setInterval(
+      () => void refresh({ paymentId: waitingFor }).catch(() => undefined),
+      15_000,
+    );
+
+    return () => window.clearInterval(timer);
+  }, [refresh, waitingFor]);
 
   if (order.settlementException) {
     return null;
   }
 
-  if (order.unresolvedPaymentId && !(open && payment)) {
-    return <UnresolvedAttempt paymentId={order.unresolvedPaymentId} />;
+  if (state.kind === "active" || state.kind === "confirming") {
+    return (
+      <PaymentPanel
+        state={state}
+        deepLink={order.payment?.deepLink ?? null}
+        onCheck={async () => {
+          const result = await refresh({ paymentId: state.paymentId });
+
+          if (result.status === "succeeded") {
+            toast.success("Pago confirmado");
+          } else if (result.status === "failed" || result.status === "expired") {
+            toast.error("Este intento terminó. Puedes generar otro pago.");
+          } else if (result.status === "refunded") {
+            toast.info("Pago devuelto");
+          } else {
+            toast.info("El pago sigue pendiente");
+          }
+        }}
+      />
+    );
   }
 
-  if (!open && !canRenew) {
+  if (!payable(status) && !canRenew) {
     return null;
   }
 
@@ -102,96 +172,47 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
           Este cobro venció. Renueva el cobro para seguir cobrando.
         </p>
       )}
-      {open && payment ? (
-        <>
-          {qrImageUrl && (
-            <figure className="space-y-2">
-              <img
-                src={qrImageUrl}
-                alt="Código QR de CoDi para este pago"
-                className="aspect-square w-full max-w-64 rounded-md bg-brand-foreground p-3"
-              />
-              <figcaption className="text-sm text-muted-foreground">
-                Escanea el código desde tu app bancaria.
-              </figcaption>
-            </figure>
-          )}
-          {payment.deepLink && (
-            <a href={payment.deepLink} className={buttonVariants({ variant: "secondary" })}>
-              Abrir CoDi
-            </a>
-          )}
-          {payment.method === "codi_push" && (
-            <p className="text-muted-foreground">
-              Confirma el cobro en la app bancaria de quien paga.
-            </p>
-          )}
-          {!(qrImageUrl || payment.deepLink) && payment.method !== "codi_push" && (
-            <p className="text-muted-foreground">Estamos preparando el pago.</p>
-          )}
-          <Form
-            className="stack"
-            submit="Actualizar estado"
-            variant="secondary"
-            fallback="No pudimos actualizar el pago."
-            onSubmit={async () => {
-              const result = await refresh({ paymentId: payment.paymentId });
-
-              if (result.status === "succeeded") {
-                toast.success("Pago confirmado");
-              } else if (result.status === "failed" || result.status === "expired") {
-                toast.error("Este intento terminó. Puedes generar otro pago.");
-              } else if (result.status === "refunded") {
-                toast.info("Pago devuelto");
-              } else {
-                toast.info("El pago sigue pendiente");
-              }
+      <Form
+        className="stack"
+        submit={canRenew ? "Renovar cobro" : "Preparar pago"}
+        fallback="No pudimos preparar el pago. Intenta de nuevo."
+        onSubmit={async (data) => {
+          await createCodi({
+            orderId: order.orderId,
+            method,
+            supportsQrString: true,
+            payerPhone: field(data, "phone") || undefined,
+            expiresInMinutes: canRenew ? DEFAULT_EXPIRY_MINUTES : undefined,
+          });
+        }}
+      >
+        <label className="field">
+          Método de pago
+          <select
+            className="field-control"
+            value={method}
+            onChange={(event) => {
+              const value = event.target.value;
+              setMethod(value === "push" ? "push" : "qr");
             }}
+          >
+            <option value="qr">Código QR de CoDi</option>
+            <option value="push">Notificación CoDi</option>
+          </select>
+        </label>
+        {method === "push" && (
+          <Field
+            name="phone"
+            type="tel"
+            label="Celular de quien paga"
+            inputMode="tel"
+            pattern="[0-9]{10}"
+            maxLength={10}
+            required
+            hint="Escribe los 10 dígitos del número mexicano."
           />
-        </>
-      ) : (
-        <Form
-          className="stack"
-          submit={canRenew ? "Renovar cobro" : "Preparar pago"}
-          fallback="No pudimos preparar el pago. Intenta de nuevo."
-          onSubmit={async (data) => {
-            await createCodi({
-              orderId: order.orderId,
-              method,
-              supportsQrString: true,
-              payerPhone: field(data, "phone") || undefined,
-              expiresInMinutes: canRenew ? DEFAULT_EXPIRY_MINUTES : undefined,
-            });
-          }}
-        >
-          <label className="field">
-            Método de pago
-            <select
-              className="field-control"
-              value={method}
-              onChange={(event) => {
-                const value = event.target.value;
-                setMethod(value === "push" ? "push" : "qr");
-              }}
-            >
-              <option value="qr">Código QR de CoDi</option>
-              <option value="push">Notificación CoDi</option>
-            </select>
-          </label>
-          {method === "push" && (
-            <Field
-              name="phone"
-              type="tel"
-              label="Celular de quien paga"
-              inputMode="tel"
-              pattern="[0-9]{10}"
-              maxLength={10}
-              required
-              hint="Escribe los 10 dígitos del número mexicano."
-            />
-          )}
-        </Form>
-      )}
+        )}
+      </Form>
     </section>
   );
 }

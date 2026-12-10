@@ -179,7 +179,6 @@ export function GuestCheckout({
 
       {state === "open" && push && !checkout.split && (
         <NotificationStatus
-          push={push}
           amountCents={outstandingCents}
           reference={checkout.reference}
           requesterName={requester.name}

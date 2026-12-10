@@ -121,7 +121,6 @@ export function GuestSplit({ checkout, guest }: { checkout: SplitCheckout; guest
         <>
           <ShareAmount cents={share.amountCents} />
           <NotificationStatus
-            push={share.push}
             amountCents={share.amountCents}
             reference={share.reference}
             requesterName={requester.name}

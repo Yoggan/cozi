@@ -157,7 +157,7 @@ describe("guest bank notification for a full payment", () => {
     });
   });
 
-  test("mock lifecycle: sent, retry reuses it, confirming, then confirmed", async () => {
+  test("mock lifecycle: sent, retry reuses it, unresolved while processing, then confirmed", async () => {
     const t = createTestBackend();
     const { publicId } = await setupFull(t);
 
@@ -182,9 +182,8 @@ describe("guest bank notification for a full payment", () => {
       state: "open",
       attempt: null,
       unresolved: false,
-      push: { confirming: false },
+      push: { expiresAt: expect.any(Number) },
     });
-    expect(waiting?.push?.expiresAt).toEqual(expect.any(Number));
 
     // A retry or reload reuses the attempt: one payable attempt, no second notification.
     expect(await push(t, publicId)).toEqual({ reused: true });
@@ -196,7 +195,9 @@ describe("guest bank notification for a full payment", () => {
     expect(
       await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId }),
     ).toMatchObject({
-      push: { confirming: true },
+      push: null,
+      unresolved: true,
+      unresolvedMethod: "codi_push",
       state: "open",
     });
 
@@ -441,7 +442,7 @@ describe("guest bank notification for a claimed share", () => {
       pushAvailable: true,
       attempt: null,
       unresolved: false,
-      push: { confirming: false },
+      push: { expiresAt: expect.any(Number) },
     });
 
     // Neither the verified nor the enrolled number is anywhere: only the scoped hash exists.
