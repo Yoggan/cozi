@@ -86,6 +86,54 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     }
   });
 
+  test("handle lookup reports who can receive a transfer", async () => {
+    const t = createTestBackend();
+
+    const viewer = await createUser(t, {
+      subject: "lookup_viewer",
+      name: "Test Viewer",
+      email: "viewer@example.com",
+      handle: "lookup_viewer",
+    });
+
+    const eligible = await createUser(t, {
+      subject: "lookup_eligible",
+      name: "Test Eligible",
+      email: "eligible@example.com",
+      handle: "lookup_eligible",
+    });
+
+    await createUser(t, {
+      subject: "lookup_unlinked",
+      name: "Test Unlinked",
+      email: "unlinked@example.com",
+      handle: "lookup_unlinked",
+    });
+
+    for (const { client } of [viewer, eligible]) {
+      await linkReceivingClabe(client, {
+        clabe: "012180015826225713",
+        holderName: "Ramón Orraca Lascurain",
+      });
+    }
+
+    const lookup = (handle: string) => viewer.client.query(api.users.findByHandle, { handle });
+
+    expect(await lookup("lookup_eligible")).toMatchObject({
+      displayName: "Test Eligible",
+      isSelf: false,
+      canReceive: true,
+    });
+    expect(await lookup("lookup_unlinked")).toMatchObject({
+      displayName: "Test Unlinked",
+      isSelf: false,
+      canReceive: false,
+    });
+    // The viewer's own account can receive, so only isSelf rules it out.
+    expect(await lookup("lookup_viewer")).toMatchObject({ isSelf: true, canReceive: true });
+    expect(await lookup("lookup_unknown")).toBeNull();
+  });
+
   test("transfers and requests accept $10 to $20,000 and refuse a centavo beyond", async () => {
     const t = createTestBackend();
 

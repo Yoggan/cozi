@@ -38,6 +38,7 @@ export default function TransferForm({
     !request && HANDLE_PATTERN.test(cleanHandle) ? { handle: cleanHandle } : "skip",
   );
 
+  const canSendToRecipient = recipient?.canReceive === true && !recipient.isSelf;
   const amountCents = centsFromInput(amountText);
   let amountError: string | null = null;
 
@@ -93,7 +94,9 @@ export default function TransferForm({
       ) : (
         <Form
           submit={request ? "Crear cobro" : "Continuar al pago"}
-          submitDisabled={amountCents === null || amountError !== null}
+          submitDisabled={
+            amountCents === null || amountError !== null || (!request && !canSendToRecipient)
+          }
           fallback="No pudimos preparar el pago. Intenta de nuevo."
           onSubmit={async (data) => {
             if (amountCents === null) {
@@ -145,11 +148,8 @@ export default function TransferForm({
             autoCapitalize="none"
             autoCorrect="off"
             hint={recipientHint}
-            aria-invalid={
-              recipient === null ||
-              recipient?.isSelf ||
-              (recipient !== undefined && !recipient.canReceive)
-            }
+            announceHint={recipient !== undefined}
+            aria-invalid={recipient !== undefined && !canSendToRecipient}
           />
           {suggestions.length > 0 && (
             <ul

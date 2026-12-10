@@ -86,7 +86,6 @@ export function ContactSuggestions({
             </Text>
             <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: 12 }}>
               @{contact.handle}
-              {contact.canReceive ? "" : " · aún no recibe pagos"}
             </Text>
           </View>
           {contact.source === "recent" ? (
