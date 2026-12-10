@@ -1,6 +1,6 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { buttonVariants } from "@cozi/ui/components/button";
-import { Link, useLocation, useRouteContext } from "@tanstack/react-router";
+import { Link, useLocation, useMatches, useRouteContext } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import { ChatCircleTextIcon, ReceiptIcon, StorefrontIcon, WalletIcon } from "@phosphor-icons/react";
 
@@ -22,12 +22,19 @@ const businessNav = [
 export default function Header() {
   const { token } = useRouteContext({ from: "__root__" });
   const isLanding = useLocation({ select: (location) => location.pathname === "/" });
+
+  // These pages carry their own way to sign in.
+  const hasOwnSignIn = useMatches({
+    select: (matches) =>
+      matches.some(({ routeId }) => routeId === "/_auth" || routeId === "/forgot-password"),
+  });
+
   const { isAuthenticated, isLoading } = useConvexAuth();
   const profile = useQuery(api.users.getMe, isAuthenticated ? {} : "skip");
   const ready = profile && !needsOnboarding(profile);
   const unread = useQuery(api.messages.unreadTotal, ready ? {} : "skip") ?? 0;
   const nav = profile?.accountType === "business" ? businessNav : personalNav;
-  const showSignIn = !isAuthenticated && (!isLoading || !token);
+  const showSignIn = !isAuthenticated && (!isLoading || !token) && !hasOwnSignIn;
   const borderlessLanding = isLanding && !isAuthenticated;
 
   return (
