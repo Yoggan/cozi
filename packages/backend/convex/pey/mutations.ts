@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
+import { listScopeAccounts } from "../lib/bankAccounts";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -826,20 +827,7 @@ export const saveBankAccount = internalMutation({
       return { bankAccountId: existing._id };
     }
 
-    const allAccounts = args.businessId
-      ? await ctx.db
-          .query("bankAccounts")
-          .withIndex("by_business", (q) => q.eq("businessId", args.businessId))
-          .collect()
-      : await ctx.db
-          .query("bankAccounts")
-          .withIndex("by_user", (q) => q.eq("userId", args.userId))
-          .collect();
-
-    const accounts = args.businessId
-      ? allAccounts
-      : allAccounts.filter((account) => account.businessId === undefined);
-
+    const accounts = await listScopeAccounts(ctx.db, args.userId, args.businessId);
     const makeDefault = args.setDefault ?? accounts.length === 0;
     const now = Date.now();
 

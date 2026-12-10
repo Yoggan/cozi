@@ -6,6 +6,11 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import {
+  isVerifiedReceivingAccount,
+  listScopeAccounts,
+  summarizeAccounts,
+} from "./lib/bankAccounts";
 import { isBusinessEmail } from "./lib/email";
 import { setUserHandle } from "./lib/handles";
 import { HANDLE_PATTERN, normalizeHandle } from "./lib/identifiers";
@@ -407,28 +412,44 @@ export const listBankAccounts = query({
       return [];
     }
 
-    const accounts = await ctx.db
-      .query("bankAccounts")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .collect();
+    return summarizeAccounts(await listScopeAccounts(ctx.db, user._id, undefined));
+  },
+});
 
-    return accounts
-      .filter((account) => account.businessId === undefined)
-      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || b.createdAt - a.createdAt)
-      .map((account) => ({
-        _id: account._id,
-        accountType: account.accountType,
-        accountNumberMasked: account.accountNumberMasked,
-        holderName: account.holderName,
-        institution: account.institution ?? null,
-        status: account.status,
-        providerStatus: account.providerStatus ?? null,
-        errorMessage: account.errorMessage ?? null,
-        isDefault: account.isDefault,
-        createdAt: account.createdAt,
-        verifiedAt: account.verifiedAt ?? null,
-        lastCheckedAt: account.lastCheckedAt ?? null,
-      }));
+/** Choose which verified account receives payments, personal or for an owned business. */
+export const setActiveBankAccount = mutation({
+  args: { bankAccountId: v.id("bankAccounts") },
+  handler: async (ctx, { bankAccountId }) => {
+    const user = await findUserByAuthId(ctx, await requireAuthUserId(ctx));
+    const account = await ctx.db.get(bankAccountId);
+
+    if (!user || !account || account.userId !== user._id) {
+      throw new ConvexError("Cuenta no encontrada");
+    }
+
+    const business = account.businessId ? await ctx.db.get(account.businessId) : null;
+
+    if (account.businessId && business?.ownerId !== user._id) {
+      throw new ConvexError("Cuenta no encontrada");
+    }
+
+    if (!isVerifiedReceivingAccount(account)) {
+      throw new ConvexError("Solo puedes activar una cuenta verificada");
+    }
+
+    const now = Date.now();
+
+    for (const other of await listScopeAccounts(ctx.db, user._id, account.businessId)) {
+      if (other._id !== account._id && other.isDefault) {
+        await ctx.db.patch(other._id, { isDefault: false, updatedAt: now });
+      }
+    }
+
+    await ctx.db.patch(account._id, { isDefault: true, updatedAt: now });
+
+    if (business) {
+      await ctx.db.patch(business._id, { defaultBankAccountId: account._id, updatedAt: now });
+    }
   },
 });
 

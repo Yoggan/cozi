@@ -1,7 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { CaretDownIcon } from "@phosphor-icons/react";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -10,7 +10,7 @@ import { dateTime } from "@/lib/cozi";
 
 const bankStatus = {
   pending: "En validación",
-  verified: "Activa",
+  verified: "Verificada",
   rejected: "Rechazada",
   disabled: "Desactivada",
 };
@@ -21,12 +21,20 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
   const accounts = businessId ? business : personal;
   const linkBankAccount = useAction(api.pey.actions.linkBankAccount);
   const refreshBankAccount = useAction(api.pey.actions.refreshBankAccount);
+  const setActiveBankAccount = useMutation(api.users.setActiveBankAccount);
   const [accountType, setAccountType] = useState<"clabe" | "card">("clabe");
   const [formVersion, setFormVersion] = useState(0);
   const clabe = accountType === "clabe";
 
   return (
     <section className="stack">
+      {accounts && accounts.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {accounts.some((account) => account.isActive)
+            ? "Tus cobros se depositan en tu cuenta activa."
+            : "Tendrás una cuenta activa en cuanto Banxico verifique tu CLABE."}
+        </p>
+      )}
       {!accounts ? (
         <Loading />
       ) : accounts.length === 0 ? (
@@ -34,26 +42,41 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
       ) : (
         <ul className="stack">
           {accounts.map((account) => (
-            <li key={account._id} className="panel space-y-3">
+            <li
+              key={account._id}
+              className={`panel space-y-3 ${account.isActive ? "ring-2 ring-success" : ""}`}
+            >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-bold tabular-nums">
                     {account.institution ?? (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
                     {account.accountNumberMasked}
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    {account.holderName}
-                    {account.isDefault ? " · Principal" : ""}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{account.holderName}</p>
                 </div>
                 <p
                   className={
-                    account.status === "verified" ? "text-success" : "text-muted-foreground"
+                    account.isActive ? "font-semibold text-success" : "text-muted-foreground"
                   }
                 >
-                  {bankStatus[account.status]}
+                  {account.isActive ? "Activa" : bankStatus[account.status]}
                 </p>
               </div>
+              {account.isActive && (
+                <p className="text-sm font-semibold text-success">Aquí recibes tus pagos</p>
+              )}
+              {account.status === "verified" && !account.isActive && (
+                <Form
+                  className="max-w-xs"
+                  submit="Usar como cuenta activa"
+                  variant="secondary"
+                  fallback="No pudimos cambiar tu cuenta activa."
+                  onSubmit={async () => {
+                    await setActiveBankAccount({ bankAccountId: account._id });
+                    toast.success(`Ahora recibes tus pagos en ${account.accountNumberMasked}`);
+                  }}
+                />
+              )}
               {account.status === "pending" && (
                 <p className="text-sm text-muted-foreground">
                   Banxico suele validar tu cuenta en 1 a 5 días hábiles.

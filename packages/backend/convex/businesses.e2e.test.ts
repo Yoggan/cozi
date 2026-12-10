@@ -47,7 +47,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
       accountNumberMasked: "•••• 5713",
       holderName: "Café Origen SA",
       status: "verified",
-      isDefault: true,
+      isActive: true,
     });
     expect(Object.keys(accounts[0] ?? {})).not.toContain("accountNumber");
     expect(Object.keys(accounts[0] ?? {})).not.toContain("peyBankAccountId");
@@ -61,6 +61,95 @@ describe("E2E: Business receiving accounts and catalog", () => {
     await expect(
       stranger.client.query(api.businesses.firstPaymentReadiness, { businessId: cafe.businessId }),
     ).rejects.toThrow("Negocio no encontrado");
+  });
+
+  test("the active account is where payments land, and only its owner can switch it to a verified one", async () => {
+    const t = createTestBackend();
+
+    const { client, userId } = await createUser(t, {
+      subject: "auth_active_account",
+      name: "Lucía Prado",
+      email: "lucia@gmail.com",
+      handle: "lucia_prado",
+    });
+
+    const stranger = await createUser(t, {
+      subject: "auth_active_account_stranger",
+      name: "Pablo Núñez",
+      email: "pablo@gmail.com",
+      handle: "pablo_nunez",
+    });
+
+    async function save(peyBankAccountId: string, status: "verified" | "pending") {
+      const { bankAccountId } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+        userId,
+        peyBankAccountId,
+        accountType: "clabe",
+        accountNumberMasked: `•••• ${peyBankAccountId.slice(-4)}`,
+        holderName: "Lucía Prado",
+        status,
+        setDefault: true,
+      });
+
+      return bankAccountId;
+    }
+
+    async function activeId() {
+      const accounts = await client.query(api.users.listBankAccounts, {});
+      const active = accounts.filter((account) => account.isActive);
+
+      expect(active.length).toBeLessThanOrEqual(1);
+      expect(accounts[0]?.isActive ?? false).toBe(active.length === 1);
+
+      return active[0]?._id;
+    }
+
+    const first = await save("mock_ba_1111", "verified");
+    const second = await save("mock_ba_2222", "verified");
+    expect(await activeId()).toBe(second);
+
+    // A newer account still in validation can't receive yet, so the oldest verified one does.
+    const pending = await save("mock_ba_3333", "pending");
+    expect(await activeId()).toBe(first);
+
+    await client.mutation(api.users.setActiveBankAccount, { bankAccountId: second });
+    expect(await activeId()).toBe(second);
+
+    await expect(
+      client.mutation(api.users.setActiveBankAccount, { bankAccountId: pending }),
+    ).rejects.toThrow("Solo puedes activar una cuenta verificada");
+
+    await expect(
+      stranger.client.mutation(api.users.setActiveBankAccount, { bankAccountId: first }),
+    ).rejects.toThrow("Cuenta no encontrada");
+    expect(await activeId()).toBe(second);
+
+    const cafe = await setupMealBusiness(client, {
+      name: "Café Origen",
+      handle: "cafe_origen",
+      clabe: "012180015826225713",
+      holderName: "Café Origen SA",
+    });
+
+    const { bankAccountId: backup } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+      businessId: cafe.businessId,
+      userId,
+      peyBankAccountId: "mock_ba_4444",
+      accountType: "clabe",
+      accountNumberMasked: "•••• 4444",
+      holderName: "Café Origen SA",
+      status: "verified",
+    });
+
+    await client.mutation(api.users.setActiveBankAccount, { bankAccountId: backup });
+
+    const businessAccounts = await client.query(api.businesses.listBankAccounts, {
+      businessId: cafe.businessId,
+    });
+
+    expect(businessAccounts.find((account) => account.isActive)?._id).toBe(backup);
+    // Switching the business account leaves the personal one alone.
+    expect(await activeId()).toBe(second);
   });
 
   test("owner can clear product stock through products.update", async () => {

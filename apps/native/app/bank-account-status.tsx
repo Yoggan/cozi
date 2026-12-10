@@ -1,7 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { BankAccountStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Button, Chip, Spinner, Text, useThemeColor, useToast } from "heroui-native";
@@ -145,6 +145,7 @@ export default function BankAccountStatusScreen() {
   );
 
   const refreshBankAccount = useAction(api.pey.actions.refreshBankAccount);
+  const setActiveBankAccount = useMutation(api.users.setActiveBankAccount);
   const router = useRouter();
   const { toast } = useToast();
   const { isImmersive, baseColor, cardColor, cardBorder } = useAppTheme();
@@ -159,6 +160,7 @@ export default function BankAccountStatusScreen() {
     : undefined;
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isActivating, setIsActivating] = useState(false);
 
   const isLoading =
     personalAccounts === undefined || (businessId !== undefined && businessAccounts === undefined);
@@ -214,13 +216,15 @@ export default function BankAccountStatusScreen() {
         ? "Banxico está validando tu cuenta"
         : "En validación con Banxico";
 
-  const headline = isVerified
-    ? "¡Tu cuenta está activa!"
-    : isRejected
-      ? "Banxico no pudo activar esta cuenta"
-      : isPending && account.providerStatus === "PENDING"
-        ? "Tu CLABE fue recibida por Pey"
-        : "Banxico está activando tu CLABE en CoDi";
+  const headline = account.isActive
+    ? "Esta es tu cuenta activa"
+    : isVerified
+      ? "Tu cuenta está verificada"
+      : isRejected
+        ? "Banxico no pudo activar esta cuenta"
+        : isPending && account.providerStatus === "PENDING"
+          ? "Tu CLABE fue recibida por Pey"
+          : "Banxico está activando tu CLABE en CoDi";
 
   const bannerClassName = isVerified
     ? "bg-success-soft"
@@ -235,6 +239,26 @@ export default function BankAccountStatusScreen() {
       : "text-warning-soft-foreground";
 
   const bankAccountId = account._id;
+  const accountNumberMasked = account.accountNumberMasked;
+
+  async function handleActivate() {
+    setIsActivating(true);
+
+    try {
+      await setActiveBankAccount({ bankAccountId });
+      toast.show({
+        variant: "success",
+        label: `Ahora recibes tus pagos en ${accountNumberMasked}`,
+      });
+    } catch (error) {
+      toast.show({
+        variant: "danger",
+        label: error instanceof Error ? error.message : "No pudimos cambiar tu cuenta activa",
+      });
+    } finally {
+      setIsActivating(false);
+    }
+  }
 
   async function handleRefresh() {
     setIsRefreshing(true);
@@ -282,8 +306,12 @@ export default function BankAccountStatusScreen() {
           </Text>
           <Text className="mt-0.5 text-xs text-muted">{account.holderName}</Text>
         </View>
-        <Chip size="sm" variant="soft" color={STATUS_COLORS[account.status] ?? "default"}>
-          <Chip.Label>{STATUS_LABELS[account.status] ?? account.status}</Chip.Label>
+        <Chip
+          size="sm"
+          variant="soft"
+          color={account.isActive ? "success" : STATUS_COLORS[account.status]}
+        >
+          <Chip.Label>{account.isActive ? "Activa" : STATUS_LABELS[account.status]}</Chip.Label>
         </Chip>
       </Animated.View>
 
@@ -302,7 +330,9 @@ export default function BankAccountStatusScreen() {
 
         {isVerified ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
-            Ya puedes recibir pagos por CoDi directo en tu cuenta.
+            {account.isActive
+              ? "Aquí se depositan los pagos que recibes por CoDi."
+              : "Tus pagos llegan a tu cuenta activa. Usa esta cuenta como activa para recibirlos aquí."}
           </Text>
         ) : isRejected ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
@@ -397,7 +427,20 @@ export default function BankAccountStatusScreen() {
       ) : null}
 
       <View className="mt-6 gap-3">
-        <Button onPress={handleRefresh} isDisabled={isRefreshing}>
+        {isVerified && !account.isActive ? (
+          <Button onPress={handleActivate} isDisabled={isActivating}>
+            {isActivating ? (
+              <Spinner size="sm" color="default" />
+            ) : (
+              <Button.Label>Usar como cuenta activa</Button.Label>
+            )}
+          </Button>
+        ) : null}
+        <Button
+          variant={isVerified && !account.isActive ? "secondary" : "primary"}
+          onPress={handleRefresh}
+          isDisabled={isRefreshing}
+        >
           {isRefreshing ? (
             <Spinner size="sm" color="default" />
           ) : (
