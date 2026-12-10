@@ -209,6 +209,7 @@ export default function BankAccountStatusScreen() {
   const isPending = account.status === "pending";
   const isVerified = account.status === "verified";
   const isRejected = account.status === "rejected";
+  const isDisabled = account.status === "disabled";
   const isBusinessAccount = businessAccounts?.some((item) => item._id === account._id) ?? false;
 
   const anotherIsActive = (isBusinessAccount ? businessAccounts : personalAccounts)?.some(
@@ -228,21 +229,27 @@ export default function BankAccountStatusScreen() {
       ? "Tu cuenta está verificada"
       : isRejected
         ? "Banxico no pudo activar esta cuenta"
-        : isPending && account.providerStatus === "PENDING"
-          ? "Tu CLABE fue recibida por Pey"
-          : "Banxico está activando tu CLABE en CoDi";
+        : isDisabled
+          ? "Esta cuenta está deshabilitada"
+          : isPending && account.providerStatus === "PENDING"
+            ? "Tu CLABE fue recibida por Pey"
+            : "Banxico está activando tu CLABE en CoDi";
 
   const bannerClassName = isVerified
     ? "bg-success-soft"
     : isRejected
       ? "bg-danger-soft"
-      : "bg-warning-soft";
+      : isDisabled
+        ? "bg-surface-secondary"
+        : "bg-warning-soft";
 
   const bannerTextClassName = isVerified
     ? "text-success-soft-foreground"
     : isRejected
       ? "text-danger-soft-foreground"
-      : "text-warning-soft-foreground";
+      : isDisabled
+        ? "text-foreground"
+        : "text-warning-soft-foreground";
 
   const bankAccountId = account._id;
   const accountNumberMasked = account.accountNumberMasked;
@@ -278,6 +285,11 @@ export default function BankAccountStatusScreen() {
         toast.show({
           variant: "danger",
           label: result.errorMessage ?? "Banxico rechazó esta cuenta",
+        });
+      } else if (result.status === "disabled") {
+        toast.show({
+          variant: "warning",
+          label: "Esta cuenta está deshabilitada",
         });
       } else {
         toast.show({
@@ -327,9 +339,17 @@ export default function BankAccountStatusScreen() {
       >
         <View className="flex-row items-center gap-2">
           <Icon
-            name={isVerified ? "checkmark-circle" : isRejected ? "alert-circle" : "time-outline"}
+            name={
+              isVerified
+                ? "checkmark-circle"
+                : isRejected
+                  ? "alert-circle"
+                  : isDisabled
+                    ? "information-circle-outline"
+                    : "time-outline"
+            }
             size={22}
-            color={isVerified ? success : isRejected ? danger : warning}
+            color={isVerified ? success : isRejected ? danger : isDisabled ? muted : warning}
           />
           <Text className={`flex-1 text-lg font-semibold ${bannerTextClassName}`}>{headline}</Text>
         </View>
@@ -346,6 +366,11 @@ export default function BankAccountStatusScreen() {
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
             {account.errorMessage ??
               "La CLABE o el nombre del titular no pasaron la validación de Banxico. Revisa tus datos y agrega otra CLABE."}
+          </Text>
+        ) : isDisabled ? (
+          <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
+            {account.errorMessage ??
+              "Esta cuenta está deshabilitada y no puede recibir pagos por CoDi."}
           </Text>
         ) : (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
@@ -388,9 +413,11 @@ export default function BankAccountStatusScreen() {
               ? "Banxico aprobó tu CLABE"
               : isRejected
                 ? "La validación no se completó"
-                : providerHint
+                : isDisabled
+                  ? "Cuenta deshabilitada"
+                  : providerHint
           }
-          state={isVerified ? "done" : isRejected ? "failed" : "active"}
+          state={isVerified ? "done" : isRejected ? "failed" : isDisabled ? "pending" : "active"}
         />
         <TimelineStep
           title="Lista para recibir pagos"
@@ -401,9 +428,11 @@ export default function BankAccountStatusScreen() {
                 ? "Úsala como cuenta activa para recibir pagos aquí."
                 : isVerified
                   ? "Esta cuenta aún no puede recibir pagos."
-                  : anotherIsActive
-                    ? "Cuando Banxico apruebe tu CLABE, úsala como cuenta activa para cobrar aquí."
-                    : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
+                  : isDisabled
+                    ? "No puede recibir pagos mientras esté deshabilitada."
+                    : anotherIsActive
+                      ? "Cuando Banxico apruebe tu CLABE, úsala como cuenta activa para cobrar aquí."
+                      : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
           }
           state={isVerified ? "done" : "pending"}
           isLast

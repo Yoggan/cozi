@@ -424,13 +424,13 @@ export const setActiveBankAccount = mutation({
     const user = await findUserByAuthId(ctx, await requireAuthUserId(ctx));
     const account = await ctx.db.get(bankAccountId);
 
-    if (!user || !account || account.userId !== user._id) {
+    if (!user || !account) {
       throw new ConvexError("Cuenta no encontrada");
     }
 
     const business = account.businessId ? await ctx.db.get(account.businessId) : null;
 
-    if (account.businessId && business?.ownerId !== user._id) {
+    if (account.businessId ? business?.ownerId !== user._id : account.userId !== user._id) {
       throw new ConvexError("Cuenta no encontrada");
     }
 

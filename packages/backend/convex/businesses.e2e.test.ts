@@ -213,6 +213,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
         accountType: "clabe",
         accountNumberMasked: `•••• ${peyBankAccountId.slice(-4)}`,
         holderName: "Lucía Prado",
+        institution: "BBVA",
         status: "pending",
         setDefault: true,
       });
@@ -237,6 +238,8 @@ describe("E2E: Business receiving accounts and catalog", () => {
     const newer = await save("mock_ba_2222");
     await setStatus(older, "verified");
     expect(await activeId()).toBe(older);
+    // Webhooks omit institution; status updates must keep the bank name already stored.
+    expect(await t.run(async (ctx) => (await ctx.db.get(older))?.institution)).toBe("BBVA");
     await setStatus(newer, "verified");
     expect(await activeId()).toBe(older);
 
@@ -262,7 +265,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
     ).toBe(chosen);
 
     // An account stays tied to its business: once someone else owns it, the old owner can't
-    // redirect its deposits.
+    // redirect or refresh it, and the new owner can manage it.
     const other = await createUser(t, {
       subject: "auth_new_cafe_owner",
       name: "Pablo Núñez",
@@ -277,6 +280,27 @@ describe("E2E: Business receiving accounts and catalog", () => {
     await expect(
       client.mutation(api.users.setActiveBankAccount, { bankAccountId: pendingBusiness }),
     ).rejects.toThrow("Cuenta no encontrada");
+    await expect(
+      t.query(internal.pey.queries.getBankAccountForRefresh, {
+        bankAccountId: pendingBusiness,
+        authUserId: "auth_verification_order",
+      }),
+    ).rejects.toThrow("No tienes acceso a esta cuenta");
+
+    await other.client.mutation(api.users.setActiveBankAccount, { bankAccountId: pendingBusiness });
+
+    const transferred = await other.client.query(api.businesses.listBankAccounts, {
+      businessId: cafe.businessId,
+    });
+
+    expect(transferred.find((account) => account.isActive)?._id).toBe(pendingBusiness);
+
+    const refreshable = await t.query(internal.pey.queries.getBankAccountForRefresh, {
+      bankAccountId: pendingBusiness,
+      authUserId: "auth_new_cafe_owner",
+    });
+
+    expect(refreshable.account._id).toBe(pendingBusiness);
   });
 
   test("owner can clear product stock through products.update", async () => {

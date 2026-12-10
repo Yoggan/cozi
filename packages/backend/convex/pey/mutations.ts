@@ -911,7 +911,7 @@ export const updateBankAccountStatus = internalMutation({
       lastCheckedAt: now,
       updatedAt: now,
       verifiedAt: args.status === "verified" ? (account.verifiedAt ?? now) : account.verifiedAt,
-      institution: args.institution,
+      institution: args.institution ?? account.institution,
     });
 
     if (args.status === "verified" && account.status !== "verified") {
@@ -921,8 +921,11 @@ export const updateBankAccountStatus = internalMutation({
 
       // A newly verified account must not pull deposits from the one already receiving them.
       const receiving = pickActiveAccount(others, business?.defaultBankAccountId);
+      const targetId = receiving?._id ?? (account.peyBankAccountId ? account._id : undefined);
 
-      await setScopeDefault(ctx.db, accounts, receiving?._id ?? account._id, business, now);
+      if (targetId) {
+        await setScopeDefault(ctx.db, accounts, targetId, business, now);
+      }
     }
 
     return { found: true, status: args.status };

@@ -289,7 +289,9 @@ export const getBankAccountForRefresh = internalQuery({
       throw new ConvexError("Cuenta bancaria no encontrada");
     }
 
-    if (account.userId !== viewer._id) {
+    const business = account.businessId ? await ctx.db.get(account.businessId) : null;
+
+    if (account.businessId ? business?.ownerId !== viewer._id : account.userId !== viewer._id) {
       throw new ConvexError("No tienes acceso a esta cuenta");
     }
 
