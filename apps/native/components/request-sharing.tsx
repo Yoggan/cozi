@@ -10,11 +10,21 @@ import {
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useRouter } from "expo-router";
-import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
+import {
+  Button,
+  Input,
+  Label,
+  Spinner,
+  Text,
+  TextField,
+  useThemeColor,
+  useToast,
+} from "heroui-native";
 import { useState } from "react";
-import { Alert, Clipboard, Share, View } from "react-native";
+import { Alert, Clipboard, Pressable, Share, View } from "react-native";
 import type { ViewStyle } from "react-native";
 
+import { Icon } from "@/components/icon";
 import { cobroUrl } from "@/lib/cobro-links";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn, parseAmountToCents } from "@/lib/money";
@@ -143,17 +153,31 @@ function ShareRequest({
   const correctTotal = useMutation(api.p2p.correctRequestTotal);
   const { busy, run, toast } = useRun();
   const [total, setTotal] = useState<string>();
+  const [showDetails, setShowDetails] = useState(false);
+  const muted = useThemeColor("muted");
   const url = cobroUrl(publicId);
 
   if (!enabled) {
     return (
       <>
-        <Text className="text-sm font-semibold text-foreground">Comparte el cobro</Text>
-        <Text className="text-xs leading-5 text-muted">
-          Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
-          datos del pagador. Una vez activo, el enlace no se puede desactivar. Si ya mostraste un
-          código o enviaste una solicitud de pago para este cobro, no puedes crear un enlace.
-        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showDetails }}
+          className="flex-row items-center justify-between"
+          onPress={() => setShowDetails(!showDetails)}
+        >
+          <Text className="text-sm font-semibold text-foreground">Comparte el cobro</Text>
+          <View style={{ transform: [{ rotate: showDetails ? "180deg" : "0deg" }] }}>
+            <Icon name="chevron-down" size={18} color={muted} />
+          </View>
+        </Pressable>
+        {showDetails ? (
+          <Text className="text-xs leading-5 text-muted">
+            Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
+            datos del pagador. Una vez activo, el enlace no se puede desactivar. Si ya mostraste un
+            código o enviaste una solicitud de pago para este cobro, no puedes crear un enlace.
+          </Text>
+        ) : null}
         <ActionButton
           label="Crear enlace para compartir"
           busy={busy === "enable"}
