@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { p2pAmountProblem, p2pAmountRange } from "@cozi/backend/convex/lib/p2pAmount";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
 import { selectionAsync } from "expo-haptics";
@@ -22,8 +23,9 @@ import {
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
-import { parseAmountToCents } from "@/lib/money";
+import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { INVALID_AMOUNT, centsFromInput } from "../../shared/amount";
 
 const EXPIRY_OPTIONS = [
   { label: "1 h", minutes: 60 },
@@ -63,12 +65,20 @@ export default function RequestScreen() {
   const [handleFocused, setHandleFocused] = useState(false);
   const [suppressSuggestions, setSuppressSuggestions] = useState(false);
 
-  const amountCents = parseAmountToCents(amountText);
+  const amountCents = centsFromInput(amountText);
+  let amountError: string | null = null;
+
+  if (amountCents !== null) {
+    amountError = p2pAmountProblem(amountCents);
+  } else if (amountText.trim()) {
+    amountError = INVALID_AMOUNT;
+  }
+
   const cleanPayer = payer.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const canSubmit =
-    profile.hasReceivingAccount && amountCents !== null && amountCents >= 1000 && !isSubmitting;
+    profile.hasReceivingAccount && amountCents !== null && amountError === null && !isSubmitting;
 
   function handlePayerChange(value: string) {
     setPayer(value);
@@ -177,6 +187,19 @@ export default function RequestScreen() {
               </Pressable>
             ) : null}
 
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              hint={
+                amountError ??
+                (amountCents === null ? p2pAmountRange() : `${formatMxn(amountCents)} MXN`)
+              }
+              isInvalid={amountError !== null}
+            />
+            <QuickAmountPicker
+              amountCents={amountCents}
+              onSelect={(amount) => setAmountText(String(amount))}
+            />
             <GlassField
               autoCapitalize="none"
               autoCorrect={false}
@@ -195,12 +218,6 @@ export default function RequestScreen() {
                 query={cleanPayer}
               />
             ) : null}
-
-            <HeroAmount value={amountText} onChangeText={setAmountText} />
-            <QuickAmountPicker
-              amountCents={amountCents}
-              onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}
-            />
             <GlassField
               icon="chatbubble-outline"
               label="Nota (opcional)"
