@@ -18,6 +18,7 @@ import Animated, {
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import { getErrorMessage } from "@/lib/errors";
 import { firstParam } from "@/lib/search-params";
 
 const STATUS_LABELS: Record<BankAccountStatus, string> = {
@@ -253,7 +254,7 @@ export default function BankAccountStatusScreen() {
     } catch (error) {
       toast.show({
         variant: "danger",
-        label: error instanceof Error ? error.message : "No pudimos cambiar tu cuenta activa",
+        label: getErrorMessage(error, "No pudimos cambiar tu cuenta activa"),
       });
     } finally {
       setIsActivating(false);
@@ -282,7 +283,7 @@ export default function BankAccountStatusScreen() {
     } catch (error) {
       toast.show({
         variant: "danger",
-        label: error instanceof Error ? error.message : "No pudimos revisar tu cuenta",
+        label: getErrorMessage(error, "No pudimos revisar tu cuenta"),
       });
     } finally {
       setIsRefreshing(false);
@@ -427,7 +428,7 @@ export default function BankAccountStatusScreen() {
       ) : null}
 
       <View className="mt-6 gap-3">
-        {isVerified && !account.isActive ? (
+        {account.canActivate ? (
           <Button onPress={handleActivate} isDisabled={isActivating}>
             {isActivating ? (
               <Spinner size="sm" color="default" />
@@ -437,7 +438,7 @@ export default function BankAccountStatusScreen() {
           </Button>
         ) : null}
         <Button
-          variant={isVerified && !account.isActive ? "secondary" : "primary"}
+          variant={account.canActivate ? "secondary" : "primary"}
           onPress={handleRefresh}
           isDisabled={isRefreshing}
         >

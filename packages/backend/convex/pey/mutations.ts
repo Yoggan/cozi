@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
-import { listScopeAccounts } from "../lib/bankAccounts";
+import { listScopeAccounts, pickActiveAccount } from "../lib/bankAccounts";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -806,12 +806,10 @@ export const saveBankAccount = internalMutation({
     setDefault: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    if (args.businessId) {
-      const business = await ctx.db.get(args.businessId);
+    const business = args.businessId ? await ctx.db.get(args.businessId) : null;
 
-      if (!business || business.ownerId !== args.userId) {
-        throw new ConvexError("No tienes acceso a este negocio");
-      }
+    if (args.businessId && (!business || business.ownerId !== args.userId)) {
+      throw new ConvexError("No tienes acceso a este negocio");
     }
 
     const existing = await ctx.db
@@ -828,7 +826,13 @@ export const saveBankAccount = internalMutation({
     }
 
     const accounts = await listScopeAccounts(ctx.db, args.userId, args.businessId);
-    const makeDefault = args.setDefault ?? accounts.length === 0;
+
+    // An unverified account can't receive yet, so it must not take over from the active one.
+    const keepsActive =
+      args.status !== "verified" &&
+      pickActiveAccount(accounts, business?.defaultBankAccountId) !== null;
+
+    const makeDefault = !keepsActive && (args.setDefault ?? accounts.length === 0);
     const now = Date.now();
 
     if (makeDefault) {

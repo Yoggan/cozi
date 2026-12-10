@@ -7,6 +7,7 @@ import {
   setupMealBusiness,
 } from "../test-utils/harness";
 import { api, internal } from "./_generated/api";
+import { getReceivingBankAccount } from "./pey/queries";
 
 describe("E2E: Business receiving accounts and catalog", () => {
   test("owner lists business accounts with masked fields, gets selling switches, and strangers are rejected", async () => {
@@ -104,17 +105,50 @@ describe("E2E: Business receiving accounts and catalog", () => {
       return active[0]?._id;
     }
 
+    async function chargedAccountId() {
+      const transfer = await stranger.client.mutation(api.p2p.createTransfer, {
+        recipientHandle: "@lucia_prado",
+        amountCents: 25_000,
+      });
+
+      await stranger.client.action(api.pey.actions.createCodiCharge, {
+        orderId: transfer.orderId,
+        method: "qr",
+      });
+
+      return await t.run(async (ctx) => {
+        const payment = await ctx.db
+          .query("payments")
+          .withIndex("by_order", (q) => q.eq("orderId", transfer.orderId))
+          .first();
+
+        return payment?.bankAccountId;
+      });
+    }
+
     const first = await save("mock_ba_1111", "verified");
     const second = await save("mock_ba_2222", "verified");
     expect(await activeId()).toBe(second);
 
-    // A newer account still in validation can't receive yet, so the oldest verified one does.
-    const pending = await save("mock_ba_3333", "pending");
+    await client.mutation(api.users.setActiveBankAccount, { bankAccountId: first });
+    expect(await activeId()).toBe(first);
+    expect(await chargedAccountId()).toBe(first);
+
+    // Linking an account that is still in validation keeps the owner's choice, before and after
+    // Banxico verifies it.
+    const newer = await save("mock_ba_3333", "pending");
+    expect(await activeId()).toBe(first);
+    await t.mutation(internal.pey.mutations.updateBankAccountStatus, {
+      bankAccountId: newer,
+      status: "verified",
+    });
     expect(await activeId()).toBe(first);
 
     await client.mutation(api.users.setActiveBankAccount, { bankAccountId: second });
     expect(await activeId()).toBe(second);
+    expect(await chargedAccountId()).toBe(second);
 
+    const pending = await save("mock_ba_5555", "pending");
     await expect(
       client.mutation(api.users.setActiveBankAccount, { bankAccountId: pending }),
     ).rejects.toThrow("Solo puedes activar una cuenta verificada");
@@ -148,8 +182,16 @@ describe("E2E: Business receiving accounts and catalog", () => {
     });
 
     expect(businessAccounts.find((account) => account.isActive)?._id).toBe(backup);
+    expect(
+      await t.run(async (ctx) => {
+        const business = await ctx.db.get(cafe.businessId);
+
+        return (await getReceivingBankAccount(ctx, { sellerId: userId }, business))?._id;
+      }),
+    ).toBe(backup);
     // Switching the business account leaves the personal one alone.
     expect(await activeId()).toBe(second);
+    expect(await chargedAccountId()).toBe(second);
   });
 
   test("owner can clear product stock through products.update", async () => {

@@ -32,7 +32,9 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
         <p className="text-sm text-muted-foreground">
           {accounts.some((account) => account.isActive)
             ? "Tus cobros se depositan en tu cuenta activa."
-            : "Tendrás una cuenta activa en cuanto Banxico verifique tu CLABE."}
+            : accounts.some((account) => account.status === "pending")
+              ? "Tendrás una cuenta activa en cuanto Banxico verifique tu cuenta."
+              : "Vincula una cuenta para recibir tus cobros."}
         </p>
       )}
       {!accounts ? (
@@ -65,7 +67,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
               {account.isActive && (
                 <p className="text-sm font-semibold text-success">Aquí recibes tus pagos</p>
               )}
-              {account.status === "verified" && !account.isActive && (
+              {account.canActivate && (
                 <Form
                   className="max-w-xs"
                   submit="Usar como cuenta activa"

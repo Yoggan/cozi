@@ -7,6 +7,9 @@ export function isVerifiedReceivingAccount(
   return account?.status === "verified" && Boolean(account.peyBankAccountId);
 }
 
+// Owners link a handful of accounts by hand; this cap only guards the read.
+const MAX_SCOPE_ACCOUNTS = 100;
+
 /** A business's accounts, or a user's personal ones, in creation order. */
 export async function listScopeAccounts(
   db: DatabaseReader,
@@ -17,13 +20,13 @@ export async function listScopeAccounts(
     return await db
       .query("bankAccounts")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
+      .take(MAX_SCOPE_ACCOUNTS);
   }
 
   const accounts = await db
     .query("bankAccounts")
     .withIndex("by_user", (q) => q.eq("userId", userId))
-    .collect();
+    .take(MAX_SCOPE_ACCOUNTS);
 
   return accounts.filter((account) => account.businessId === undefined);
 }
@@ -64,6 +67,7 @@ export function summarizeAccounts(
       providerStatus: account.providerStatus ?? null,
       errorMessage: account.errorMessage ?? null,
       isActive: account._id === activeId,
+      canActivate: account._id !== activeId && isVerifiedReceivingAccount(account),
       createdAt: account.createdAt,
       verifiedAt: account.verifiedAt ?? null,
       lastCheckedAt: account.lastCheckedAt ?? null,
