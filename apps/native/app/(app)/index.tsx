@@ -8,8 +8,8 @@ import { useQuery } from "convex/react";
 import { createURL } from "expo-linking";
 import { useRouter } from "expo-router";
 import { Avatar, BottomSheet, Text, useThemeColor } from "heroui-native";
-import { useMemo, useState } from "react";
-import { Clipboard, Pressable, Share, StyleSheet, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Clipboard, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   FadeInDown,
@@ -19,9 +19,11 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { AccountsAvatar } from "@/components/accounts-avatar";
 import { ActivityRow } from "@/components/activity-row";
+import type { ActivityItem } from "@/components/activity-row";
 import { BusinessModeHome } from "@/components/business-mode-home";
 import { ContactsStrip } from "@/components/contacts-strip";
 import { Container } from "@/components/container";
@@ -29,7 +31,13 @@ import { FrostedFill } from "@/components/frosted-fill";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import {
+  HOME_BACKDROP_HEIGHT,
+  computeBackdropTransform,
+  computeHeaderScrimOpacity,
+} from "@/lib/home-backdrop";
 import { initials } from "@/lib/money";
+import type { BackdropOption } from "@/lib/themes";
 
 const PRESS_TIMING = { duration: 100, easing: Easing.out(Easing.quad) };
 const ENTER = FadeInDown.duration(360);
@@ -38,16 +46,16 @@ function usePressScale() {
   const scale = useSharedValue(1);
 
   const style = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+    transform: [{ scale: scale.get() }],
   }));
 
   return {
     style,
     onPressIn: () => {
-      scale.value = withTiming(0.92, PRESS_TIMING);
+      scale.set(withTiming(0.92, PRESS_TIMING));
     },
     onPressOut: () => {
-      scale.value = withTiming(1, PRESS_TIMING);
+      scale.set(withTiming(1, PRESS_TIMING));
     },
   };
 }
@@ -175,70 +183,57 @@ export default function HomeScreen() {
   return <PersonalHome />;
 }
 
-function PersonalHome() {
+function ImmersivePersonalHome({
+  backdrop,
+  activity,
+  receivingAccountDisabled,
+  onOpenReceivingAccount,
+  onCopyHandle,
+  onShareHandle,
+}: {
+  backdrop: BackdropOption;
+  activity: Array<ActivityItem> | undefined;
+  receivingAccountDisabled: boolean;
+  onOpenReceivingAccount: () => void;
+  onCopyHandle: () => void;
+  onShareHandle: () => Promise<void>;
+}) {
   const profile = useProfile();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { isImmersive, backdrop, baseColor, cardColor, cardBorder, accent } = useAppTheme();
-  const activity = useQuery(api.p2p.listActivity, { limit: 4 });
-
-  const bankAccounts = useQuery(
-    api.users.listBankAccounts,
-    profile.hasPendingBankAccount ? {} : "skip",
-  );
-
-  const success = useThemeColor("success");
-  const successForeground = useThemeColor("success-foreground");
-  const foreground = useThemeColor("foreground");
+  const { baseColor, cardColor, cardBorder, accent } = useAppTheme();
   const [isHandleSheetOpen, setIsHandleSheetOpen] = useState(false);
+  const handleActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (handleActionTimerRef.current !== null) {
+        clearTimeout(handleActionTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSheetBackground = useMemo(
     () => createHandleSheetBackground(baseColor, cardColor, cardBorder),
     [baseColor, cardColor, cardBorder],
   );
 
-  const firstName = profile.displayName.split(/\s+/)[0] ?? profile.displayName;
-
+  // Scoped to the immersive branch so switching themes remounts the ScrollView and resets scrollY to 0.
   const scrollY = useSharedValue(0);
 
   const onScroll = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
+    scrollY.set(event.contentOffset.y);
   });
 
   const backdropStyle = useAnimatedStyle(() => {
-    const y = scrollY.value;
-    // Slow downward drift while scrolling up; gentle zoom while overscrolling.
-    const translateY = y > 0 ? y * 0.35 : y * 0.5;
-    const scale = y < 0 ? 1 + Math.min(-y / 1200, 0.1) : 1;
+    const { translateY, scale } = computeBackdropTransform(scrollY.get(), HOME_BACKDROP_HEIGHT);
 
     return { transform: [{ translateY }, { scale }] };
   });
 
-  function openReceivingAccount() {
-    const pendingAccount = bankAccounts?.find((account) => account.status === "pending");
-
-    if (pendingAccount) {
-      router.push({ pathname: "/bank-account-status", params: { id: pendingAccount._id } });
-    } else {
-      router.push("/profile");
-    }
-  }
-
-  async function shareHandle() {
-    if (!profile.handle) {
-      return;
-    }
-
-    await Share.share({ message: `Págame en Cozi: ${paymentLink(profile.handle)}` });
-  }
-
-  function copyHandle() {
-    if (!profile.handle) {
-      return;
-    }
-
-    Clipboard.setString(`@${profile.handle}`);
-  }
+  const headerScrimStyle = useAnimatedStyle(() => ({
+    opacity: computeHeaderScrimOpacity(scrollY.get()),
+  }));
 
   async function shareAddMeLink() {
     if (!profile.handle) {
@@ -259,13 +254,46 @@ function PersonalHome() {
 
   function runHandleAction(action: () => void | Promise<void>) {
     setIsHandleSheetOpen(false);
+
+    if (handleActionTimerRef.current !== null) {
+      clearTimeout(handleActionTimerRef.current);
+    }
+
     // Let the sheet finish closing before presenting the native share sheet.
-    setTimeout(() => void action(), 200);
+    handleActionTimerRef.current = setTimeout(() => {
+      handleActionTimerRef.current = null;
+      void Promise.resolve(action()).catch(() => {});
+    }, 200);
   }
 
-  if (isImmersive && backdrop) {
-    return (
-      <View style={{ flex: 1, backgroundColor: baseColor }}>
+  return (
+    <View style={{ flex: 1, backgroundColor: baseColor, overflow: "hidden" }}>
+      <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]}>
+        <ThemeBackdrop backdrop={backdrop} height={HOME_BACKDROP_HEIGHT} />
+      </Animated.View>
+
+      {/* Pinned top bar outside the scroll, so content stops below it instead of sliding under it. */}
+      <View
+        className="flex-row items-center px-4"
+        style={{ paddingTop: insets.top + 10, paddingBottom: 10 }}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: baseColor }, headerScrimStyle]}
+        />
+        <Pressable
+          accessibilityLabel="Perfil y cuentas"
+          accessibilityRole="button"
+          hitSlop={10}
+          testID="home-account"
+          onPress={() => router.push("/profile")}
+          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+        >
+          <AccountsAvatar size="sm" />
+        </Pressable>
+      </View>
+
+      <View style={{ flex: 1 }}>
         <Animated.ScrollView
           onScroll={onScroll}
           showsVerticalScrollIndicator={false}
@@ -274,29 +302,17 @@ function PersonalHome() {
             paddingBottom: tabBarClearance(insets.bottom),
           }}
         >
-          {/* Full-bleed hero with seamless fade into baseColor */}
-          <View style={{ paddingTop: insets.top + 10, paddingBottom: 24 }}>
-            <Animated.View style={[styles.backdrop, backdropStyle]}>
-              <ThemeBackdrop backdrop={backdrop} height={470} />
-            </Animated.View>
-
-            {/* Top bar */}
-            <View className="flex-row items-center px-4">
-              <Pressable
-                accessibilityLabel="Perfil y cuentas"
-                testID="home-account"
-                onPress={() => router.push("/profile")}
-              >
-                <AccountsAvatar size="sm" />
-              </Pressable>
-            </View>
-
+          <View style={{ paddingBottom: 24 }}>
             {/* Centered Hero */}
-            <Animated.View entering={ENTER} className="items-center px-6 pt-5">
+            <Animated.View entering={ENTER} className="items-center px-6 pt-2.5">
               <Text style={{ color: "rgba(255,255,255,0.85)" }} className="text-sm font-medium">
                 Personal · MXN
               </Text>
-              <Pressable accessibilityLabel="Opciones del handle" onPress={promptHandleActions}>
+              <Pressable
+                accessibilityLabel="Opciones del handle"
+                accessibilityRole="button"
+                onPress={promptHandleActions}
+              >
                 <Text
                   style={{ color: "#FFFFFF" }}
                   className="mt-1 text-4xl font-bold tracking-tight"
@@ -376,8 +392,8 @@ function PersonalHome() {
                 </View>
 
                 <Pressable
-                  disabled={profile.hasPendingBankAccount && bankAccounts === undefined}
-                  onPress={openReceivingAccount}
+                  disabled={receivingAccountDisabled}
+                  onPress={onOpenReceivingAccount}
                   style={{
                     marginTop: 16,
                     backgroundColor: "#FFFFFF",
@@ -472,175 +488,274 @@ function PersonalHome() {
           </View>
         </Animated.ScrollView>
 
-        <BottomSheet isOpen={isHandleSheetOpen} onOpenChange={setIsHandleSheetOpen}>
-          <BottomSheet.Portal>
-            <BottomSheet.Overlay />
-            <BottomSheet.Content backgroundComponent={handleSheetBackground}>
-              <View className="mb-6 items-center gap-2">
-                <BottomSheet.Title className="text-center">
-                  @{profile.handle ?? "cozi"}
-                </BottomSheet.Title>
-                <BottomSheet.Description className="text-center">
-                  ¿Qué quieres hacer con tu handle?
-                </BottomSheet.Description>
-              </View>
-
-              <View className="gap-3">
-                <HandleActionRow
-                  icon="copy-outline"
-                  label="Copiar"
-                  hint="Copia tu handle al portapapeles"
-                  onPress={() => runHandleAction(copyHandle)}
-                />
-                <HandleActionRow
-                  icon="share-outline"
-                  label="Compartir"
-                  hint="Comparte tu handle"
-                  onPress={() => runHandleAction(shareHandle)}
-                />
-                <HandleActionRow
-                  icon="person-add-outline"
-                  label="Enviar enlace"
-                  hint="Para que te agreguen en Cozi"
-                  onPress={() => runHandleAction(shareAddMeLink)}
-                />
-              </View>
-
-              <Pressable
-                onPress={() => setIsHandleSheetOpen(false)}
-                className="mt-4 items-center py-2"
+        <Animated.View pointerEvents="none" style={[styles.scrollEdgeFade, headerScrimStyle]}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient
+                id={`home-edge-fade-${backdrop.id}`}
+                x1="0%"
+                y1="0%"
+                x2="0%"
+                y2="100%"
               >
-                <Text className="text-sm font-medium text-muted">Cancelar</Text>
-              </Pressable>
-            </BottomSheet.Content>
-          </BottomSheet.Portal>
-        </BottomSheet>
+                <Stop offset="0%" stopColor={baseColor} stopOpacity="1" />
+                <Stop offset="100%" stopColor={baseColor} stopOpacity="0" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill={`url(#home-edge-fade-${backdrop.id})`} />
+          </Svg>
+        </Animated.View>
       </View>
+
+      <BottomSheet isOpen={isHandleSheetOpen} onOpenChange={setIsHandleSheetOpen}>
+        <BottomSheet.Portal>
+          <BottomSheet.Overlay />
+          <BottomSheet.Content backgroundComponent={handleSheetBackground}>
+            <View className="mb-6 items-center gap-2">
+              <BottomSheet.Title className="text-center">
+                @{profile.handle ?? "cozi"}
+              </BottomSheet.Title>
+              <BottomSheet.Description className="text-center">
+                ¿Qué quieres hacer con tu handle?
+              </BottomSheet.Description>
+            </View>
+
+            <View className="gap-3">
+              <HandleActionRow
+                icon="copy-outline"
+                label="Copiar"
+                hint="Copia tu handle al portapapeles"
+                onPress={() => runHandleAction(onCopyHandle)}
+              />
+              <HandleActionRow
+                icon="share-outline"
+                label="Compartir"
+                hint="Comparte tu handle"
+                onPress={() => runHandleAction(onShareHandle)}
+              />
+              <HandleActionRow
+                icon="person-add-outline"
+                label="Enviar enlace"
+                hint="Para que te agreguen en Cozi"
+                onPress={() => runHandleAction(shareAddMeLink)}
+              />
+            </View>
+
+            <Pressable
+              onPress={() => setIsHandleSheetOpen(false)}
+              className="mt-4 items-center py-2"
+            >
+              <Text className="text-sm font-medium text-muted">Cancelar</Text>
+            </Pressable>
+          </BottomSheet.Content>
+        </BottomSheet.Portal>
+      </BottomSheet>
+    </View>
+  );
+}
+
+function PersonalHome() {
+  const profile = useProfile();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { isImmersive, backdrop } = useAppTheme();
+  const activity = useQuery(api.p2p.listActivity, { limit: 4 });
+
+  const bankAccounts = useQuery(
+    api.users.listBankAccounts,
+    profile.hasPendingBankAccount ? {} : "skip",
+  );
+
+  const success = useThemeColor("success");
+  const successForeground = useThemeColor("success-foreground");
+  const foreground = useThemeColor("foreground");
+
+  const firstName = profile.displayName.split(/\s+/)[0] ?? profile.displayName;
+
+  const receivingAccountDisabled =
+    Boolean(profile.hasPendingBankAccount) && bankAccounts === undefined;
+
+  function openReceivingAccount() {
+    const pendingAccount = bankAccounts?.find((account) => account.status === "pending");
+
+    if (pendingAccount) {
+      router.push({ pathname: "/bank-account-status", params: { id: pendingAccount._id } });
+    } else {
+      router.push("/profile");
+    }
+  }
+
+  async function shareHandle() {
+    if (!profile.handle) {
+      return;
+    }
+
+    await Share.share({ message: `Págame en Cozi: ${paymentLink(profile.handle)}` });
+  }
+
+  function copyHandle() {
+    if (!profile.handle) {
+      return;
+    }
+
+    Clipboard.setString(`@${profile.handle}`);
+  }
+
+  if (isImmersive && backdrop) {
+    return (
+      <ImmersivePersonalHome
+        key={profile._id}
+        backdrop={backdrop}
+        activity={activity}
+        receivingAccountDisabled={receivingAccountDisabled}
+        onOpenReceivingAccount={openReceivingAccount}
+        onCopyHandle={copyHandle}
+        onShareHandle={shareHandle}
+      />
     );
   }
 
   return (
-    <Container
-      className="px-4"
-      style={{ paddingTop: insets.top, paddingBottom: tabBarClearance(insets.bottom) }}
-    >
-      <View className="flex-row items-center gap-3 pb-6 pt-4">
+    <Container isScrollable={false} style={{ paddingTop: insets.top, paddingBottom: 0 }}>
+      <View className="flex-row items-center gap-3 px-4 pb-3 pt-4">
         <Pressable
           testID="home-account"
           accessibilityLabel="Perfil y cuentas"
+          accessibilityRole="button"
+          hitSlop={10}
           onPress={() => router.push("/profile")}
+          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
         >
           <Avatar size="md" color="success">
             <Avatar.Fallback>{initials(profile.displayName)}</Avatar.Fallback>
           </Avatar>
         </Pressable>
-        <View>
+        <View className="flex-1">
           <Text className="text-sm text-muted">Hola</Text>
-          <Text className="text-2xl font-semibold tracking-tight text-foreground">{firstName}</Text>
+          <Text numberOfLines={1} className="text-2xl font-semibold tracking-tight text-foreground">
+            {firstName}
+          </Text>
         </View>
       </View>
 
-      <View className="rounded-3xl bg-success p-5">
-        <View className="flex-row items-center justify-between">
-          <Text className="text-xs font-medium uppercase tracking-widest text-success-foreground opacity-70">
-            Tu @handle
-          </Text>
-          <Pressable onPress={shareHandle} hitSlop={10}>
-            <Icon name="share-outline" size={18} color={successForeground} />
-          </Pressable>
-        </View>
-        <Pressable accessibilityLabel="Copiar handle" onPress={copyHandle}>
-          <Text className="mt-1 text-3xl font-bold tracking-tight text-success-foreground">
-            @{profile.handle ?? "cozi"}
-          </Text>
-        </Pressable>
-        <Text className="mt-2 text-sm text-success-foreground opacity-80">
-          Manda y recibe dinero sin compartir tu CLABE.
-        </Text>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingTop: 12,
+          paddingBottom: tabBarClearance(insets.bottom),
+        }}
+      >
+        <View className="px-4">
+          <View className="rounded-3xl bg-success p-5">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-xs font-medium uppercase tracking-widest text-success-foreground opacity-70">
+                Tu @handle
+              </Text>
+              <Pressable onPress={shareHandle} hitSlop={10}>
+                <Icon name="share-outline" size={18} color={successForeground} />
+              </Pressable>
+            </View>
+            <Pressable accessibilityLabel="Copiar handle" onPress={copyHandle}>
+              <Text className="mt-1 text-3xl font-bold tracking-tight text-success-foreground">
+                @{profile.handle ?? "cozi"}
+              </Text>
+            </Pressable>
+            <Text className="mt-2 text-sm text-success-foreground opacity-80">
+              Manda y recibe dinero sin compartir tu CLABE.
+            </Text>
 
-        <View className="mt-5 flex-row gap-3">
-          <Pressable
-            onPress={() => router.push("/send")}
-            className="flex-1 items-center rounded-2xl bg-foreground py-3"
-          >
-            <Text className="font-semibold text-background">Enviar</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => router.push("/request")}
-            className="flex-1 items-center rounded-2xl bg-black/10 py-3"
-          >
-            <Text className="font-semibold text-success-foreground">Cobrar</Text>
-          </Pressable>
+            <View className="mt-5 flex-row gap-3">
+              <Pressable
+                onPress={() => router.push("/send")}
+                className="flex-1 items-center rounded-2xl bg-foreground py-3"
+              >
+                <Text className="font-semibold text-background">Enviar</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push("/request")}
+                className="flex-1 items-center rounded-2xl bg-black/10 py-3"
+              >
+                <Text className="font-semibold text-success-foreground">Cobrar</Text>
+              </Pressable>
+            </View>
+          </View>
         </View>
-      </View>
 
-      <View className="-mx-4">
         <ContactsStrip />
-      </View>
 
-      {!profile.hasReceivingAccount ? (
-        <Pressable
-          disabled={profile.hasPendingBankAccount && bankAccounts === undefined}
-          onPress={openReceivingAccount}
-          className="mt-4 flex-row items-center gap-3 rounded-2xl bg-surface-secondary p-4"
-        >
-          <Icon
-            name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
-            size={22}
-            color={success}
-          />
-          <View className="flex-1">
-            <Text className="text-sm font-medium text-foreground">
-              {profile.hasPendingBankAccount ? "Cuenta en activación" : "Vincula tu cuenta"}
-            </Text>
-            <Text className="mt-0.5 text-xs text-muted">
-              {profile.hasPendingBankAccount
-                ? "Banxico está validando tu CLABE (1–5 días hábiles)."
-                : "Para recibir pagos y cobrar con Cozi."}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={18} color={foreground} />
-        </Pressable>
-      ) : null}
-
-      <View className="mt-7 flex-row items-center justify-between">
-        <Text className="text-lg font-semibold text-foreground">Actividad reciente</Text>
-        <Pressable onPress={() => router.push("/activity")}>
-          <Text className="text-sm font-medium text-success-soft-foreground">Ver todo</Text>
-        </Pressable>
-      </View>
-
-      <View className="mt-1 rounded-2xl bg-surface px-4">
-        {activity === undefined ? (
-          <View className="py-8">
-            <Text className="text-center text-sm text-muted">Cargando movimientos...</Text>
-          </View>
-        ) : activity.length === 0 ? (
-          <View className="items-center py-10">
-            <View className="h-12 w-12 items-center justify-center rounded-full bg-surface-secondary">
-              <Icon name="swap-horizontal" size={22} color={foreground} />
-            </View>
-            <Text className="mt-3 text-sm font-medium text-foreground">Aún no hay movimientos</Text>
-            <Text className="mt-1 text-center text-xs text-muted">
-              Manda tu primer pago o cobra con tu @handle.
-            </Text>
-          </View>
-        ) : (
-          activity.map((item, index) => (
-            <View key={item.publicId} className={index > 0 ? "border-t border-border" : undefined}>
-              <ActivityRow
-                item={item}
-                onPress={() =>
-                  router.push({
-                    pathname: "/order/[publicId]",
-                    params: { publicId: item.publicId },
-                  })
-                }
+        <View className="px-4">
+          {!profile.hasReceivingAccount ? (
+            <Pressable
+              disabled={receivingAccountDisabled}
+              onPress={openReceivingAccount}
+              className="mt-4 flex-row items-center gap-3 rounded-2xl bg-surface-secondary p-4"
+            >
+              <Icon
+                name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
+                size={22}
+                color={success}
               />
-            </View>
-          ))
-        )}
-      </View>
+              <View className="flex-1">
+                <Text className="text-sm font-medium text-foreground">
+                  {profile.hasPendingBankAccount ? "Cuenta en activación" : "Vincula tu cuenta"}
+                </Text>
+                <Text className="mt-0.5 text-xs text-muted">
+                  {profile.hasPendingBankAccount
+                    ? "Banxico está validando tu CLABE (1–5 días hábiles)."
+                    : "Para recibir pagos y cobrar con Cozi."}
+                </Text>
+              </View>
+              <Icon name="chevron-forward" size={18} color={foreground} />
+            </Pressable>
+          ) : null}
+
+          <View className="mt-7 flex-row items-center justify-between">
+            <Text className="text-lg font-semibold text-foreground">Actividad reciente</Text>
+            <Pressable onPress={() => router.push("/activity")}>
+              <Text className="text-sm font-medium text-success-soft-foreground">Ver todo</Text>
+            </Pressable>
+          </View>
+
+          <View className="mt-1 rounded-2xl bg-surface px-4">
+            {activity === undefined ? (
+              <View className="py-8">
+                <Text className="text-center text-sm text-muted">Cargando movimientos...</Text>
+              </View>
+            ) : activity.length === 0 ? (
+              <View className="items-center py-10">
+                <View className="h-12 w-12 items-center justify-center rounded-full bg-surface-secondary">
+                  <Icon name="swap-horizontal" size={22} color={foreground} />
+                </View>
+                <Text className="mt-3 text-sm font-medium text-foreground">
+                  Aún no hay movimientos
+                </Text>
+                <Text className="mt-1 text-center text-xs text-muted">
+                  Manda tu primer pago o cobra con tu @handle.
+                </Text>
+              </View>
+            ) : (
+              activity.map((item, index) => (
+                <View
+                  key={item.publicId}
+                  className={index > 0 ? "border-t border-border" : undefined}
+                >
+                  <ActivityRow
+                    item={item}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/order/[publicId]",
+                        params: { publicId: item.publicId },
+                      })
+                    }
+                  />
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
     </Container>
   );
 }
@@ -651,6 +766,13 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 470,
+    height: HOME_BACKDROP_HEIGHT,
+  },
+  scrollEdgeFade: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 16,
   },
 });

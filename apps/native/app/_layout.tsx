@@ -190,7 +190,7 @@ function RootNavigator() {
 
   return (
     <ProfileProvider>
-      <StatusBar style={isLight ? "dark" : "light"} />
+      <StatusBar style={isLight && !isImmersive ? "dark" : "light"} />
       <AppLockProvider>
         {isAuthenticated && !isRecoveryScreen ? (
           <AccountsProvider>
