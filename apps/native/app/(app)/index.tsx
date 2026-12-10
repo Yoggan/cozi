@@ -207,8 +207,8 @@ function PersonalHome() {
 
   const backdropStyle = useAnimatedStyle(() => {
     const y = scrollY.value;
-    // Slow downward drift while scrolling up; gentle zoom while overscrolling.
-    const translateY = y > 0 ? y * 0.35 : y * 0.5;
+    // Backdrop lives outside the scroll: rise at 0.65x content speed; gentle zoom while overscrolling.
+    const translateY = y > 0 ? -y * 0.65 : -y * 0.5;
     const scale = y < 0 ? 1 + Math.min(-y / 1200, 0.1) : 1;
 
     return { transform: [{ translateY }, { scale }] };
@@ -266,7 +266,13 @@ function PersonalHome() {
   if (isImmersive && backdrop) {
     return (
       <View style={{ flex: 1, backgroundColor: baseColor }}>
+        <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]}>
+          <ThemeBackdrop backdrop={backdrop} height={470} />
+        </Animated.View>
+
+        {/* Inset the scroll itself so content stops at the status bar instead of sliding under it. */}
         <Animated.ScrollView
+          style={{ marginTop: insets.top }}
           onScroll={onScroll}
           showsVerticalScrollIndicator={false}
           showsHorizontalScrollIndicator={false}
@@ -274,12 +280,7 @@ function PersonalHome() {
             paddingBottom: tabBarClearance(insets.bottom),
           }}
         >
-          {/* Full-bleed hero with seamless fade into baseColor */}
-          <View style={{ paddingTop: insets.top + 10, paddingBottom: 24 }}>
-            <Animated.View style={[styles.backdrop, backdropStyle]}>
-              <ThemeBackdrop backdrop={backdrop} height={470} />
-            </Animated.View>
-
+          <View style={{ paddingTop: 10, paddingBottom: 24 }}>
             {/* Top bar */}
             <View className="flex-row items-center px-4">
               <Pressable
