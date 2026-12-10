@@ -226,7 +226,7 @@ export default function SecurityScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: baseColor }]}>
-      <StatusBar style={isLight ? "dark" : "light"} />
+      <StatusBar style={isLight && !isImmersive ? "dark" : "light"} />
 
       {isImmersive && backdrop ? <ThemeBackdrop backdrop={backdrop} height={300} /> : null}
 
