@@ -10,7 +10,7 @@ app lock, and photo theme backdrops stay native-only; public guest checkout, the
 pages, and support review queues stay web-only. If you think a new feature belongs on one platform
 only, say why in the PR description.
 
-Quick check: `grep -rhoE "api\.[a-zA-Z]+(\.[a-zA-Z]+)+"` over `apps/native` and `apps/web/src`, then
+Quick check: `grep -rhoE "api\.[a-zA-Z0-9]+(\.[a-zA-Z0-9]+)+"` over `apps/native` and `apps/web/src`, then
 compare. A function used in only one app is either on the exception list above or missing from the
 other app.
 
