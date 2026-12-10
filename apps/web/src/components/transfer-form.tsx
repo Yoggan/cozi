@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { DEFAULT_EXPIRY_MINUTES, expiryOptions } from "@cozi/backend/convex/lib/expiry";
 import { HANDLE_PATTERN, normalizeHandle } from "@cozi/backend/convex/lib/identifiers";
 import { p2pAmountProblem, p2pAmountRange } from "@cozi/backend/convex/lib/p2pAmount";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
@@ -173,13 +174,17 @@ export default function TransferForm({
           <Field name="note" label="Concepto (opcional)" maxLength={140} />
           {request && (
             <label className="field">
-              Vigencia
-              <select name="expires" defaultValue="1440" className="field-control">
-                <option value="30">30 minutos</option>
-                <option value="60">1 hora</option>
-                <option value="1440">24 horas</option>
-                <option value="10080">7 días</option>
-                <option value="0">Sin vencimiento</option>
+              Vigencia desde que creas el cobro
+              <select
+                name="expires"
+                defaultValue={DEFAULT_EXPIRY_MINUTES}
+                className="field-control"
+              >
+                {expiryOptions.map(({ minutes, label }) => (
+                  <option key={minutes} value={minutes}>
+                    {label}
+                  </option>
+                ))}
               </select>
             </label>
           )}

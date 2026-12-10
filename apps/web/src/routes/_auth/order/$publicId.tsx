@@ -143,6 +143,9 @@ function OrderDetail({
           {payable(status) && order.expiresAt > 0 && (
             <p className="text-sm text-muted-foreground">Vence {dateTime(order.expiresAt)}</p>
           )}
+          {payable(status) && order.p2pKind === "request" && order.expiresAt === 0 && (
+            <p className="text-sm text-muted-foreground">Sin vencimiento</p>
+          )}
         </div>
       )}
       {business && (

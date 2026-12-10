@@ -261,6 +261,44 @@ export function HeroAmount({
   );
 }
 
+export function SelectablePill({
+  label,
+  accessibilityLabel = label,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const theme = usePaymentTheme();
+
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={() => {
+        void selectionAsync();
+        onSelect();
+      }}
+      style={({ pressed }) => [
+        styles.selectablePill,
+        {
+          backgroundColor: selected ? theme.ctaFill : theme.pillFill,
+          borderColor: selected ? theme.ctaFill : theme.pillBorder,
+          opacity: pressed ? 0.82 : 1,
+        },
+      ]}
+    >
+      <Text style={[styles.selectableLabel, { color: selected ? theme.ctaText : theme.text }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function QuickAmountPicker({
   amountCents,
   onSelect,
@@ -268,38 +306,17 @@ export function QuickAmountPicker({
   amountCents: number | null;
   onSelect: (amount: number) => void;
 }) {
-  const theme = usePaymentTheme();
-
   return (
     <View style={styles.quickRow}>
-      {QUICK_AMOUNTS.map((amount) => {
-        const selected = amountCents === amount * 100;
-
-        return (
-          <Pressable
-            key={amount}
-            accessibilityLabel={`${amount} pesos`}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            onPress={() => {
-              void selectionAsync();
-              onSelect(amount);
-            }}
-            style={({ pressed }) => [
-              styles.quickPill,
-              {
-                backgroundColor: selected ? theme.ctaFill : theme.pillFill,
-                borderColor: selected ? theme.ctaFill : theme.pillBorder,
-                opacity: pressed ? 0.82 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.quickLabel, { color: selected ? theme.ctaText : theme.text }]}>
-              ${amount.toLocaleString("es-MX")}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {QUICK_AMOUNTS.map((amount) => (
+        <SelectablePill
+          key={amount}
+          accessibilityLabel={`${amount} pesos`}
+          label={`$${amount.toLocaleString("es-MX")}`}
+          selected={amountCents === amount * 100}
+          onSelect={() => onSelect(amount)}
+        />
+      ))}
     </View>
   );
 }
@@ -486,17 +503,23 @@ const styles = StyleSheet.create({
   },
   quickRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
-  quickPill: {
-    flex: 1,
-    height: 40,
-    borderRadius: 20,
+  selectablePill: {
+    flexGrow: 1,
+    maxWidth: "100%",
+    minWidth: 48,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 24,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  quickLabel: {
+  selectableLabel: {
+    textAlign: "center",
     fontSize: 13,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],

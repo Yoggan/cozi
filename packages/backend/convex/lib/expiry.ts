@@ -10,6 +10,15 @@ export const MAX_EXPIRY_MINUTES = 7 * 24 * 60;
 /** Guardado en `orders.expiresAt` para los cobros que no vencen. */
 export const NEVER_EXPIRES = 0;
 
+export const expiryOptions = [
+  { minutes: 30, label: "30 minutos" },
+  { minutes: 60, label: "1 hora" },
+  { minutes: DEFAULT_EXPIRY_MINUTES, label: "24 horas" },
+  { minutes: 3 * 24 * 60, label: "3 días" },
+  { minutes: MAX_EXPIRY_MINUTES, label: "7 días" },
+  { minutes: 0, label: "Sin vencimiento" },
+];
+
 /** `0` means the cobro never expires. */
 export function expiryFromMinutes(minutes: number | undefined, now: number): number {
   if (minutes === undefined) {
