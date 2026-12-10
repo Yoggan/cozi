@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
+import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "../lib/bankAccounts";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -809,12 +810,10 @@ export const saveBankAccount = internalMutation({
     setDefault: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    if (args.businessId) {
-      const business = await ctx.db.get(args.businessId);
+    const business = args.businessId ? await ctx.db.get(args.businessId) : null;
 
-      if (!business || business.ownerId !== args.userId) {
-        throw new ConvexError("No tienes acceso a este negocio");
-      }
+    if (args.businessId && (!business || business.ownerId !== args.userId)) {
+      throw new ConvexError("No tienes acceso a este negocio");
     }
 
     const existing = await ctx.db
@@ -830,21 +829,14 @@ export const saveBankAccount = internalMutation({
       return { bankAccountId: existing._id };
     }
 
-    const allAccounts = args.businessId
-      ? await ctx.db
-          .query("bankAccounts")
-          .withIndex("by_business", (q) => q.eq("businessId", args.businessId))
-          .collect()
-      : await ctx.db
-          .query("bankAccounts")
-          .withIndex("by_user", (q) => q.eq("userId", args.userId))
-          .collect();
+    const accounts = await listScopeAccounts(ctx.db, args.userId, args.businessId);
 
-    const accounts = args.businessId
-      ? allAccounts
-      : allAccounts.filter((account) => account.businessId === undefined);
+    // An unverified account can't receive yet, so it must not take over from the active one.
+    const keepsActive =
+      args.status !== "verified" &&
+      pickActiveAccount(accounts, business?.defaultBankAccountId) !== null;
 
-    const makeDefault = args.setDefault ?? accounts.length === 0;
+    const makeDefault = !keepsActive && (args.setDefault ?? accounts.length === 0);
     const now = Date.now();
 
     if (makeDefault) {
@@ -923,8 +915,22 @@ export const updateBankAccountStatus = internalMutation({
       lastCheckedAt: now,
       updatedAt: now,
       verifiedAt: args.status === "verified" ? (account.verifiedAt ?? now) : account.verifiedAt,
-      institution: args.institution,
+      institution: args.institution ?? account.institution,
     });
+
+    if (args.status === "verified" && account.status !== "verified") {
+      const business = account.businessId ? await ctx.db.get(account.businessId) : null;
+      const accounts = await listScopeAccounts(ctx.db, account.userId, account.businessId);
+      const others = accounts.filter((other) => other._id !== account._id);
+
+      // A newly verified account must not pull deposits from the one already receiving them.
+      const receiving = pickActiveAccount(others, business?.defaultBankAccountId);
+      const targetId = receiving?._id ?? (account.peyBankAccountId ? account._id : undefined);
+
+      if (targetId) {
+        await setScopeDefault(ctx.db, accounts, targetId, business, now);
+      }
+    }
 
     return { found: true, status: args.status };
   },
