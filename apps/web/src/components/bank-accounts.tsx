@@ -75,7 +75,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                   fallback="No pudimos cambiar tu cuenta activa."
                   onSubmit={async () => {
                     await setActiveBankAccount({ bankAccountId: account._id });
-                    toast.success(`Ahora recibes tus pagos en ${account.accountNumberMasked}`);
+                    toast.success(`Tus nuevos cobros llegarán a ${account.accountNumberMasked}`);
                   }}
                 />
               )}

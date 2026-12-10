@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
-import { listScopeAccounts, pickActiveAccount } from "../lib/bankAccounts";
+import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "../lib/bankAccounts";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -913,6 +913,17 @@ export const updateBankAccountStatus = internalMutation({
       verifiedAt: args.status === "verified" ? (account.verifiedAt ?? now) : account.verifiedAt,
       institution: args.institution,
     });
+
+    if (args.status === "verified" && account.status !== "verified") {
+      const business = account.businessId ? await ctx.db.get(account.businessId) : null;
+      const accounts = await listScopeAccounts(ctx.db, account.userId, account.businessId);
+      const others = accounts.filter((other) => other._id !== account._id);
+
+      // A newly verified account must not pull deposits from the one already receiving them.
+      const receiving = pickActiveAccount(others, business?.defaultBankAccountId);
+
+      await setScopeDefault(ctx.db, accounts, receiving?._id ?? account._id, business, now);
+    }
 
     return { found: true, status: args.status };
   },

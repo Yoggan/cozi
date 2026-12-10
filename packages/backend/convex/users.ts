@@ -9,6 +9,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
   isVerifiedReceivingAccount,
   listScopeAccounts,
+  setScopeDefault,
   summarizeAccounts,
 } from "./lib/bankAccounts";
 import { isBusinessEmail } from "./lib/email";
@@ -437,19 +438,9 @@ export const setActiveBankAccount = mutation({
       throw new ConvexError("Solo puedes activar una cuenta verificada");
     }
 
-    const now = Date.now();
+    const accounts = await listScopeAccounts(ctx.db, user._id, account.businessId);
 
-    for (const other of await listScopeAccounts(ctx.db, user._id, account.businessId)) {
-      if (other._id !== account._id && other.isDefault) {
-        await ctx.db.patch(other._id, { isDefault: false, updatedAt: now });
-      }
-    }
-
-    await ctx.db.patch(account._id, { isDefault: true, updatedAt: now });
-
-    if (business) {
-      await ctx.db.patch(business._id, { defaultBankAccountId: account._id, updatedAt: now });
-    }
+    await setScopeDefault(ctx.db, accounts, account._id, business, Date.now());
   },
 });
 

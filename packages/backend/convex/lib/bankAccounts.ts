@@ -1,14 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { DatabaseReader } from "../_generated/server";
+import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 
 export function isVerifiedReceivingAccount(
   account: Doc<"bankAccounts"> | null,
 ): account is Doc<"bankAccounts"> & { peyBankAccountId: string } {
   return account?.status === "verified" && Boolean(account.peyBankAccountId);
 }
-
-// Owners link a handful of accounts by hand; this cap only guards the read.
-const MAX_SCOPE_ACCOUNTS = 100;
 
 /** A business's accounts, or a user's personal ones, in creation order. */
 export async function listScopeAccounts(
@@ -20,20 +17,21 @@ export async function listScopeAccounts(
     return await db
       .query("bankAccounts")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .take(MAX_SCOPE_ACCOUNTS);
+      .collect();
   }
 
   const accounts = await db
     .query("bankAccounts")
     .withIndex("by_user", (q) => q.eq("userId", userId))
-    .take(MAX_SCOPE_ACCOUNTS);
+    .collect();
 
   return accounts.filter((account) => account.businessId === undefined);
 }
 
 /**
- * The active account, where incoming payments land: the chosen one while it is verified,
- * otherwise the oldest verified account. `accounts` must be in creation order.
+ * The active account, where incoming payments land: the business's chosen account, else the
+ * flagged default, else the oldest verified account. Only verified accounts qualify.
+ * `accounts` must be in creation order.
  */
 export function pickActiveAccount(
   accounts: Array<Doc<"bankAccounts">>,
@@ -47,6 +45,27 @@ export function pickActiveAccount(
     usable[0] ??
     null
   );
+}
+
+/** Flag `accountId` as the only default in its scope and mirror it on the business. */
+export async function setScopeDefault(
+  db: DatabaseWriter,
+  accounts: Array<Doc<"bankAccounts">>,
+  accountId: Id<"bankAccounts">,
+  business: Doc<"businesses"> | null,
+  now: number,
+) {
+  for (const account of accounts) {
+    const isDefault = account._id === accountId;
+
+    if (account.isDefault !== isDefault) {
+      await db.patch(account._id, { isDefault, updatedAt: now });
+    }
+  }
+
+  if (business && business.defaultBankAccountId !== accountId) {
+    await db.patch(business._id, { defaultBankAccountId: accountId, updatedAt: now });
+  }
 }
 
 /** Masked accounts for their owner, active first. `accounts` must be in creation order. */

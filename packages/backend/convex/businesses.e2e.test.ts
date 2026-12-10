@@ -7,6 +7,7 @@ import {
   setupMealBusiness,
 } from "../test-utils/harness";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { getReceivingBankAccount } from "./pey/queries";
 
 describe("E2E: Business receiving accounts and catalog", () => {
@@ -192,6 +193,90 @@ describe("E2E: Business receiving accounts and catalog", () => {
     // Switching the business account leaves the personal one alone.
     expect(await activeId()).toBe(second);
     expect(await chargedAccountId()).toBe(second);
+  });
+
+  test("becoming verified never pulls deposits away from the account already receiving them", async () => {
+    const t = createTestBackend();
+
+    const { client, userId } = await createUser(t, {
+      subject: "auth_verification_order",
+      name: "Lucía Prado",
+      email: "lucia@gmail.com",
+      handle: "lucia_prado",
+    });
+
+    async function save(peyBankAccountId: string, businessId?: Id<"businesses">) {
+      const { bankAccountId } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+        userId,
+        businessId,
+        peyBankAccountId,
+        accountType: "clabe",
+        accountNumberMasked: `•••• ${peyBankAccountId.slice(-4)}`,
+        holderName: "Lucía Prado",
+        status: "pending",
+        setDefault: true,
+      });
+
+      return bankAccountId;
+    }
+
+    function setStatus(bankAccountId: Id<"bankAccounts">, status: "verified" | "disabled") {
+      return t.mutation(internal.pey.mutations.updateBankAccountStatus, { bankAccountId, status });
+    }
+
+    async function activeId(businessId?: Id<"businesses">) {
+      const accounts = businessId
+        ? await client.query(api.businesses.listBankAccounts, { businessId })
+        : await client.query(api.users.listBankAccounts, {});
+
+      return accounts.find((account) => account.isActive)?._id;
+    }
+
+    // Two pending links; the newer one holds the default flag until either is verified.
+    const older = await save("mock_ba_1111");
+    const newer = await save("mock_ba_2222");
+    await setStatus(older, "verified");
+    expect(await activeId()).toBe(older);
+    await setStatus(newer, "verified");
+    expect(await activeId()).toBe(older);
+
+    // The active account drops out, the other takes over, and stays when the first returns.
+    await setStatus(older, "disabled");
+    expect(await activeId()).toBe(newer);
+    await setStatus(older, "verified");
+    expect(await activeId()).toBe(newer);
+
+    const cafe = await setupMealBusiness(client, {
+      name: "Café Origen",
+      handle: "cafe_origen",
+      clabe: "012180015826225713",
+      holderName: "Café Origen SA",
+    });
+
+    const chosen = await activeId(cafe.businessId);
+    const pendingBusiness = await save("mock_ba_3333", cafe.businessId);
+    await setStatus(pendingBusiness, "verified");
+    expect(await activeId(cafe.businessId)).toBe(chosen);
+    expect(
+      await t.run(async (ctx) => (await ctx.db.get(cafe.businessId))?.defaultBankAccountId),
+    ).toBe(chosen);
+
+    // An account stays tied to its business: once someone else owns it, the old owner can't
+    // redirect its deposits.
+    const other = await createUser(t, {
+      subject: "auth_new_cafe_owner",
+      name: "Pablo Núñez",
+      email: "pablo@gmail.com",
+      handle: "pablo_nunez",
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(cafe.businessId, { ownerId: other.userId });
+    });
+
+    await expect(
+      client.mutation(api.users.setActiveBankAccount, { bankAccountId: pendingBusiness }),
+    ).rejects.toThrow("Cuenta no encontrada");
   });
 
   test("owner can clear product stock through products.update", async () => {

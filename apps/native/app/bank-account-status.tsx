@@ -209,6 +209,11 @@ export default function BankAccountStatusScreen() {
   const isPending = account.status === "pending";
   const isVerified = account.status === "verified";
   const isRejected = account.status === "rejected";
+  const isBusinessAccount = businessAccounts?.some((item) => item._id === account._id) ?? false;
+
+  const anotherIsActive = (isBusinessAccount ? businessAccounts : personalAccounts)?.some(
+    (item) => item.isActive && item._id !== account._id,
+  );
 
   const providerHint =
     account.providerStatus === "PENDING"
@@ -249,7 +254,7 @@ export default function BankAccountStatusScreen() {
       await setActiveBankAccount({ bankAccountId });
       toast.show({
         variant: "success",
-        label: `Ahora recibes tus pagos en ${accountNumberMasked}`,
+        label: `Tus nuevos cobros llegarán a ${accountNumberMasked}`,
       });
     } catch (error) {
       toast.show({
@@ -333,7 +338,9 @@ export default function BankAccountStatusScreen() {
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
             {account.isActive
               ? "Aquí se depositan los pagos que recibes por CoDi."
-              : "Tus pagos llegan a tu cuenta activa. Usa esta cuenta como activa para recibirlos aquí."}
+              : account.canActivate
+                ? "Tus pagos llegan a tu cuenta activa. Usa esta cuenta como activa para recibirlos aquí."
+                : "Esta cuenta aún no puede recibir pagos."}
           </Text>
         ) : isRejected ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
@@ -352,13 +359,7 @@ export default function BankAccountStatusScreen() {
           <View className="mt-4">
             <Button
               variant="danger"
-              onPress={() =>
-                router.replace(
-                  businessAccounts?.some((item) => item._id === account._id)
-                    ? "/business"
-                    : "/profile",
-                )
-              }
+              onPress={() => router.replace(isBusinessAccount ? "/business" : "/profile")}
             >
               <Button.Label>Ir a cuentas para agregar otra CLABE</Button.Label>
             </Button>
@@ -394,9 +395,15 @@ export default function BankAccountStatusScreen() {
         <TimelineStep
           title="Lista para recibir pagos"
           description={
-            isVerified
-              ? "Tu cuenta ya puede recibir pagos por CoDi."
-              : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
+            account.isActive
+              ? "Aquí se depositan tus pagos por CoDi."
+              : account.canActivate
+                ? "Úsala como cuenta activa para recibir pagos aquí."
+                : isVerified
+                  ? "Esta cuenta aún no puede recibir pagos."
+                  : anotherIsActive
+                    ? "Cuando Banxico apruebe tu CLABE, úsala como cuenta activa para cobrar aquí."
+                    : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
           }
           state={isVerified ? "done" : "pending"}
           isLast
@@ -417,7 +424,9 @@ export default function BankAccountStatusScreen() {
           {[
             "Ya puedes enviar dinero y configurar tu perfil.",
             "No necesitas mantener la app abierta ni hacer ningún trámite en tu banco.",
-            "Tu cuenta se activará automáticamente en cuanto Pey reciba la confirmación de Banxico.",
+            anotherIsActive
+              ? "Tus pagos siguen llegando a tu cuenta activa hasta que elijas usar esta."
+              : "Tu cuenta se activará automáticamente en cuanto Pey reciba la confirmación de Banxico.",
           ].map((item) => (
             <View key={item} className="flex-row gap-2">
               <Text className="text-xs text-muted">•</Text>
