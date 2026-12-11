@@ -3,22 +3,30 @@ import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Field, Form, field } from "@/components/cozi";
+import { bankAccountState } from "@/lib/bank-accounts";
+import type { BankAccountView } from "@/lib/bank-accounts";
 
 type Ownership = "pending" | "confirmed" | "rejected" | null;
 
-export type OwnershipCheck = NonNullable<
-  FunctionReturnType<typeof api.pey.actions.linkBankAccount>["ownershipCheck"]
->;
+type OwnershipAttempt = {
+  checkId: Id<"bankOwnershipChecks">;
+  method: "codi_qr" | "codi_push";
+  amountCents?: number;
+  qrImageUrl: string | null;
+  deepLink: string | null;
+  /** La lista solo expone intentos pendientes; el handle de la acción trae el suyo. */
+  ownership?: Exclude<Ownership, null>;
+};
 
 export type OwnershipTarget = {
   bankAccountId: Id<"bankAccounts">;
   masked: string;
   /** Intento que ya trae el vínculo o la lista; `null` si hay que pedir el aviso. */
-  check: OwnershipCheck | null;
+  check: OwnershipAttempt | null;
   /** Pey ya registró la cuenta y Banxico la puede comprobar. */
   canCheck: boolean;
   error?: string | null;
@@ -27,7 +35,7 @@ export type OwnershipTarget = {
 type Report = FunctionReturnType<typeof api.pey.actions.confirmBankOwnershipPayment>;
 
 function nationalPhone(phone: string | null) {
-  const digits = phone?.replaceAll(/\D/g, "").slice(-10) ?? "";
+  const digits = phone?.replaceAll(/\D/g, "") ?? "";
 
   return /^\d{10}$/.test(digits) ? digits : "";
 }
@@ -72,11 +80,14 @@ function PushForm({
  */
 export default function BankOwnership({
   target,
+  account,
   ownership,
   onClose,
   onRecapture,
 }: {
   target: OwnershipTarget;
+  /** Cuenta reactiva: intentos, aviso de pago ajeno y estado de bloqueo. */
+  account?: BankAccountView | null;
   /** Estado reactivo de la cuenta (la lista se actualiza con el webhook). */
   ownership: Ownership;
   onClose: () => void;
@@ -85,16 +96,35 @@ export default function BankOwnership({
   const profile = useQuery(api.users.getMe);
   const startCheck = useAction(api.pey.actions.startBankOwnershipCheck);
   const confirmPayment = useAction(api.pey.actions.confirmBankOwnershipPayment);
-  const [check, setCheck] = useState(target.check);
+  const [check, setCheck] = useState<OwnershipAttempt | null>(target.check);
   const [report, setReport] = useState<Report | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const profilePhone = nationalPhone(profile?.phone ?? null);
 
+  const blocked = Boolean(account?.removedReason);
+  const state = account ? bankAccountState(account) : null;
   const confirmed = ownership === "confirmed" || check?.ownership === "confirmed";
-  const rejected = ownership === "rejected" || report?.ownership === "rejected";
-  const mismatched = Boolean(report?.lastAttemptMismatched) && !confirmed && !rejected;
-  const unresolved = Boolean(report?.unresolvedPayment) && !confirmed;
-  const attemptsLeft = Math.max(0, 3 - (report?.attempts ?? 0));
+  const rejected = !confirmed && (ownership === "rejected" || report?.ownership === "rejected");
+  const attempts = report?.attempts ?? account?.ownershipAttempts ?? 0;
+  const attemptsLeft = Math.max(0, 3 - attempts);
+  // El aviso de pago ajeno vive en la cuenta hasta que otro intento se resuelve: no lo
+  // repitas cuando esta pantalla ya generó un cobro nuevo.
+  const startedHere = Boolean(check && (!report || check.checkId !== report.checkId));
+
+  const unresolved = !confirmed && Boolean(report?.unresolvedPayment);
+
+  const mismatched =
+    !confirmed &&
+    !rejected &&
+    !unresolved &&
+    !startedHere &&
+    (report?.lastAttemptMismatched ?? account?.ownershipLastMismatch ?? false);
+
   const method = check?.method;
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [blocked, confirmed, rejected]);
 
   async function send(nextMethod: "push" | "qr", payerPhone?: string) {
     const next = await startCheck({
@@ -119,10 +149,26 @@ export default function BankOwnership({
     }
   }
 
+  if (blocked) {
+    return (
+      <section className="panel stack">
+        <h2 className="section-title" ref={heading} tabIndex={-1}>
+          {account?.frozen ? "Esta CLABE está bloqueada" : "Esta cuenta ya no está activa"}
+        </h2>
+        <p>{state?.detail ?? "La quitamos de tu perfil y no recibe pagos."}</p>
+        <Button variant="ghost" onClick={onClose}>
+          Entendido
+        </Button>
+      </section>
+    );
+  }
+
   if (confirmed) {
     return (
       <section className="panel stack" role="status">
-        <h2 className="section-title">Cuenta comprobada</h2>
+        <h2 className="section-title" ref={heading} tabIndex={-1}>
+          Cuenta comprobada
+        </h2>
         <p>Ya sabemos que {target.masked} es tuya. Esta cuenta ya puede recibir pagos por CoDi.</p>
         <Button onClick={onClose}>Listo</Button>
       </section>
@@ -132,8 +178,13 @@ export default function BankOwnership({
   if (rejected) {
     return (
       <section className="panel stack">
-        <h2 className="section-title">No pudimos comprobar esta cuenta</h2>
-        <p>Captúrala de nuevo para intentarlo otra vez. La CLABE no quedó ligada a tu perfil.</p>
+        <h2 className="section-title" ref={heading} tabIndex={-1}>
+          No pudimos comprobar esta cuenta
+        </h2>
+        <p>
+          Pagaste desde otra cuenta en los 3 intentos. Captúrala de nuevo para volver a intentarlo;
+          la CLABE no quedó ligada a tu perfil.
+        </p>
         <Button onClick={onRecapture}>Capturar otra cuenta</Button>
         <Button variant="ghost" onClick={onClose}>
           Después
@@ -144,7 +195,9 @@ export default function BankOwnership({
 
   return (
     <section className="panel stack">
-      <h2 className="section-title">Comprueba tu cuenta</h2>
+      <h2 className="section-title" ref={heading} tabIndex={-1}>
+        Comprueba tu cuenta
+      </h2>
       <p>
         Para que esta cuenta reciba dinero, paga <Amount cents={check?.amountCents ?? 1} /> desde
         ella. Así sabemos que es tuya. El centavo no se devuelve.
@@ -186,8 +239,7 @@ export default function BankOwnership({
         </>
       ) : unresolved ? (
         <p>
-          <strong>Recibimos tu pago, pero todavía no sabemos desde qué cuenta salió.</strong> No
-          pagues de nuevo; lo estamos revisando y aquí verás el resultado.
+          <strong>Recibimos un pago, lo estamos revisando. No pagues otra vez.</strong>
         </p>
       ) : method === "codi_qr" ? (
         <>
@@ -279,7 +331,7 @@ export default function BankOwnership({
         </>
       )}
 
-      {!mismatched && (target.canCheck || check) && (
+      {check && !mismatched && !unresolved && (
         <Form
           className="stack"
           submit="Ya pagué"
@@ -293,10 +345,10 @@ export default function BankOwnership({
               toast.success("¡Cuenta comprobada!");
             } else if (result.ownership === "rejected") {
               toast.error("No pudimos comprobar esta cuenta.");
+            } else if (result.unresolvedPayment) {
+              toast.info("Recibimos un pago, lo estamos revisando. No pagues otra vez.");
             } else if (result.lastAttemptMismatched) {
               toast.error("Pagaste desde otra cuenta.");
-            } else if (result.unresolvedPayment) {
-              toast.info("Recibimos tu pago; lo estamos revisando.");
             } else if (!result.paymentSeen) {
               toast.info("Aún no vemos tu pago. Puede tardar unos minutos.");
             }

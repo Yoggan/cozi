@@ -21,6 +21,7 @@ import { Amount, Avatar, Loading, copyText, shareText } from "@/components/cozi"
 import { RecentBusinessOrders } from "@/components/business-order-list";
 import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
 import SecurityAlerts from "@/components/security-alerts";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { paid, payable } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 
@@ -96,42 +97,50 @@ function Dashboard() {
 function ReceivingAccountCard() {
   const profile = useProfile();
   const accounts = useQuery(api.users.listBankAccounts);
-
-  const unchecked = accounts?.some(
-    (account) =>
-      account.ownership === "pending" &&
-      account.status === "verified" &&
-      !account.frozen &&
-      !account.removedReason,
-  );
+  const states = accounts?.map((account) => bankAccountState(account)) ?? [];
+  const needsCheck = states.some((state) => state.canCheck);
+  const needsRecapture = states.some((state) => state.canRecapture);
+  const reviewing = states.some((state) => state.canRefresh);
 
   if (profile.hasReceivingAccount) {
     return null;
   }
 
+  const copy = needsCheck
+    ? {
+        title: "Comprueba tu cuenta",
+        body: "Paga $0.01 desde tu CLABE para comprobar que es tuya y empezar a recibir. El centavo no se devuelve.",
+        action: "Comprobar",
+      }
+    : needsRecapture
+      ? {
+          title: "Tu cuenta no quedó activa",
+          body: "Captura otra CLABE o revisa el estado en Cuenta bancaria.",
+          action: "Revisar cuenta",
+        }
+      : reviewing
+        ? {
+            title: "Tu cuenta está en revisión",
+            body: "Banxico la revisa en 1 a 5 días hábiles. Cuando esté activa te pediremos comprobarla con $0.01.",
+            action: "Ver estado",
+          }
+        : {
+            title: "Vincula tu cuenta bancaria",
+            body: "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi.",
+            action: "Agregar CLABE",
+          };
+
   return (
     <section className="panel space-y-4">
       <div>
-        <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight">
-          {unchecked
-            ? "Comprueba tu cuenta"
-            : profile.hasPendingBankAccount
-              ? "Tu cuenta está en validación"
-              : "Vincula tu cuenta bancaria"}
-        </h2>
-        <p className="mt-1 text-muted-foreground">
-          {unchecked
-            ? "Paga $0.01 desde tu CLABE para comprobar que es tuya y empezar a recibir. El centavo no se devuelve."
-            : profile.hasPendingBankAccount
-              ? "Banxico la revisa en 1 a 5 días hábiles. Consulta el estado aquí."
-              : "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi."}
-        </p>
+        <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight">{copy.title}</h2>
+        <p className="mt-1 text-muted-foreground">{copy.body}</p>
       </div>
       <Link
         to="/accounts"
         className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:bg-primary/90"
       >
-        {unchecked ? "Comprobar" : profile.hasPendingBankAccount ? "Ver estado" : "Agregar CLABE"}
+        {copy.action}
       </Link>
     </section>
   );

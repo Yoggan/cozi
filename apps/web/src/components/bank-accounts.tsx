@@ -37,11 +37,16 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
     <section className="stack">
       {target && (
         <BankOwnership
+          key={target.bankAccountId}
           target={target}
+          account={targetAccount}
           ownership={targetAccount?.ownership ?? target.check?.ownership ?? null}
           onClose={() => {
             setTarget(null);
-            toast.info("Puedes comprobarla después desde tu cuenta.");
+
+            if (targetAccount?.ownership === "pending") {
+              toast.info("Puedes comprobarla después desde tu cuenta.");
+            }
           }}
           onRecapture={() => {
             setTarget(null);
@@ -54,7 +59,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
           {accounts.some((account) => account.isActive)
             ? "Tus cobros se depositan en tu cuenta activa."
             : accounts.some((account) => account.status === "pending")
-              ? "Tendrás una cuenta activa en cuanto Banxico verifique tu cuenta."
+              ? "Tendrás una cuenta activa cuando Banxico la active y la compruebes con el pago de $0.01."
               : accounts.some((account) => account.ownership === "pending")
                 ? "Comprueba tu cuenta para empezar a recibir pagos."
                 : "Vincula una cuenta para recibir tus cobros."}
@@ -104,11 +109,12 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                 )}
                 {state.canCheck && (
                   <Button
+                    aria-label={`Comprobar cuenta ${account.accountNumberMasked}`}
                     onClick={() =>
                       setTarget({
                         bankAccountId: account._id,
                         masked: account.accountNumberMasked,
-                        check: null,
+                        check: account.ownershipCheck ?? null,
                         canCheck: true,
                       })
                     }
@@ -117,7 +123,11 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                   </Button>
                 )}
                 {state.canRecapture && (
-                  <Button variant="secondary" onClick={resetLinkForm}>
+                  <Button
+                    variant="secondary"
+                    aria-label={`Capturar otra cuenta en lugar de ${account.accountNumberMasked}`}
+                    onClick={resetLinkForm}
+                  >
                     Capturar otra cuenta
                   </Button>
                 )}
@@ -183,7 +193,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
 
           setFormVersion((version) => version + 1);
 
-          if (result.ownership === "confirmed") {
+          if (result.ownership !== "pending") {
             setTarget(null);
             toast.success("Tu cuenta está lista para recibir dinero");
 

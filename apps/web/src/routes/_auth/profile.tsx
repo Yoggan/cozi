@@ -1,7 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { AVATAR_MAX_BYTES, AVATAR_MAX_SIDE } from "@cozi/backend/image-upload";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { ComponentType } from "react";
 import {
@@ -19,6 +19,7 @@ import Appearance from "@/components/appearance";
 import { Avatar, Field, Form, field } from "@/components/cozi";
 import { ProfileCodeCard } from "@/components/profile-code-card";
 import SignOutForm from "@/components/sign-out-form";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { useProfile } from "@/lib/profile";
 import { resizeImageFile } from "@/lib/resize-image";
 
@@ -33,21 +34,31 @@ type MenuLink = {
 
 function ProfilePage() {
   const profile = useProfile();
+  const accounts = useQuery(api.users.listBankAccounts);
   const update = useMutation(api.users.updateProfile);
   const uploadUrl = useMutation(api.users.generateAvatarUploadUrl);
   const setAvatar = useMutation(api.users.setAvatar);
   const removeAvatar = useMutation(api.users.removeAvatar);
   const personal = profile.accountType === "personal";
 
+  const receiving =
+    accounts?.find((account) => account.isActive) ?? (accounts?.length ? accounts[0] : undefined);
+
+  const receivingState = receiving ? bankAccountState(receiving) : null;
+
+  const accountDetail = receivingState
+    ? `${receivingState.label} · CoDi`
+    : profile.hasReceivingAccount
+      ? "Verificada · CoDi"
+      : profile.hasPendingBankAccount
+        ? "En revisión"
+        : "Tu CLABE solo se comparte con Pey";
+
   const menu: Array<MenuLink> = [
     {
       to: "/accounts",
       title: personal ? "Cuenta para recibir" : "Cuenta del negocio",
-      detail: profile.hasReceivingAccount
-        ? "Verificada · CoDi"
-        : profile.hasPendingBankAccount
-          ? "En validación"
-          : "Tu CLABE solo se comparte con Pey",
+      detail: accountDetail,
       Icon: BankIcon,
     },
     ...(personal

@@ -10,7 +10,8 @@ type Alert = FunctionReturnType<typeof api.securityAlerts.list>[number];
 
 /**
  * Avisos de seguridad dentro de la app. "No fui yo" y "No lo reconozco" piden
- * confirmación porque quitan la cuenta, bloquean la CLABE y/o cierran sesiones.
+ * confirmación porque quitan la cuenta de tu perfil, abren un caso con soporte y
+ * "No fui yo" además cierra tus otras sesiones.
  */
 export default function SecurityAlerts() {
   const alerts = useQuery(api.securityAlerts.list);
@@ -32,12 +33,12 @@ export default function SecurityAlerts() {
 
         toast.success(
           result.sessionsRevoked
-            ? "Quitamos la cuenta y cerramos tus otras sesiones."
-            : "Quitamos la cuenta y bloqueamos esa CLABE. Cierra tus otras sesiones por seguridad.",
+            ? "Quitamos la cuenta, cerramos tus otras sesiones y abrimos un caso con soporte."
+            : "Quitamos la cuenta y abrimos un caso con soporte. Cierra tus otras sesiones por seguridad.",
         );
       } else {
         await notRecognized({ alertId: alert._id });
-        toast.success("Bloqueamos esa CLABE y abrimos un caso con soporte.");
+        toast.success("Quitamos la cuenta y abrimos un caso con soporte.");
       }
 
       setConfirming(null);
@@ -66,12 +67,12 @@ export default function SecurityAlerts() {
               <div className="stack">
                 <p className="text-sm">
                   {linked
-                    ? "Vamos a quitar esta cuenta de tu perfil, bloquear la CLABE y cerrar tus otras sesiones."
-                    : "Vamos a bloquear esta CLABE para todos y abrir un caso con soporte."}{" "}
+                    ? "Vamos a quitar esta cuenta de tu perfil, cerrar tus otras sesiones y abrir un caso con soporte."
+                    : "Vamos a quitar esta cuenta de tu perfil y abrir un caso con soporte."}{" "}
                   ¿Seguro?
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="destructive" onClick={() => void handle(alert)}>
+                  <Button variant="destructive" autoFocus onClick={() => void handle(alert)}>
                     Sí, {alert.actionLabel.toLocaleLowerCase("es-MX")}
                   </Button>
                   <Button variant="ghost" onClick={() => setConfirming(null)}>
