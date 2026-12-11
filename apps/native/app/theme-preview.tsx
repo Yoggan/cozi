@@ -1,6 +1,7 @@
 import { Icon } from "@/components/icon";
 import { ImpactFeedbackStyle, impactAsync, selectionAsync } from "expo-haptics";
 import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { Text } from "heroui-native";
 import { useEffect, useRef, useState } from "react";
 import type { PropsWithChildren } from "react";
@@ -293,6 +294,8 @@ export default function ThemePreviewScreen() {
         paddingBottom: Math.max(insets.bottom, 20),
       }}
     >
+      <StatusBar style="light" />
+
       {/* Header */}
       <View className="flex-row items-center justify-between px-5 pb-4">
         <Pressable

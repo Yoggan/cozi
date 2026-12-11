@@ -4,7 +4,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery } from "../_generated/server";
 import type { DatabaseReader, QueryCtx } from "../_generated/server";
-import { isVerifiedReceivingAccount } from "../lib/bankAccounts";
+import { listScopeAccounts, pickActiveAccount } from "../lib/bankAccounts";
 import { isOrderPaid, isTakingOrders } from "../lib/stateMachines";
 import { CODI_PUSH_WINDOW_MS } from "./client";
 
@@ -147,30 +147,9 @@ export async function getReceivingBankAccount(
   order: Pick<Doc<"orders">, "sellerId">,
   business: Doc<"businesses"> | null,
 ) {
-  if (business?.defaultBankAccountId) {
-    const preferred = await ctx.db.get(business.defaultBankAccountId);
+  const accounts = await listScopeAccounts(ctx.db, order.sellerId, business?._id);
 
-    if (isVerifiedReceivingAccount(preferred)) {
-      return preferred;
-    }
-  }
-
-  const accounts = business
-    ? await ctx.db
-        .query("bankAccounts")
-        .withIndex("by_business", (q) => q.eq("businessId", business._id))
-        .collect()
-    : await ctx.db
-        .query("bankAccounts")
-        .withIndex("by_user", (q) => q.eq("userId", order.sellerId))
-        .collect();
-
-  const usable = accounts.filter(
-    (account) =>
-      isVerifiedReceivingAccount(account) && (business ? true : account.businessId === undefined),
-  );
-
-  return usable.find((account) => account.isDefault) ?? usable[0] ?? null;
+  return pickActiveAccount(accounts, business?.defaultBankAccountId);
 }
 
 /**
@@ -310,7 +289,9 @@ export const getBankAccountForRefresh = internalQuery({
       throw new ConvexError("Cuenta bancaria no encontrada");
     }
 
-    if (account.userId !== viewer._id) {
+    const business = account.businessId ? await ctx.db.get(account.businessId) : null;
+
+    if (account.businessId ? business?.ownerId !== viewer._id : account.userId !== viewer._id) {
       throw new ConvexError("No tienes acceso a esta cuenta");
     }
 

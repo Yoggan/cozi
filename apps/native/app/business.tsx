@@ -408,12 +408,17 @@ export default function BusinessScreen() {
                   <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
                     {account.holderName}
                   </Text>
+                  {account.isActive ? (
+                    <Text className="mt-0.5 text-xs font-semibold text-success">
+                      Aquí recibes tus pagos
+                    </Text>
+                  ) : null}
                 </View>
                 <Chip
                   size="sm"
                   variant="soft"
                   color={
-                    account.status === "verified"
+                    account.isActive
                       ? "success"
                       : account.status === "rejected"
                         ? "danger"
@@ -422,7 +427,9 @@ export default function BusinessScreen() {
                           : "default"
                   }
                 >
-                  <Chip.Label>{STATUS_LABELS[account.status] ?? account.status}</Chip.Label>
+                  <Chip.Label>
+                    {account.isActive ? "Activa" : STATUS_LABELS[account.status]}
+                  </Chip.Label>
                 </Chip>
                 <Icon name="chevron-forward" size={16} color={iconMuted} />
               </Pressable>
