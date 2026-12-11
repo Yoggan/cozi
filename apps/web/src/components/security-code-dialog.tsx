@@ -51,14 +51,25 @@ export function SecurityCodeDialog({
   const sendCode = useAction(api.securityPhone.sendCode);
   const verifyCode = useAction(api.securityPhone.verifyCode);
   const [step, setStep] = useState<Step | null>(null);
+  // The last finished send per step: the code step only claims a code went out once it resolves.
+  const [sent, setSent] = useState<{ key: string; error: string | null } | null>(null);
+  const [resending, setResending] = useState(false);
   const sentFor = useRef("");
+  // Bumped on every close, so a send or verify that resolves after dismissal does nothing.
+  const session = useRef(0);
+  const bodyId = useId();
   // Until the user moves on, the first step follows the profile's phone state.
   const current = open ? (step ?? (status ? startStep(mode, status.maskedPhone) : null)) : null;
+  const currentKey = current ? `${current.kind}:${current.purpose}` : "";
+  const sending = resending || (current?.kind === "code" && sent?.key !== currentKey);
+  const sendError = sent?.key === currentKey ? sent.error : null;
 
   function close() {
     // shortcut: state resets here, so parents must close through onClose and not flip `open`.
+    session.current += 1;
     sentFor.current = "";
     setStep(null);
+    setSent(null);
     onClose();
   }
 
@@ -77,8 +88,18 @@ export function SecurityCodeDialog({
     sentFor.current = key;
 
     if (current.kind === "code") {
-      void sendCode({ purpose: current.purpose }).catch((error: unknown) =>
-        toast.error(errorMessage(error, "No pudimos enviar el código. Intenta de nuevo.")),
+      const opened = session.current;
+
+      const settle = (error: string | null) => {
+        if (opened === session.current) {
+          setSent({ key, error });
+        }
+      };
+
+      sendCode({ purpose: current.purpose }).then(
+        () => settle(null),
+        (error: unknown) =>
+          settle(errorMessage(error, "No pudimos mandar el código. Intenta de nuevo.")),
       );
     }
   }, [open, current, sendCode]);
@@ -109,24 +130,54 @@ export function SecurityCodeDialog({
     const result = await sendCode(phone ? { purpose, phone } : { purpose });
 
     sentFor.current = `code:${purpose}`;
+    setSent({ key: `code:${purpose}`, error: null });
     setStep({ kind: "code", purpose, maskedPhone: result.maskedPhone, phone });
   }
 
   async function resend(current: Extract<Step, { kind: "code" }>) {
+    const retrying = sendError !== null;
+
+    setResending(true);
+
     try {
       await requestCode(current.purpose, current.phone);
-      toast.success("Listo, te mandamos otro código");
+
+      if (!retrying) {
+        toast.success("Listo, te mandamos otro código");
+      }
     } catch (error) {
-      toast.error(errorMessage(error, "No pudimos enviar el código. Intenta de nuevo."));
+      setSent({
+        key: `code:${current.purpose}`,
+        error: errorMessage(error, "No pudimos mandar el código. Intenta de nuevo."),
+      });
+    } finally {
+      setResending(false);
     }
   }
 
   async function confirmCode(current: Extract<Step, { kind: "code" }>, code: string) {
-    await verifyCode(
-      current.phone
-        ? { purpose: current.purpose, phone: current.phone, code }
-        : { purpose: current.purpose, code },
-    );
+    const opened = session.current;
+
+    try {
+      await verifyCode(
+        current.phone
+          ? { purpose: current.purpose, phone: current.phone, code }
+          : { purpose: current.purpose, code },
+      );
+    } catch (error) {
+      // A wrong code stays wrong; clear it so another tap doesn't spend an attempt.
+      const input = dialog.current?.querySelector<HTMLInputElement>('input[name="code"]');
+
+      if (input) {
+        input.value = "";
+      }
+
+      throw error;
+    }
+
+    if (opened !== session.current) {
+      return;
+    }
 
     if (current.purpose === "bankAccount" || (current.purpose === "enroll" && mode === "confirm")) {
       // The code allows one bank change, so spend it now or the user starts over.
@@ -176,9 +227,10 @@ export function SecurityCodeDialog({
         close();
       }}
       aria-labelledby={titleId}
+      aria-describedby={bodyId}
       className="panel m-auto w-full max-w-md text-foreground backdrop:bg-black/60"
     >
-      <div className="space-y-4">
+      <div className="space-y-4" aria-live="polite">
         <div className="flex items-start gap-3">
           <span className="icon-chip">
             <ShieldCheckIcon aria-hidden className="size-5" />
@@ -194,7 +246,7 @@ export function SecurityCodeDialog({
           <Loading />
         ) : current.kind === "phone" ? (
           <>
-            <p className="text-muted-foreground">
+            <p id={bodyId} className="text-muted-foreground">
               {current.purpose === "newPhone"
                 ? "Escribe el número al que quieres recibir tus códigos."
                 : "Agrega un celular para proteger tu cuenta. Ahí te llegarán los códigos para cambiar dónde recibes tu dinero."}
@@ -220,7 +272,19 @@ export function SecurityCodeDialog({
           </>
         ) : (
           <>
-            <p className="text-muted-foreground">Te mandamos un código al {current.maskedPhone}.</p>
+            {sending ? (
+              <p id={bodyId} className="text-muted-foreground">
+                Mandando el código al {current.maskedPhone}…
+              </p>
+            ) : sendError ? (
+              <p id={bodyId} role="alert" className="text-destructive">
+                {sendError}
+              </p>
+            ) : (
+              <p id={bodyId} className="text-muted-foreground">
+                Te mandamos un código al {current.maskedPhone}.
+              </p>
+            )}
             {current.purpose === "currentPhone" && (
               <p className="text-sm text-muted-foreground">
                 ¿Ya no tienes ese número? Escríbenos a soporte.
@@ -243,8 +307,14 @@ export function SecurityCodeDialog({
                 required
               />
             </Form>
-            <Button type="button" variant="ghost" size="sm" onClick={() => resend(current)}>
-              Reenviar código
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={sending}
+              onClick={() => resend(current)}
+            >
+              {sendError ? "Intentar de nuevo" : "Reenviar código"}
             </Button>
           </>
         )}

@@ -19,6 +19,9 @@ const WRONG_CODE_MESSAGE = "El código no es correcto o ya venció";
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   securityCodeSend: { kind: "fixed window", rate: 5, period: HOUR },
+  // Per destination and overall, so many throwaway profiles can't pump SMS to arbitrary numbers.
+  securityCodeSendPhone: { kind: "fixed window", rate: 5, period: HOUR },
+  securityCodeSendGlobal: { kind: "fixed window", rate: 300, period: HOUR },
   securityCodeCheck: { kind: "fixed window", rate: 5, period: 15 * MINUTE },
 });
 
@@ -199,20 +202,25 @@ export const sendCode = action({
   handler: async (ctx, args): Promise<{ maskedPhone: string }> => {
     const viewer = await ctx.runQuery(internal.securityPhone.getViewer, { now: Date.now() });
 
-    const { ok } = await rateLimiter.limit(ctx, "securityCodeSend", {
-      key: viewer.user._id,
-    });
-
-    if (!ok) {
-      throw new ConvexError(TOO_MANY_MESSAGE);
-    }
-
+    // Validate first: a bad request must not spend the user's hourly sends.
     const phone = destinationFor(
       viewer.user,
       viewer.currentPhoneConfirmed,
       args.purpose,
       args.phone,
     );
+
+    for (const [name, key] of [
+      ["securityCodeSend", viewer.user._id],
+      ["securityCodeSendPhone", phone],
+      ["securityCodeSendGlobal", undefined],
+    ] as const) {
+      const { ok } = await rateLimiter.limit(ctx, name, { key });
+
+      if (!ok) {
+        throw new ConvexError(TOO_MANY_MESSAGE);
+      }
+    }
 
     await smsVerifier().send(phone);
 
@@ -234,8 +242,8 @@ export const confirmBankAccount = internalMutation({
 });
 
 export const enrollPhone = internalMutation({
-  args: { userId: v.id("users"), phone: v.string() },
-  handler: async (ctx, { userId, phone }) => {
+  args: { userId: v.id("users"), phone: v.string(), email: v.optional(v.string()) },
+  handler: async (ctx, { userId, phone, email }) => {
     const user = await ctx.db.get(userId);
 
     if (!user) {
@@ -249,6 +257,14 @@ export const enrollPhone = internalMutation({
     await ctx.db.patch(userId, { phone, phoneVerified: true, updatedAt: Date.now() });
     // The same code that enrolls the phone authorizes the pending account link.
     await storeCheck(ctx, userId, "bankAccount", phone);
+
+    // Enrolling binds every future code to this number, so the account owner hears about it.
+    if (email) {
+      await ctx.scheduler.runAfter(0, internal.securityEmail.phoneChanged, {
+        email,
+        maskedPhone: maskPhone(phone),
+      });
+    }
   },
 });
 
@@ -312,13 +328,10 @@ export const verifyCode = action({
   },
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const viewer = await ctx.runQuery(internal.securityPhone.getViewer, { now: Date.now() });
+    const code = args.code.trim();
 
-    const { ok } = await rateLimiter.limit(ctx, "securityCodeCheck", {
-      key: viewer.user._id,
-    });
-
-    if (!ok) {
-      throw new ConvexError(TOO_MANY_MESSAGE);
+    if (!/^\d{6}$/.test(code)) {
+      throw new ConvexError("Escribe los 6 dígitos del código");
     }
 
     const phone = destinationFor(
@@ -328,7 +341,15 @@ export const verifyCode = action({
       args.phone,
     );
 
-    if (!(await smsVerifier().check(phone, args.code.trim()))) {
+    const { ok } = await rateLimiter.limit(ctx, "securityCodeCheck", {
+      key: viewer.user._id,
+    });
+
+    if (!ok) {
+      throw new ConvexError(TOO_MANY_MESSAGE);
+    }
+
+    if (!(await smsVerifier().check(phone, code))) {
       throw new ConvexError(WRONG_CODE_MESSAGE);
     }
 
@@ -342,6 +363,7 @@ export const verifyCode = action({
         await ctx.runMutation(internal.securityPhone.enrollPhone, {
           userId: viewer.user._id,
           phone,
+          email: viewer.email ?? undefined,
         });
         break;
       case "currentPhone":

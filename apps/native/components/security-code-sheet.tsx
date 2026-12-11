@@ -48,6 +48,11 @@ export function SecurityCodeSheet({
   const [sentMasked, setSentMasked] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  // isBusy only lands after a render; the ref stops a same-frame double tap.
+  const busyRef = useRef(false);
+  // Bumped on every close, so a verify that resolves after dismissal does nothing.
+  const sessionRef = useRef(0);
   const openedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -61,12 +66,24 @@ export function SecurityCodeSheet({
 
   const sendCode = useCallback(
     async (nextPurpose: Purpose, phoneNumber?: string) => {
+      if (busyRef.current) {
+        return false;
+      }
+
+      busyRef.current = true;
       setIsBusy(true);
+      setSendError(null);
+
+      const session = sessionRef.current;
 
       try {
         const result = await sendSecurityCode(
           phoneNumber ? { purpose: nextPurpose, phone: phoneNumber } : { purpose: nextPurpose },
         );
+
+        if (session !== sessionRef.current) {
+          return false;
+        }
 
         setManualPurpose(nextPurpose);
         setSentPhone(phoneNumber ?? null);
@@ -76,17 +93,17 @@ export function SecurityCodeSheet({
 
         return true;
       } catch (error) {
-        toast.show({
-          variant: "danger",
-          label: getErrorMessage(error, "No pudimos mandar el código"),
-        });
+        if (session === sessionRef.current) {
+          setSendError(getErrorMessage(error, "No pudimos mandar el código. Intenta de nuevo."));
+        }
 
         return false;
       } finally {
+        busyRef.current = false;
         setIsBusy(false);
       }
     },
-    [sendSecurityCode, toast],
+    [sendSecurityCode],
   );
 
   useEffect(() => {
@@ -119,6 +136,9 @@ export function SecurityCodeSheet({
   }, [visible, status, mode, sendCode]);
 
   function handleClose() {
+    sessionRef.current += 1;
+    busyRef.current = false;
+
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -131,6 +151,7 @@ export function SecurityCodeSheet({
     setSentMasked(null);
     setCode("");
     setIsBusy(false);
+    setSendError(null);
     onClose();
   }
 
@@ -147,22 +168,27 @@ export function SecurityCodeSheet({
   }
 
   async function handleResend() {
+    const retrying = sendError !== null;
+
     const sent = await sendCode(
       purpose,
       purpose === "enroll" || purpose === "newPhone" ? (sentPhone ?? undefined) : undefined,
     );
 
-    if (sent) {
+    if (sent && !retrying) {
       toast.show({ variant: "success", label: "Listo, te mandamos otro código" });
     }
   }
 
   async function handleVerify() {
-    if (code.length !== 6 || isBusy) {
+    if (code.length !== 6 || busyRef.current) {
       return;
     }
 
+    busyRef.current = true;
     setIsBusy(true);
+
+    const session = sessionRef.current;
 
     try {
       await verifySecurityCode(
@@ -170,6 +196,10 @@ export function SecurityCodeSheet({
           ? { purpose, phone: sentPhone ?? undefined, code }
           : { purpose, code },
       );
+
+      if (session !== sessionRef.current) {
+        return;
+      }
 
       if (mode === "confirm") {
         try {
@@ -210,7 +240,10 @@ export function SecurityCodeSheet({
       });
       setCode("");
     } finally {
-      setIsBusy(false);
+      if (session === sessionRef.current) {
+        busyRef.current = false;
+        setIsBusy(false);
+      }
     }
   }
 
@@ -227,13 +260,20 @@ export function SecurityCodeSheet({
   })();
 
   const body = (() => {
+    if (sendError) {
+      return sendError;
+    }
+
     if (step === "phone") {
       return purpose === "newPhone"
         ? "Escribe el número al que quieres recibir tus códigos."
         : "Agrega un celular para proteger tu cuenta. Ahí te llegarán los códigos para cambiar dónde recibes tu dinero.";
     }
 
-    return `Te mandamos un código al ${maskedPhone ?? "tu celular"}.`;
+    // Until a send resolves there is no code to claim.
+    return sentMasked
+      ? `Te mandamos un código al ${sentMasked}.`
+      : `Mandando el código al ${maskedPhone ?? "tu celular"}…`;
   })();
 
   const submitLabel =
@@ -336,7 +376,9 @@ export function SecurityCodeSheet({
 
                 {step === "code" ? (
                   <Button variant="ghost" size="sm" isDisabled={isBusy} onPress={handleResend}>
-                    <Button.Label>Reenviar código</Button.Label>
+                    <Button.Label>
+                      {sendError ? "Intentar de nuevo" : "Reenviar código"}
+                    </Button.Label>
                   </Button>
                 ) : null}
               </View>

@@ -21,7 +21,7 @@ export const phoneChanged = internalAction({
       body: JSON.stringify({
         from,
         to: [email],
-        subject: "Cambiaste tu teléfono de seguridad en Cozi",
+        subject: "Tu teléfono de seguridad en Cozi cambió",
         text: [
           `Tu teléfono de seguridad ahora es ${maskedPhone}.`,
           "Los códigos para vincular o cambiar tu cuenta bancaria llegan a ese número.",

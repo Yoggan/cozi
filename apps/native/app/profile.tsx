@@ -237,7 +237,7 @@ export default function ProfileScreen() {
               justifyContent: "center",
             }}
           >
-            <Icon name="shield-checkmark-outline" size={19} color={accent.hex} />
+            <Icon name="chatbubble-outline" size={19} color={accent.hex} />
           </View>
           <View className="flex-1">
             <Text className="text-sm font-semibold text-foreground" style={textPrimary}>

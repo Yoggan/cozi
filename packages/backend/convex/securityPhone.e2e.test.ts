@@ -109,6 +109,48 @@ describe("E2E: Security phone step-up", () => {
     expect(await countBankAccounts(t)).toBe(1);
   });
 
+  test("two links racing on one check: only one goes through", async () => {
+    const t = createTestBackend();
+
+    const { client } = await createUser(t, {
+      subject: "auth_sec_race",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    await confirmSecurityCode(client);
+
+    const results = await Promise.allSettled([
+      linkAccount(client),
+      linkAccount(client, OTHER_CLABE),
+    ]);
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await countBankAccounts(t)).toBe(1);
+  });
+
+  test("enrolling a phone emails the account owner", async () => {
+    const t = createTestBackend();
+
+    const { client } = await createUser(t, {
+      subject: "auth_sec_enroll_notice",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    await confirmSecurityCode(client);
+
+    const scheduled = await t.run(
+      async (ctx) => await ctx.db.system.query("_scheduled_functions").collect(),
+    );
+
+    const notice = scheduled.find((job) => job.name === "securityEmail:phoneChanged");
+
+    expect(notice?.args[0]).toEqual({ email: "ana@example.com", maskedPhone: "•••• 5678" });
+  });
+
   test("an expired check is rejected and removed", async () => {
     const t = createTestBackend();
 
@@ -133,6 +175,98 @@ describe("E2E: Security phone step-up", () => {
       "Confirma con el código que te mandamos por SMS",
     );
     expect(await countBankAccounts(t)).toBe(0);
+  });
+
+  test("a business account needs the owner's code too", async () => {
+    const t = createTestBackend();
+
+    const { client } = await createUser(t, {
+      subject: "auth_sec_business",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    const { businessId } = await client.mutation(api.businesses.create, {
+      name: "Café Ana",
+      handle: "cafe_ana_sec",
+      category: "Restaurante",
+    });
+
+    await expect(
+      client.action(api.pey.actions.linkBankAccount, {
+        accountType: "clabe",
+        accountNumber: CLABE,
+        holderName: "Café Ana",
+        businessId,
+        setDefault: true,
+      }),
+    ).rejects.toThrow("Confirma con el código que te mandamos por SMS");
+    expect(await countBankAccounts(t)).toBe(0);
+  });
+
+  test("a check only counts for its purpose and its number", async () => {
+    const t = createTestBackend();
+
+    const { client, userId } = await createUser(t, {
+      subject: "auth_sec_binding",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    await confirmSecurityCode(client);
+    await client.action(api.securityPhone.verifyCode, {
+      purpose: "currentPhone",
+      code: TEST_VERIFICATION_CODE,
+    });
+    // Drop the bankAccount check: a currentPhone confirmation alone must not link.
+    await t.run(async (ctx) => {
+      for (const check of await ctx.db.query("securityPhoneChecks").collect()) {
+        if (check.kind === "bankAccount") {
+          await ctx.db.delete(check._id);
+        }
+      }
+    });
+    await expect(linkAccount(client)).rejects.toThrow(
+      "Confirma con el código que te mandamos por SMS",
+    );
+
+    // A check approved for the old number dies with it.
+    await confirmSecurityCode(client);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(userId, { phone: "+525587654321" });
+    });
+    await expect(linkAccount(client)).rejects.toThrow(
+      "Confirma con el código que te mandamos por SMS",
+    );
+    expect(await countBankAccounts(t)).toBe(0);
+  });
+
+  test("an expired current-phone confirmation cannot start a phone change", async () => {
+    const t = createTestBackend();
+
+    const { client } = await createUser(t, {
+      subject: "auth_sec_current_expired",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    await confirmSecurityCode(client);
+    await client.action(api.securityPhone.verifyCode, {
+      purpose: "currentPhone",
+      code: TEST_VERIFICATION_CODE,
+    });
+    await t.run(async (ctx) => {
+      for (const check of await ctx.db.query("securityPhoneChecks").collect()) {
+        await ctx.db.patch(check._id, { expiresAt: Date.now() - 1 });
+      }
+    });
+
+    await expect(
+      client.action(api.securityPhone.sendCode, { purpose: "newPhone", phone: "5587654321" }),
+    ).rejects.toThrow("Primero confirma tu número actual");
   });
 
   test("a wrong code fails and creates no check", async () => {
@@ -264,7 +398,7 @@ describe("E2E: Security phone step-up", () => {
       async (ctx) => await ctx.db.system.query("_scheduled_functions").collect(),
     );
 
-    const notice = scheduled.find((job) => job.name.includes("securityEmail"));
+    const notice = scheduled.find((job) => job.args[0]?.maskedPhone === "•••• 4321");
 
     expect(notice?.args[0]).toMatchObject({
       email: "ana@example.com",
@@ -326,6 +460,76 @@ describe("E2E: Security phone step-up", () => {
         code: TEST_VERIFICATION_CODE,
       }),
     ).rejects.toThrow("Demasiados intentos. Espera un momento y vuelve a intentar.");
+  });
+
+  test("a malformed code is refused without spending an attempt", async () => {
+    const t = createTestBackend();
+
+    const { client } = await createUser(t, {
+      subject: "auth_sec_shape",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    await confirmSecurityCode(client);
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await expect(
+        client.action(api.securityPhone.verifyCode, { purpose: "bankAccount", code: "12ab" }),
+      ).rejects.toThrow("Escribe los 6 dígitos del código");
+    }
+
+    await expect(
+      client.action(api.securityPhone.verifyCode, {
+        purpose: "bankAccount",
+        code: TEST_VERIFICATION_CODE,
+      }),
+    ).resolves.toEqual({ ok: true });
+  });
+
+  test("one number gets at most five codes an hour across profiles", async () => {
+    const t = createTestBackend();
+
+    for (let profile = 0; profile < 2; profile += 1) {
+      const { client } = await createUser(t, {
+        subject: `auth_sec_pump_${profile}`,
+        name: "Ana Prueba",
+        email: `ana${profile}@example.com`,
+        handle: `ana_pump_${profile}`,
+      });
+
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const send = client.action(api.securityPhone.sendCode, {
+          purpose: "enroll",
+          phone: "5512345678",
+        });
+
+        if (profile * 3 + attempt < 5) {
+          await expect(send).resolves.toEqual({ maskedPhone: "•••• 5678" });
+        } else {
+          await expect(send).rejects.toThrow("Demasiados intentos");
+        }
+      }
+    }
+  });
+
+  test("a check for one purpose cannot stand in for another", async () => {
+    const t = createTestBackend();
+
+    const { client } = await createUser(t, {
+      subject: "auth_sec_kind",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    // Leaves a bankAccount check, never a currentPhone one.
+    await confirmSecurityCode(client);
+
+    await expect(
+      client.action(api.securityPhone.sendCode, { purpose: "newPhone", phone: "5587654321" }),
+    ).rejects.toThrow("Primero confirma tu número actual");
   });
 
   test("support can replace the security phone and clears pending checks", async () => {
