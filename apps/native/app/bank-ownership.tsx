@@ -694,7 +694,7 @@ export default function BankOwnershipScreen() {
         !unresolved &&
         !mismatchActive &&
         checkMethod !== "codi_qr" &&
-        validPhone ? (
+        (showAttempt || validPhone) ? (
           <Pressable
             accessibilityRole="button"
             disabled={starting}
