@@ -275,6 +275,7 @@ function mapPaymentUpdate(raw: PeyPaymentDetails): PeyPaymentUpdate {
     amountCents,
     paidAt,
     failureReason: optionalString(raw.failureReason ?? raw.failure_reason),
+    payerClabe: optionalString(raw.metadata?.clabe),
   };
 }
 
@@ -330,6 +331,7 @@ export const pey: PeyClient = {
       institution:
         optionalString(raw.institution) ??
         (typeof raw.clabe === "string" ? bankFromClabe(raw.clabe) : undefined),
+      clabe: optionalString(raw.clabe),
     };
   },
 
@@ -357,6 +359,7 @@ export const pey: PeyClient = {
           concept: input.description,
           numRef: numericRef(input.reference),
           bankAccountId: input.bankAccountId,
+          externalMetadata: input.externalMetadata,
         }),
       });
 
@@ -375,6 +378,7 @@ export const pey: PeyClient = {
         generateImage: false,
         numRef: numericRef(input.reference),
         bankAccountId: input.bankAccountId,
+        externalMetadata: input.externalMetadata,
       }),
     });
 

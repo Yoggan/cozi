@@ -3,6 +3,8 @@ import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
+import { clabeMatches, OWNERSHIP_CHECK_AMOUNT_CENTS } from "./lib/clabeOwnership";
+import { pey } from "./pey/client";
 import { parsePeyWebhook, sha256Hex, verifyPeySignature } from "./pey/webhook";
 
 const http = httpRouter();
@@ -141,6 +143,61 @@ http.route({
 
     const payloadHash = await sha256Hex(rawBody);
     const event = parsePeyWebhook(payload, payloadHash, request.headers.get("webhook-id"));
+
+    // Microcobro "Comprueba tu cuenta": se resuelve aquí, antes de la conciliación normal,
+    // y siempre se responde 200 (un pago de otro titular no debe reintentarse sin fin).
+    const ownershipCheck = await ctx.runQuery(internal.pey.ownership.getOwnershipCheckForWebhook, {
+      references: event.references,
+      checkId: event.externalMetadata.checkId ?? null,
+    });
+
+    const isOwnershipEvent =
+      event.externalMetadata.purpose === "clabe_ownership" || ownershipCheck !== null;
+
+    if (isOwnershipEvent) {
+      try {
+        // Sin cuenta que comparar no hay nada que liquidar; el intento se marca ignorado.
+        let compareResolved = ownershipCheck === null || !ownershipCheck.peyBankAccountId;
+        let matched = false;
+
+        if (
+          ownershipCheck?.peyBankAccountId &&
+          event.payerClabe &&
+          event.amountCents === OWNERSHIP_CHECK_AMOUNT_CENTS
+        ) {
+          try {
+            const remoteAccount = await pey.getBankAccount(ownershipCheck.peyBankAccountId);
+
+            if (remoteAccount.clabe) {
+              compareResolved = true;
+              matched = clabeMatches(remoteAccount.clabe, event.payerClabe);
+            }
+          } catch {
+            // Pey caído: el intento sigue pending y "ya pagué" lo puede resolver después.
+            compareResolved = false;
+          }
+        }
+
+        const result = await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
+          eventId: event.eventId,
+          type: event.type,
+          payloadHash,
+          references: event.references,
+          checkId: ownershipCheck?.check._id,
+          matched,
+          compareResolved,
+          amountCents: event.amountCents ?? undefined,
+          paidAt: event.paidAt ?? undefined,
+          transactionId: event.transactionId ?? undefined,
+        });
+
+        return jsonResponse({ ok: true, outcome: result.outcome }, 200);
+      } catch (error) {
+        console.error("Error procesando webhook de comprobación CLABE", error);
+
+        return jsonResponse({ ok: false, outcome: "ownership_check_failed" }, 200);
+      }
+    }
 
     try {
       const result = await ctx.runMutation(internal.pey.mutations.ingestWebhookEvent, {

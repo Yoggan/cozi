@@ -213,6 +213,8 @@ export function parsePeyWebhook(
 
   const mxnAmount = firstFiniteNumber(data, ["amount"]) ?? firstFiniteNumber(root, ["amount"]);
 
+  const customMetadata = stringRecord(metadata.externalMetadata);
+
   return {
     eventId,
     type,
@@ -222,7 +224,25 @@ export function parsePeyWebhook(
     amountCents: explicitCents ?? (mxnAmount !== undefined ? Math.round(mxnAmount * 100) : null),
     paidAt,
     currency: firstString(data, ["currency"]) ?? firstString(root, ["currency"]) ?? null,
+    payerClabe: firstString(metadata, ["clabe"]) ?? null,
+    externalMetadata: customMetadata,
   };
+}
+
+function stringRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  const record: Record<string, string> = {};
+
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "string") {
+      record[key] = entry;
+    }
+  }
+
+  return record;
 }
 
 function statusFromEventType(type: string): NormalizedPeyWebhook["status"] {

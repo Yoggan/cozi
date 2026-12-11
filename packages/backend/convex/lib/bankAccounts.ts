@@ -1,10 +1,27 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 
+/** Una cuenta heredada (`ownership` ausente) ya se considera comprobada. */
+export function isOwnershipConfirmed(account: Pick<Doc<"bankAccounts">, "ownership">): boolean {
+  return account.ownership === undefined || account.ownership === "confirmed";
+}
+
+/**
+ * La única definición de cuenta que puede recibir dinero: activa en Pey Y comprobada con
+ * el microcobro (o heredada). Todo lo que elige destino de fondos pasa por aquí.
+ */
 export function isVerifiedReceivingAccount(
   account: Doc<"bankAccounts"> | null,
 ): account is Doc<"bankAccounts"> & { peyBankAccountId: string } {
-  return account?.status === "verified" && Boolean(account.peyBankAccountId);
+  return (
+    account?.status === "verified" &&
+    Boolean(account.peyBankAccountId) &&
+    isOwnershipConfirmed(account) &&
+    // Una cuenta quitada o con la huella congelada no vuelve a recibir aunque un webhook
+    // de Pey la reporte ACTIVE.
+    account.removedReason === undefined &&
+    account.frozenAt === undefined
+  );
 }
 
 /** A business's accounts, or a user's personal ones, in creation order. */
@@ -85,6 +102,11 @@ export function summarizeAccounts(
       status: account.status,
       providerStatus: account.providerStatus ?? null,
       errorMessage: account.errorMessage ?? null,
+      ownership: account.ownership ?? null,
+      ownershipAttempts: account.ownershipFailedAttempts ?? 0,
+      ownershipLastMismatch: account.ownershipLastMismatchAt !== undefined,
+      removedReason: account.removedReason ?? null,
+      frozen: account.frozenAt !== undefined,
       isActive: account._id === activeId,
       canActivate: account._id !== activeId && isVerifiedReceivingAccount(account),
       createdAt: account.createdAt,

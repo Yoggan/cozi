@@ -49,13 +49,14 @@ Normally, registering a Mexican CLABE for CoDi takes **up to 5 business days** w
 
 Configured in Convex (`pnpm --filter @cozi/backend exec convex env set <KEY> <VALUE>`) and mirrored in `packages/backend/.env.local` (gitignored):
 
-| Variable                           | Required   | Description                                                                                                                                           |
-| :--------------------------------- | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PEY_API_KEY`                      | Live mode  | Bearer API key from `https://portal.pey.mx/developers` (`sk_live_...`).                                                                               |
-| `PEY_WEBHOOK_SECRET`               | Webhooks   | Standard Webhooks signing secret (`whsec_...`).                                                                                                       |
-| `PEY_API_BASE_URL`                 | Optional   | Defaults to `https://api.pey.mx`.                                                                                                                     |
-| `PEY_MODE`                         | Optional   | Set `mock` to force local mock mode, or `live` to require `PEY_API_KEY`. If unset, defaults to live when `PEY_API_KEY` is present and mock otherwise. |
-| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | To collect | Pey bank-account id of Cozi's own CLABE, the destination of monthly "Cozi negocios" invoice charges. See [billing.md](../billing.md).                 |
+| Variable                           | Required  | Description                                                                                                                                                                    |
+| :--------------------------------- | :-------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PEY_API_KEY`                      | Live mode | Bearer API key from `https://portal.pey.mx/developers` (`sk_live_...`).                                                                                                        |
+| `PEY_WEBHOOK_SECRET`               | Webhooks  | Standard Webhooks signing secret (`whsec_...`).                                                                                                                                |
+| `PEY_API_BASE_URL`                 | Optional  | Defaults to `https://api.pey.mx`.                                                                                                                                              |
+| `PEY_MODE`                         | Optional  | Set `mock` to force local mock mode, or `live` to require `PEY_API_KEY`. If unset, defaults to live when `PEY_API_KEY` is present and mock otherwise.                          |
+| `CLABE_FINGERPRINT_SECRET`         | Live mode | Secret used for the HMAC-SHA256 fingerprint of a CLABE. Without it, linking a CLABE fails closed. Configured in the dev and prod deployments.                                  |
+| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | Optional  | Pey bank-account id of Cozi's own CLABE. It receives monthly "Cozi negocios" invoice charges and, when set, the $0.01 CLABE ownership checks. See [billing.md](../billing.md). |
 
 ---
 
@@ -64,10 +65,15 @@ Configured in Convex (`pnpm --filter @cozi/backend exec convex env set <KEY> <VA
 - **Convex backend (`packages/backend/convex/`):**
   - `pey/client.ts` — HTTP client (`api.pey.mx`) + dev mock mode.
   - `pey/types.ts` — Raw API & normalized domain types.
-  - `pey/actions.ts` — Public actions: `linkBankAccount`, `refreshBankAccount`, `createCodiCharge`, `createPaymentLink`, `refreshPayment`.
+  - `pey/actions.ts` — Public actions: `linkBankAccount`, `startBankOwnershipCheck`, `confirmBankOwnershipPayment`, `refreshBankAccount`, `createCodiCharge`, `createPaymentLink`, `refreshPayment`.
   - `pey/mutations.ts` — Idempotent settlement (`beginPayment`, `attachProvider`, `applyProviderStatus`, `saveBankAccount`, `updateBankAccountStatus`, `ingestWebhookEvent`).
+  - `pey/ownership.ts` — $0.01 CLABE ownership checks, dispute/support resolution and the fingerprint backfill.
   - `pey/queries.ts` — Internal authorization & lookup queries.
   - `pey/webhook.ts` — Standard Webhooks HMAC-SHA256 verification & payload parser.
+  - `lib/clabeOwnership.ts` — CLABE normalization, comparison and HMAC fingerprint (pure).
+  - `lib/bankOwnership.ts` — Disable/claim/freeze helpers shared by checks and alerts.
+  - `securityAlerts.ts` — In-app security alerts (`list`, `dismiss`, "No fui yo", "No lo reconozco").
+  - `securityAlertEmail.ts` — Resend email for account-link/removal alerts.
   - `http.ts` — `POST /webhooks/pey` HTTP route.
 - **Mobile app (`apps/native/`):**
   - `app/(app)/profile.tsx` — Linking CLABE/card and viewing bank accounts.
@@ -130,6 +136,64 @@ These Pey behaviors are undocumented and must be answered before the pilot trust
 - How long the bank accepts a payment after a QR's stated expiry and after a push's window, and whether a late payment is still deposited.
 - A supported way to cancel or void an outstanding QR or push, which would let support close an attempt safely.
 - What support should do with a payment that arrives after the Request was cancelled or expired.
+
+## CLABE Ownership Check (microcobro de $0.01)
+
+`codiStatus: "ACTIVE"` only says the CLABE is registered with CoDi; it does **not** prove that the person who linked it owns it. Without another control, anyone could route other people's payments into a CLABE they do not control (triangulation fraud).
+
+A new CLABE therefore starts with `ownership: "pending"` and cannot receive money until it is confirmed. Confirmation is a real CoDi charge of **$0.01 MXN** that the person must pay _from the CLABE they captured_.
+
+- **Destination.** If `COZI_BILLING_PEY_BANK_ACCOUNT_ID` is set, the check passes it as `bankAccountId` (same account that receives "Cozi negocios" invoices). If it is not set, the charge is sent without `bankAccountId`: Pey deposits it into the CoDi account linked to the API key, which is Cozi's. The check never fails for a missing billing account id.
+- **Method.** Push CoDi by default to the profile phone (or a typed phone). If the push does not arrive, the person can request the QR. `POST /codi/qr` and `POST /codi/pn` carry `externalMetadata: { purpose: "clabe_ownership", checkId }`; it comes back in the payment's `metadata.externalMetadata`.
+- **Settlement.** The payer's real CLABE arrives in `metadata.clabe` of `codi.qr.payment_received`, `codi.pn.payment_received` and `GET /transaction/codi/qr/:id`. Cozi compares it with the CLABE of the account (`GET /bank-account/:id`) through `clabeMatches` (normalizes to 18 digits). The amount must be exactly 1 centavo.
+- **Outcomes.** Match → `ownership: "confirmed"` (and the account may receive). Mismatch → the attempt is `mismatched` and the account accumulates a failed attempt. The third failure sets `ownership: "rejected"` and the account must be captured again. Pending, rejected, disabled and frozen accounts never receive. Legacy accounts (`ownership` absent) are treated as already confirmed and keep receiving; only the backfill adds their fingerprint.
+- **Paths.** (1) the signed webhook in `convex/http.ts`, resolved **before** the normal payment reconciliation and always answered with 200 so Pey does not retry a wrong-payer payment forever; (2) `pey.actions.confirmBankOwnershipPayment` ("ya pagué"), which asks Pey and applies the same result.
+- **Idempotency.** Webhook deliveries are deduplicated by event id in `peyWebhookEvents`, and `settleOwnershipCheck` only acts while the attempt is still `pending`, in the same transaction. A duplicate delivery or a webhook racing "ya pagué" cannot confirm twice or add two failures.
+- **Mock.** With `PEY_MODE=mock` the microcobro is approved without calling Pey. The fingerprint uses a fixed test secret when `CLABE_FINGERPRINT_SECRET` is absent.
+
+### Privacy
+
+The full CLABE only exists in the action's memory. Convex stores the masked account and `clabeFingerprint` (HMAC-SHA256 of the 18 digits, keyed with `CLABE_FINGERPRINT_SECRET`). The payer's CLABE from the webhook is only compared and never stored or logged. In live mode, a missing `CLABE_FINGERPRINT_SECRET` makes linking fail closed.
+
+### Disputes: who gets the CLABE
+
+When a CLABE is confirmed, `claimClabeFingerprint` looks for other non-disabled accounts with the same fingerprint that belong to **other users**. Those lose the account: they are marked `disabled` with `removedReason: "claimed_elsewhere"`, their default account is recalculated and their unpublished payment attempts (a QR with no Pey reference) are closed. Published CoDi QRs and pushes cannot be cancelled because Pey exposes no cancellation API; they keep reconciling and are a support matter. The losing profile gets an in-app alert ("No lo reconozco", email and push). The winning account is not required to have been first; proving ownership wins.
+
+`linkBankAccount` no longer blocks a CLABE just because another profile registered it first (Pey returns a new bank-account id for every registration of the same CLABE). The old `by_pey_account` check still covers retries with the same provider id.
+
+### Freezing a CLABE and support cases
+
+- **"No fui yo"** on the account-linked alert: disables the account, freezes the fingerprint (`clabeFreezes`), opens a `clabeSupportCases` row and revokes the user's other Better Auth sessions (the current one stays).
+- **"No lo reconozco"** on the account-removed alert: freezes the fingerprint for everyone, opens a case with both parties and disables every account with that fingerprint.
+- While frozen, no one can link or confirm that CLABE and no account with it can receive.
+- Support resolves a case from the Convex dashboard with the internal mutation `pey/ownership:resolveClabeSupportCase`:
+
+```json
+{ "caseId": "<clabeSupportCases id>", "decision": "claimant" }
+```
+
+`decision` is `"claimant"`, `"disputed"` or `"none"`. Granting it to a party reactivates that account (`verified` + `confirmed`) and releases the freeze; `"none"` keeps the CLABE frozen. All open cases for the fingerprint are resolved together; `resolvedBy` is an optional free-form note.
+
+### Backfill of legacy fingerprints
+
+Legacy CLABE accounts have no fingerprint until the backfill runs. It pages `bankAccounts`, reads each CLABE from `GET /bank-account/:id`, stores only the fingerprint and re-schedules itself until done. It is idempotent and skips rows that already have a fingerprint:
+
+```bash
+pnpm --filter @cozi/backend exec convex run pey/ownership:backfillClabeFingerprints
+```
+
+Run it once after deploying the schema. Until an account is backfilled, another profile cannot be detected as sharing that CLABE, but the account keeps receiving as before.
+
+### Alerts API
+
+Security alerts live in `securityAlerts` and are available to both apps:
+
+- `securityAlerts.list` — the caller's non-dismissed alerts, newest first, with `kind` (`account_linked` / `account_removed`), `masked`, `handled`, `removedReason`, `frozen`, `ownership`, Spanish `title`/`body` and `actionLabel`.
+- `securityAlerts.dismiss` — hides an alert.
+- `securityAlerts.markAccountLinkedNotMe` — "No fui yo".
+- `securityAlerts.markAccountRemovedNotRecognized` — "No lo reconozco".
+
+Every function derives the user from the identity; nobody can read or act on another user's alerts.
 
 ## Changelog Highlights
 

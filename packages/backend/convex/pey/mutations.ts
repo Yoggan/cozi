@@ -5,7 +5,13 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
-import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "../lib/bankAccounts";
+import {
+  isVerifiedReceivingAccount,
+  listScopeAccounts,
+  pickActiveAccount,
+  setScopeDefault,
+} from "../lib/bankAccounts";
+import { assertClabeNotFrozen, createSecurityAlert } from "../lib/bankOwnership";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -32,6 +38,7 @@ import {
   WEBHOOK_EVENT_TRANSITIONS,
 } from "../lib/stateMachines";
 import {
+  bankAccountOwnershipValidator,
   bankAccountStatusValidator,
   bankAccountTypeValidator,
   paymentMethodValidator,
@@ -713,6 +720,32 @@ export const expireUnpublished = internalMutation({
     await closeUnpublishedPayment(ctx, paymentId, allowPush ?? false),
 });
 
+/**
+ * La cuenta receptora se desactivó: cierra los intentos que todavía no salieron a Pey.
+ * Un QR sin referencia nunca se mostró (su código solo llega en la respuesta que no
+ * hubo) y es seguro cerrarlo. Un push o un QR ya publicados no se pueden anular y
+ * siguen conciliándose: Pey no ofrece cancelación.
+ */
+export async function expireUnpublishedAttemptsForAccount(
+  ctx: MutationCtx,
+  bankAccountId: Id<"bankAccounts">,
+) {
+  const payments = await ctx.db
+    .query("payments")
+    .withIndex("by_bankAccountId", (q) => q.eq("bankAccountId", bankAccountId))
+    .collect();
+
+  for (const payment of payments) {
+    if (payment.peyReference || payment.method === "codi_push") {
+      continue;
+    }
+
+    if (payment.status === "pending" || payment.status === "processing") {
+      await settlePayment(ctx, payment, "expired");
+    }
+  }
+}
+
 /** Si Pey falla antes de crear el cobro, la orden queda reutilizable. */
 export const failPayment = internalMutation({
   args: {
@@ -790,7 +823,7 @@ export const applyProviderStatus = internalMutation({
   },
 });
 
-/** Guarda solo la máscara; el número completo nunca toca la base. */
+/** Guarda solo la máscara y la huella; el número completo nunca toca la base. */
 export const saveBankAccount = internalMutation({
   args: {
     userId: v.id("users"),
@@ -803,6 +836,8 @@ export const saveBankAccount = internalMutation({
     status: bankAccountStatusValidator,
     providerStatus: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
+    clabeFingerprint: v.optional(v.string()),
+    ownership: v.optional(bankAccountOwnershipValidator),
     setDefault: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
@@ -812,25 +847,61 @@ export const saveBankAccount = internalMutation({
       throw new ConvexError("No tienes acceso a este negocio");
     }
 
-    const existing = await ctx.db
+    if (args.clabeFingerprint) {
+      await assertClabeNotFrozen(ctx.db, args.clabeFingerprint);
+    }
+
+    // Pey devuelve un id nuevo por cada alta de la misma CLABE, así que este chequeo solo
+    // cubre un reintento con el mismo id. Ya no bloquea por pertenecer a otro perfil:
+    // gana quien comprueba el microcobro, no quien llegó primero.
+    const byPeyId = await ctx.db
       .query("bankAccounts")
       .withIndex("by_pey_account", (q) => q.eq("peyBankAccountId", args.peyBankAccountId))
       .first();
 
-    if (existing) {
-      if (existing.userId !== args.userId) {
-        throw new ConvexError("Esta cuenta ya está vinculada a otro usuario");
-      }
+    if (byPeyId && byPeyId.userId === args.userId) {
+      return {
+        bankAccountId: byPeyId._id,
+        status: byPeyId.status,
+        ownership: byPeyId.ownership ?? null,
+        created: false as const,
+      };
+    }
 
-      return { bankAccountId: existing._id };
+    // Misma CLABE y mismo alcance: se reutiliza la fila en lugar de duplicarla.
+    if (args.clabeFingerprint) {
+      const sameClabe = (
+        await ctx.db
+          .query("bankAccounts")
+          .withIndex("by_clabe_fingerprint", (q) => q.eq("clabeFingerprint", args.clabeFingerprint))
+          .collect()
+      ).find(
+        (account) =>
+          account.userId === args.userId &&
+          account.businessId === args.businessId &&
+          account.status !== "disabled" &&
+          account.status !== "rejected",
+      );
+
+      if (sameClabe) {
+        return {
+          bankAccountId: sameClabe._id,
+          status: sameClabe.status,
+          ownership: sameClabe.ownership ?? null,
+          created: false as const,
+        };
+      }
     }
 
     const accounts = await listScopeAccounts(ctx.db, args.userId, args.businessId);
 
-    // An unverified account can't receive yet, so it must not take over from the active one.
+    const receivesNow =
+      args.status === "verified" &&
+      (args.ownership === undefined || args.ownership === "confirmed");
+
+    // An account that cannot receive yet must not take over from the active one.
     const keepsActive =
-      args.status !== "verified" &&
-      pickActiveAccount(accounts, business?.defaultBankAccountId) !== null;
+      !receivesNow && pickActiveAccount(accounts, business?.defaultBankAccountId) !== null;
 
     const makeDefault = !keepsActive && (args.setDefault ?? accounts.length === 0);
     const now = Date.now();
@@ -854,6 +925,8 @@ export const saveBankAccount = internalMutation({
       status: args.status,
       providerStatus: args.providerStatus,
       errorMessage: args.errorMessage,
+      clabeFingerprint: args.clabeFingerprint,
+      ownership: args.ownership,
       isDefault: makeDefault,
       createdAt: now,
       updatedAt: now,
@@ -868,7 +941,20 @@ export const saveBankAccount = internalMutation({
       });
     }
 
-    return { bankAccountId };
+    await createSecurityAlert(ctx, {
+      userId: args.userId,
+      kind: "account_linked",
+      bankAccountId,
+      masked: args.accountNumberMasked,
+      now,
+    });
+
+    return {
+      bankAccountId,
+      status: args.status,
+      ownership: args.ownership ?? null,
+      created: true as const,
+    };
   },
 });
 
@@ -919,12 +1005,21 @@ export const updateBankAccountStatus = internalMutation({
       const accounts = await listScopeAccounts(ctx.db, account.userId, account.businessId);
       const others = accounts.filter((other) => other._id !== account._id);
 
-      // A newly verified account must not pull deposits from the one already receiving them.
+      // A newly verified account must not pull deposits from the one already receiving
+      // them. A pending microcobro can't receive, so it never becomes the default here.
       const receiving = pickActiveAccount(others, business?.defaultBankAccountId);
-      const targetId = receiving?._id ?? (account.peyBankAccountId ? account._id : undefined);
+
+      const targetId =
+        receiving?._id ??
+        (isVerifiedReceivingAccount({ ...account, status: args.status }) ? account._id : undefined);
 
       if (targetId) {
         await setScopeDefault(ctx.db, accounts, targetId, business, now);
+      } else if (business?.defaultBankAccountId === account._id) {
+        await ctx.db.patch(business._id, {
+          defaultBankAccountId: undefined,
+          updatedAt: now,
+        });
       }
     }
 

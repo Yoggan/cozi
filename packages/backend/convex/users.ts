@@ -68,10 +68,7 @@ async function getReceivingAccounts(ctx: QueryCtx, userId: Id<"users">) {
     .collect();
 
   return accounts.filter(
-    (account) =>
-      account.businessId === undefined &&
-      account.status === "verified" &&
-      Boolean(account.peyBankAccountId),
+    (account) => account.businessId === undefined && isVerifiedReceivingAccount(account),
   );
 }
 
@@ -181,7 +178,9 @@ export const getMe = query({
       avatarUrl,
       hasReceivingAccount: receivingAccounts.length > 0,
       hasPendingBankAccount: bankAccounts.some(
-        (account) => account.businessId === undefined && account.status === "pending",
+        (account) =>
+          account.businessId === undefined &&
+          (account.status === "pending" || account.ownership === "pending"),
       ),
       accountType: user.accountType ?? "personal",
       refundAccess,
@@ -387,10 +386,7 @@ export const findByHandle = query({
       .collect();
 
     const canReceive = accounts.some(
-      (account) =>
-        account.businessId === undefined &&
-        account.status === "verified" &&
-        Boolean(account.peyBankAccountId),
+      (account) => account.businessId === undefined && isVerifiedReceivingAccount(account),
     );
 
     return {
