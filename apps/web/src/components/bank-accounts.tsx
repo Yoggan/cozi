@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Empty, Field, Form, Loading, field } from "@/components/cozi";
+import { SecurityCodeDialog } from "@/components/security-code-dialog";
 import { dateTime } from "@/lib/cozi";
 
 const bankStatus = {
@@ -14,6 +15,10 @@ const bankStatus = {
   rejected: "Rechazada",
   disabled: "Desactivada",
 };
+
+type Pending =
+  | { kind: "link"; accountNumber: string; holderName: string }
+  | { kind: "activate"; bankAccountId: Id<"bankAccounts">; masked: string };
 
 export default function BankAccounts({ businessId }: { businessId?: Id<"businesses"> }) {
   const personal = useQuery(api.users.listBankAccounts, businessId ? "skip" : {});
@@ -24,6 +29,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
   const setActiveBankAccount = useMutation(api.users.setActiveBankAccount);
   const [accountType, setAccountType] = useState<"clabe" | "card">("clabe");
   const [formVersion, setFormVersion] = useState(0);
+  const [pending, setPending] = useState<Pending | null>(null);
   const clabe = accountType === "clabe";
 
   return (
@@ -74,8 +80,11 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                   variant="secondary"
                   fallback="No pudimos cambiar tu cuenta activa."
                   onSubmit={async () => {
-                    await setActiveBankAccount({ bankAccountId: account._id });
-                    toast.success(`Tus nuevos cobros llegarán a ${account.accountNumberMasked}`);
+                    setPending({
+                      kind: "activate",
+                      bankAccountId: account._id,
+                      masked: account.accountNumberMasked,
+                    });
                   }}
                 />
               )}
@@ -114,20 +123,11 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
         submit="Vincular cuenta"
         fallback="No pudimos vincular tu cuenta. Revisa los datos e intenta de nuevo."
         onSubmit={async (data) => {
-          const result = await linkBankAccount({
-            accountType,
+          setPending({
+            kind: "link",
             accountNumber: field(data, "accountNumber"),
             holderName: field(data, "holderName"),
-            businessId,
-            setDefault: true,
           });
-
-          setFormVersion((version) => version + 1);
-          toast.info(
-            result.status === "verified"
-              ? "Tu cuenta está activa"
-              : `Cuenta vinculada · ${bankStatus[result.status]}`,
-          );
         }}
       >
         <label className="field">
@@ -164,6 +164,38 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
           required
         />
       </Form>
+      <SecurityCodeDialog
+        open={pending !== null}
+        mode="confirm"
+        onClose={() => setPending(null)}
+        onVerified={async () => {
+          if (!pending) {
+            return;
+          }
+
+          if (pending.kind === "activate") {
+            await setActiveBankAccount({ bankAccountId: pending.bankAccountId });
+            toast.success(`Tus nuevos cobros llegarán a ${pending.masked}`);
+
+            return;
+          }
+
+          const result = await linkBankAccount({
+            accountType,
+            accountNumber: pending.accountNumber,
+            holderName: pending.holderName,
+            businessId,
+            setDefault: true,
+          });
+
+          setFormVersion((version) => version + 1);
+          toast.info(
+            result.status === "verified"
+              ? "Tu cuenta está activa"
+              : `Cuenta vinculada · ${bankStatus[result.status]}`,
+          );
+        }}
+      />
     </section>
   );
 }

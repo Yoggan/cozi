@@ -1,10 +1,12 @@
 /// <reference types="vite/client" />
+import betterAuthTest from "@convex-dev/better-auth/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import type { TestConvex } from "convex-test";
 
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
+import { TEST_VERIFICATION_CODE } from "../convex/lib/requestSplit";
 import schema from "../convex/schema";
 
 const convexModules = import.meta.glob([
@@ -33,6 +35,7 @@ export function createTestBackend(): BackendTest {
 
   const t = convexTest(schema, convexModules);
   rateLimiterTest.register(t);
+  betterAuthTest.register(t);
 
   return t;
 }
@@ -195,6 +198,28 @@ export async function createUser(
   };
 }
 
+/** Enrolls the security phone on first use; otherwise approves one fresh code for the next step. */
+export async function confirmSecurityCode(client: AuthedClient): Promise<void> {
+  const { maskedPhone } = await client.query(api.securityPhone.status, {});
+
+  if (!maskedPhone) {
+    await client.action(api.securityPhone.sendCode, { purpose: "enroll", phone: "5512345678" });
+    await client.action(api.securityPhone.verifyCode, {
+      purpose: "enroll",
+      phone: "5512345678",
+      code: TEST_VERIFICATION_CODE,
+    });
+
+    return;
+  }
+
+  await client.action(api.securityPhone.sendCode, { purpose: "bankAccount" });
+  await client.action(api.securityPhone.verifyCode, {
+    purpose: "bankAccount",
+    code: TEST_VERIFICATION_CODE,
+  });
+}
+
 export async function linkReceivingClabe(
   client: AuthedClient,
   input: {
@@ -203,6 +228,8 @@ export async function linkReceivingClabe(
     businessId?: Id<"businesses">;
   },
 ) {
+  await confirmSecurityCode(client);
+
   return await client.action(api.pey.actions.linkBankAccount, {
     accountType: "clabe",
     accountNumber: input.clabe,

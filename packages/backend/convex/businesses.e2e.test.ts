@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  confirmSecurityCode,
   createTestBackend,
   createUser,
   linkReceivingClabe,
@@ -131,6 +132,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
     const second = await save("mock_ba_2222", "verified");
     expect(await activeId()).toBe(second);
 
+    await confirmSecurityCode(client);
     await client.mutation(api.users.setActiveBankAccount, { bankAccountId: first });
     expect(await activeId()).toBe(first);
     expect(await chargedAccountId()).toBe(first);
@@ -145,6 +147,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
     });
     expect(await activeId()).toBe(first);
 
+    await confirmSecurityCode(client);
     await client.mutation(api.users.setActiveBankAccount, { bankAccountId: second });
     expect(await activeId()).toBe(second);
     expect(await chargedAccountId()).toBe(second);
@@ -176,6 +179,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
       status: "verified",
     });
 
+    await confirmSecurityCode(client);
     await client.mutation(api.users.setActiveBankAccount, { bankAccountId: backup });
 
     const businessAccounts = await client.query(api.businesses.listBankAccounts, {
@@ -287,6 +291,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
       }),
     ).rejects.toThrow("No tienes acceso a esta cuenta");
 
+    await confirmSecurityCode(other.client);
     await other.client.mutation(api.users.setActiveBankAccount, { bankAccountId: pendingBusiness });
 
     const transferred = await other.client.query(api.businesses.listBankAccounts, {

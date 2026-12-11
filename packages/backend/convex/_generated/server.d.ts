@@ -36,6 +36,9 @@ type Env = {
   readonly PASSWORD_RESET_EMAIL_ENABLED: string | undefined;
   readonly PASSWORD_RESET_EMAIL_FROM: string | undefined;
   readonly RESEND_API_KEY: string | undefined;
+  readonly TWILIO_ACCOUNT_SID: string | undefined;
+  readonly TWILIO_AUTH_TOKEN: string | undefined;
+  readonly TWILIO_VERIFY_SERVICE_SID: string | undefined;
   readonly WAITLIST_EMAIL_FROM: string | undefined;
   readonly WAITLIST_SITE_URL: string | undefined;
 };
