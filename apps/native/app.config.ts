@@ -112,6 +112,10 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-notifications",
     [
+      "expo-local-authentication",
+      { faceIDPermission: "Cozi usa Face ID para desbloquear la app sin escribir tu PIN." },
+    ],
+    [
       "expo-image-picker",
       {
         photosPermission: "Cozi usa tus fotos para que elijas imágenes para tu perfil y catálogo.",
