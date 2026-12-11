@@ -4,6 +4,7 @@ import { useConvexAuth } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { setBackgroundColorAsync } from "expo-system-ui";
 import { HeroUINativeProvider, useThemeColor } from "heroui-native";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -27,8 +28,11 @@ import {
 import { ProfileProvider, useProfile } from "@/contexts/profile-context";
 import { authClient } from "@/lib/auth-client";
 import { consumeEphemeralSessionFlag } from "@/lib/remember-me";
+import { DEFAULT_PRESET_ID, getPresetById } from "@/lib/themes";
 
 import { ENV } from "../src/env";
+
+const SIGNED_OUT_BASE_COLOR = getPresetById(DEFAULT_PRESET_ID).baseColor;
 
 const convex = new ConvexReactClient(ENV.EXPO_PUBLIC_CONVEX_URL, {
   unsavedChangesWarning: false,
@@ -75,7 +79,16 @@ function RootNavigator() {
   const [hasCheckedEphemeralSession, setHasCheckedEphemeralSession] = useState(false);
   const background = useThemeColor("background");
   const foreground = useThemeColor("foreground");
-  const { isImmersive, isLight, baseColor } = useAppTheme();
+  const theme = useAppTheme();
+  // Signed out there is no user theme yet: the stored one belongs to the last account, so use the default black.
+  const isImmersive = isAuthenticated ? theme.isImmersive : true;
+  const isLight = isAuthenticated ? theme.isLight : false;
+  const baseColor = isAuthenticated ? theme.baseColor : SIGNED_OUT_BASE_COLOR;
+
+  // Android edge-to-edge system bars are transparent; the root view color shows through.
+  useEffect(() => {
+    void setBackgroundColorAsync(baseColor);
+  }, [baseColor]);
 
   useEffect(() => {
     signOutRef.current = signOut;

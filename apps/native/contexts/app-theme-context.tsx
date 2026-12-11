@@ -1,5 +1,4 @@
 import { getItemAsync, setItemAsync } from "expo-secure-store";
-import { setBackgroundColorAsync } from "expo-system-ui";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Uniwind, useUniwind } from "uniwind";
 
@@ -113,11 +112,6 @@ export const AppThemeProvider = ({ children }: { children: React.ReactNode }) =>
       "--accent-foreground": button.primaryActionText,
     });
   }, [isImmersive]);
-
-  // Android edge-to-edge system bars are transparent; the root view color shows through.
-  useEffect(() => {
-    void setBackgroundColorAsync(baseColor);
-  }, [baseColor]);
 
   const setTheme = useCallback(
     (newTheme: ThemeName) => {
