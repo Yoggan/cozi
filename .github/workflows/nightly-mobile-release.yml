@@ -272,9 +272,105 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/cozi-upload.keystore"
 
+  build-ios:
+    name: Build unsigned iPhone IPA
+    needs: [check-changes, quality-gates]
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check-changes.outputs.head_sha }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate and build the iOS app
+        working-directory: apps/native
+        shell: bash
+        env:
+          APP_VARIANT: nightly
+          # iOS needs a numeric CFBundleShortVersionString, so the nightly suffix stays Android-only.
+          APP_VERSION: "1.0.0"
+          NODE_ENV: production
+          EXPO_PUBLIC_CONVEX_URL: ${{ vars.EXPO_PUBLIC_CONVEX_URL }}
+          EXPO_PUBLIC_CONVEX_SITE_URL: ${{ vars.EXPO_PUBLIC_CONVEX_SITE_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$EXPO_PUBLIC_CONVEX_URL" || -z "$EXPO_PUBLIC_CONVEX_SITE_URL" ]]; then
+            echo "::error::Set the staging Convex repository variables described in docs/nightly-releases.md."
+            exit 1
+          fi
+
+          pnpm exec expo prebuild --platform ios --clean --no-install
+          cd ios
+          pod install
+
+          # Free personal signing does not support remote push notifications.
+          shopt -s nullglob
+          for entitlements in */*.entitlements; do
+            if /usr/libexec/PlistBuddy -c 'Print :aps-environment' "$entitlements" >/dev/null 2>&1; then
+              /usr/libexec/PlistBuddy -c 'Delete :aps-environment' "$entitlements"
+            fi
+          done
+
+          workspaces=(*.xcworkspace)
+          if [[ ${#workspaces[@]} -ne 1 ]]; then
+            echo "::error::Expected one generated iOS workspace."
+            exit 1
+          fi
+          workspace="${workspaces[0]}"
+          xcodebuild -workspace "$workspace" \
+            -scheme "${workspace%.xcworkspace}" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/cozi-ios-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package and verify IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apps=("$RUNNER_TEMP/cozi-ios-build/Build/Products/Release-iphoneos/"*.app)
+          if [[ ${#apps[@]} -ne 1 ]]; then
+            echo "::error::Expected one Release-iphoneos app bundle."
+            exit 1
+          fi
+          app="${apps[0]}"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          if [[ "$bundle_id" != com.cozi.app.nightly || ! -s "$app/main.jsbundle" ]]; then
+            echo "::error::Expected the Cozi nightly bundle ID and an embedded JavaScript bundle."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/cozi-ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/cozi-ipa/Payload/$(basename "$app")"
+          ditto -c -k --keepParent "$RUNNER_TEMP/cozi-ipa/Payload" "$RUNNER_TEMP/cozi-nightly.ipa"
+          unzip -tq "$RUNNER_TEMP/cozi-nightly.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cozi-nightly-ios
+          path: ${{ runner.temp }}/cozi-nightly.ipa
+          retention-days: 1
+          if-no-files-found: error
+
   publish-release:
     name: Publish rolling nightly release
-    needs: [check-changes, build-android]
+    needs: [check-changes, build-android, build-ios]
     if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -291,6 +387,12 @@ jobs:
           name: cozi-nightly-android
           path: ${{ runner.temp }}/release-assets
 
+      - name: Download iPhone IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cozi-nightly-ios
+          path: ${{ runner.temp }}/release-assets
+
       - name: Generate release notes
         shell: bash
         env:
@@ -303,10 +405,11 @@ jobs:
           set -euo pipefail
           APK_FILE="$RUNNER_TEMP/release-assets/cozi-nightly.apk"
           APK_SHA256="$(sha256sum "$APK_FILE" | awk '{print $1}')"
+          IPA_SHA256="$(sha256sum "$RUNNER_TEMP/release-assets/cozi-nightly.ipa" | awk '{print $1}')"
           BUILT_AT="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
           {
-            echo "## Cozi Nightly (Android)"
+            echo "## Cozi Nightly (Android + iPhone)"
             echo ""
             echo "Automated nightly build of \`apps/native\` from \`master\`."
             echo ""
@@ -318,6 +421,7 @@ jobs:
             echo "| **Commit** | \`${HEAD_SHA}\` |"
             echo "| **Built at** | ${BUILT_AT} |"
             echo "| **APK SHA-256** | \`${APK_SHA256}\` |"
+            echo "| **IPA SHA-256** (unsigned, sideload with Sideloadly) | \`${IPA_SHA256}\` |"
             echo ""
             echo "### Changes"
             echo ""
@@ -338,6 +442,7 @@ jobs:
         run: |
           set -euo pipefail
           APK_FILE="$RUNNER_TEMP/release-assets/cozi-nightly.apk"
+          IPA_FILE="$RUNNER_TEMP/release-assets/cozi-nightly.ipa"
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
 
           git tag -f nightly "$HEAD_SHA"
@@ -348,9 +453,9 @@ jobs:
               --title "Cozi Nightly (${APP_VERSION})" \
               --notes-file "$NOTES_FILE" \
               --prerelease
-            gh release upload nightly "$APK_FILE" --clobber
+            gh release upload nightly "$APK_FILE" "$IPA_FILE" --clobber
           else
-            gh release create nightly "$APK_FILE" \
+            gh release create nightly "$APK_FILE" "$IPA_FILE" \
               --title "Cozi Nightly (${APP_VERSION})" \
               --notes-file "$NOTES_FILE" \
               --prerelease
@@ -361,5 +466,6 @@ jobs:
             echo ""
             echo "- **Release**: https://github.com/${GITHUB_REPOSITORY}/releases/tag/nightly"
             echo "- **Direct APK**: https://github.com/${GITHUB_REPOSITORY}/releases/download/nightly/cozi-nightly.apk"
+            echo "- **Direct IPA**: https://github.com/${GITHUB_REPOSITORY}/releases/download/nightly/cozi-nightly.ipa"
             echo "- **Version**: \`${APP_VERSION}\`"
           } >> "$GITHUB_STEP_SUMMARY"
