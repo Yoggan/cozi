@@ -494,14 +494,23 @@ test("gana quien comprueba: el otro perfil pierde la cuenta y sus cobros sin pub
   );
 });
 
-test("«No fui yo» congela la huella y soporte la libera al resolver el caso", async () => {
+test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela para todos", async () => {
   const t = createTestBackend();
+  stubLivePey({});
 
   const ana = await createUser(t, {
     subject: "auth_freeze_ana",
     name: "Ana Pérez",
     email: "ana@cozi.test",
     handle: "ana_freeze",
+    phone: "+52 55 1234 5678",
+  });
+
+  const beto = await createUser(t, {
+    subject: "auth_freeze_beto",
+    name: "Beto Ruiz",
+    email: "beto@cozi.test",
+    handle: "beto_freeze",
   });
 
   const carla = await createUser(t, {
@@ -511,9 +520,39 @@ test("«No fui yo» congela la huella y soporte la libera al resolver el caso", 
     handle: "carla_freeze",
   });
 
+  const fingerprint = await clabeFingerprint(CLABE, FINGERPRINT_SECRET);
+
+  // Otro perfil ya comprobó esta CLABE; sus cuentas no se congelan por un botón ajeno.
+  const betoAccount = await t.mutation(internal.pey.mutations.saveBankAccount, {
+    userId: beto.userId,
+    peyBankAccountId: "ba_beto_confirmed",
+    accountType: "clabe",
+    accountNumberMasked: "•••• 5713",
+    holderName: "Beto Ruiz",
+    status: "verified",
+    clabeFingerprint: fingerprint,
+    ownership: "confirmed",
+    setDefault: true,
+  });
+
   const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
 
-  const [alert] = (await ana.client.query(api.securityAlerts.list, {})).filter(
+  expect(linked).toMatchObject({ ownership: "pending" });
+
+  // Beto sigue recibiendo antes y después del reporte de Ana.
+  const transfer = await ana.client.mutation(api.p2p.createTransfer, {
+    recipientHandle: "@beto_freeze",
+    amountCents: 10_000,
+  });
+
+  const charge = await ana.client.action(api.pey.actions.createCodiCharge, {
+    orderId: transfer.orderId,
+    method: "qr",
+  });
+
+  expect(charge).toMatchObject({ status: "pending", amountCents: 10_000 });
+
+  const alert = (await ana.client.query(api.securityAlerts.list, {})).find(
     (item) => item.kind === "account_linked",
   );
 
@@ -525,33 +564,25 @@ test("«No fui yo» congela la huella y soporte la libera al resolver el caso", 
     alertId: alert._id,
   });
 
-  expect(reaction).toMatchObject({ ok: true, frozen: true, sessionsRevoked: false });
+  expect(reaction).toMatchObject({ ok: true, frozen: false, sessionsRevoked: false });
   expect(reaction.supportCaseId).toEqual(expect.any(String));
 
-  const [frozen] = await ana.client.query(api.users.listBankAccounts, {});
-  expect(frozen).toMatchObject({
+  const [removed] = await ana.client.query(api.users.listBankAccounts, {});
+  expect(removed).toMatchObject({
     _id: linked.bankAccountId,
     status: "disabled",
-    removedReason: "frozen",
-    frozen: true,
+    removedReason: "not_me",
+    frozen: false,
   });
 
-  await expect(
-    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
-  ).rejects.toThrow("bloqueada por seguridad");
-
-  // Tampoco puede recibir: ya no hay cuenta activa hacia dónde mandar el dinero.
-  const transfer = await carla.client.mutation(api.p2p.createTransfer, {
-    recipientHandle: "@ana_freeze",
-    amountCents: 10_000,
+  // La cuenta del otro perfil sigue recibiendo: no se congeló la huella.
+  const betoAccounts = await beto.client.query(api.users.listBankAccounts, {});
+  expect(betoAccounts.find((account) => account._id === betoAccount.bankAccountId)).toMatchObject({
+    status: "verified",
+    ownership: "confirmed",
+    removedReason: null,
+    isActive: true,
   });
-
-  await expect(
-    carla.client.action(api.pey.actions.createCodiCharge, {
-      orderId: transfer.orderId,
-      method: "qr",
-    }),
-  ).rejects.toThrow("aún no puede recibir");
 
   const caseId = reaction.supportCaseId;
 
@@ -559,33 +590,77 @@ test("«No fui yo» congela la huella y soporte la libera al resolver el caso", 
     throw new Error("No se abrió el caso de soporte");
   }
 
-  const resolved = await t.mutation(internal.pey.ownership.resolveClabeSupportCase, {
-    caseId,
-    decision: "claimant",
+  const supportCase = await t.run(async (ctx) => await ctx.db.get(caseId));
+  expect(supportCase).toMatchObject({
+    claimantUserId: beto.userId,
+    claimantBankAccountId: betoAccount.bankAccountId,
+    disputedUserId: ana.userId,
+    disputedBankAccountId: linked.bankAccountId,
   });
 
-  expect(resolved).toMatchObject({ resolved: true, bankAccountId: linked.bankAccountId });
+  // Mientras el caso está abierto, nadie nuevo puede vincular esa CLABE.
+  await expect(
+    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
+  ).rejects.toThrow("No pudimos vincular esta cuenta");
 
-  const [restored] = await ana.client.query(api.users.listBankAccounts, {});
-  expect(restored).toMatchObject({ status: "verified", ownership: "confirmed", frozen: false });
+  // Quien ya tiene esa cuenta en su perfil sí puede reabrirla sin ver el error genérico.
+  const betoRelink = await linkReceivingClabe(beto.client, {
+    clabe: CLABE,
+    holderName: "Beto Ruiz",
+  });
 
-  // La huella liberada se puede volver a vincular.
+  expect(betoRelink.bankAccountId).toBe(betoAccount.bankAccountId);
+
+  // Soporte decide congelar para todos: ahí sí se desactivan todas las cuentas.
+  const frozen = await t.mutation(internal.pey.ownership.freezeClabeForEveryone, { caseId });
+  expect(frozen).toMatchObject({ frozen: true });
+  // La cuenta de Ana ya estaba quitada; solo la de Beto se quita y se avisa aquí.
+  expect(frozen.removedAccounts).toBe(1);
+
+  const betoAfterFreeze = await beto.client.query(api.users.listBankAccounts, {});
+  expect(
+    betoAfterFreeze.find((account) => account._id === betoAccount.bankAccountId),
+  ).toMatchObject({
+    status: "disabled",
+    removedReason: "frozen",
+    frozen: true,
+  });
+
+  // Aviso "Quitamos la cuenta" para el perfil afectado, una sola vez.
+  const betoAlerts = await beto.client.query(api.securityAlerts.list, {});
+  expect(betoAlerts.filter((item) => item.kind === "account_removed")).toHaveLength(1);
+
+  await expect(
+    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
+  ).rejects.toThrow("No pudimos vincular esta cuenta");
+
+  // "A ninguno" libera la CLABE: las cuentas quedan quitadas pero se puede volver a vincular.
+  const resolved = await t.action(internal.pey.ownership.resolveClabeSupportCase, {
+    caseId,
+    decision: "none",
+  });
+
+  expect(resolved).toMatchObject({ resolved: true });
+
   const relinked = await linkReceivingClabe(carla.client, {
     clabe: CLABE,
     holderName: "Carla Núñez",
   });
 
-  expect(relinked.ownership).toBe("confirmed");
+  expect(relinked).toMatchObject({ ownership: "pending" });
+  expect(relinked.bankAccountId).not.toBe(linked.bankAccountId);
 });
 
-test("«No lo reconozco» congela la CLABE para todos y sin decisión sigue bloqueada", async () => {
+test("«No lo reconozco» solo bloquea la cuenta de quien lo reporta; soporte congela y libera", async () => {
   const t = createTestBackend();
+  stubLivePey({});
 
   const ana = await createUser(t, {
     subject: "auth_dispute_ana",
     name: "Ana Pérez",
     email: "ana@cozi.test",
     handle: "ana_dispute",
+    phone: "+52 55 1111 1111",
   });
 
   const beto = await createUser(t, {
@@ -593,6 +668,7 @@ test("«No lo reconozco» congela la CLABE para todos y sin decisión sigue bloq
     name: "Beto Ruiz",
     email: "beto@cozi.test",
     handle: "beto_dispute",
+    phone: "+52 55 2222 2222",
   });
 
   const carla = await createUser(t, {
@@ -600,14 +676,35 @@ test("«No lo reconozco» congela la CLABE para todos y sin decisión sigue bloq
     name: "Carla Núñez",
     email: "carla@cozi.test",
     handle: "carla_dispute",
+    phone: "+52 55 3333 3333",
   });
 
-  await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const anaAccount = await linkReceivingClabe(ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
+  const anaCheck = await latestCheck(t, anaAccount.bankAccountId);
+
+  if (!anaCheck) {
+    throw new Error("No se creó el intento de Ana");
+  }
+
+  await ownershipWebhook(t, { checkId: anaCheck._id, payerClabe: CLABE });
 
   const betoAccount = await linkReceivingClabe(beto.client, {
     clabe: CLABE,
     holderName: "Beto Ruiz",
   });
+
+  const betoCheck = await latestCheck(t, betoAccount.bankAccountId);
+
+  if (!betoCheck) {
+    throw new Error("No se creó el intento de Beto");
+  }
+
+  const claimed = await ownershipWebhook(t, { checkId: betoCheck._id, payerClabe: CLABE });
+  expect(claimed).toMatchObject({ status: 200, body: { outcome: "matched" } });
 
   const removed = (await ana.client.query(api.securityAlerts.list, {})).find(
     (item) => item.kind === "account_removed",
@@ -621,27 +718,75 @@ test("«No lo reconozco» congela la CLABE para todos y sin decisión sigue bloq
     alertId: removed._id,
   });
 
-  expect(reaction).toMatchObject({ ok: true, frozen: true });
+  expect(reaction).toMatchObject({ ok: true, frozen: false });
   expect(reaction.supportCaseId).toEqual(expect.any(String));
 
+  // El otro perfil conserva la cuenta y sigue recibiendo.
   const betoAccounts = await beto.client.query(api.users.listBankAccounts, {});
   expect(betoAccounts.find((account) => account._id === betoAccount.bankAccountId)).toMatchObject({
-    status: "disabled",
-    frozen: true,
+    status: "verified",
+    ownership: "confirmed",
+    isActive: true,
   });
+
+  const transfer = await ana.client.mutation(api.p2p.createTransfer, {
+    recipientHandle: "@beto_dispute",
+    amountCents: 9000,
+  });
+
+  const charge = await ana.client.action(api.pey.actions.createCodiCharge, {
+    orderId: transfer.orderId,
+    method: "qr",
+  });
+
+  expect(charge).toMatchObject({ status: "pending", amountCents: 9000 });
 
   await expect(
     linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
-  ).rejects.toThrow("bloqueada por seguridad");
+  ).rejects.toThrow("No pudimos vincular esta cuenta");
 
-  await t.mutation(internal.pey.ownership.resolveClabeSupportCase, {
-    caseId: reaction.supportCaseId,
-    decision: "none",
+  const caseId = reaction.supportCaseId;
+
+  if (!caseId) {
+    throw new Error("No se abrió el caso de soporte");
+  }
+
+  const supportCase = await t.run(async (ctx) => await ctx.db.get(caseId));
+  expect(supportCase).toMatchObject({
+    claimantUserId: beto.userId,
+    disputedUserId: ana.userId,
   });
 
-  await expect(
-    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
-  ).rejects.toThrow("bloqueada por seguridad");
+  await t.mutation(internal.pey.ownership.freezeClabeForEveryone, { caseId });
+
+  const betoAfterFreeze = await beto.client.query(api.users.listBankAccounts, {});
+  expect(
+    betoAfterFreeze.find((account) => account._id === betoAccount.bankAccountId),
+  ).toMatchObject({ status: "disabled", removedReason: "frozen", frozen: true });
+
+  // Soporte le da la CLABE al otro perfil: Pey la reporta activa, así que vuelve a recibir.
+  const resolved = await t.action(internal.pey.ownership.resolveClabeSupportCase, {
+    caseId,
+    decision: "claimant",
+  });
+
+  expect(resolved).toMatchObject({ resolved: true });
+
+  const betoRestored = await beto.client.query(api.users.listBankAccounts, {});
+  expect(betoRestored.find((account) => account._id === betoAccount.bankAccountId)).toMatchObject({
+    status: "verified",
+    ownership: "confirmed",
+    removedReason: null,
+    frozen: false,
+    isActive: true,
+  });
+
+  const relinked = await linkReceivingClabe(carla.client, {
+    clabe: CLABE,
+    holderName: "Carla Núñez",
+  });
+
+  expect(relinked).toMatchObject({ ownership: "pending" });
 });
 
 test("una cuenta heredada sin microcobro sigue recibiendo", async () => {

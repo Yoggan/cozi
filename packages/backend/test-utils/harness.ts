@@ -97,6 +97,7 @@ export interface PeyTestWebhookPayload {
     status?: string;
     amount?: number;
     currency?: string;
+    numRef?: string;
     metadata?: {
       clabe?: string;
       externalMetadata?: Record<string, string>;
