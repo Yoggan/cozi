@@ -651,6 +651,13 @@ async function startOwnershipCheckForAccount(
     );
   }
 
+  const payerPhone =
+    args.method === "push" ? nationalPhone(args.payerPhone ?? viewer.phone) : undefined;
+
+  if (args.method === "push" && !payerPhone) {
+    throw new ConvexError("Escribe el celular de 10 dígitos que tienes activo en CoDi");
+  }
+
   const begun = await ctx.runMutation(internal.pey.ownership.beginOwnershipCheck, {
     bankAccountId: account._id,
     userId: viewer._id,
@@ -673,13 +680,6 @@ async function startOwnershipCheckForAccount(
 
   if (begun.existing) {
     return toOwnershipHandle(begun.check, true, "pending");
-  }
-
-  const payerPhone =
-    args.method === "push" ? nationalPhone(args.payerPhone ?? viewer.phone) : undefined;
-
-  if (args.method === "push" && !payerPhone) {
-    throw new ConvexError("Escribe el celular de 10 dígitos que tienes activo en CoDi");
   }
 
   try {

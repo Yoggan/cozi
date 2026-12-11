@@ -209,8 +209,11 @@ export const beginOwnershipCheck = internalMutation({
       }
 
       const live = (check.expiresAt ?? check.createdAt + reuseWindowMs(check.method)) > now;
+      // Sin referencia de Pey el código nunca se mostró o el push no consta enviado:
+      // se abandona en lugar de devolver un intento vacío.
+      const reachable = Boolean(check.peyReference || check.peyTransactionId);
 
-      if (check.method === args.method && live) {
+      if (check.method === args.method && live && reachable) {
         return { existing: true as const, check };
       }
 

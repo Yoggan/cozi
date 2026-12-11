@@ -540,6 +540,19 @@ test("«No fui yo» congela la huella y soporte la libera al resolver el caso", 
     linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
   ).rejects.toThrow("bloqueada por seguridad");
 
+  // Tampoco puede recibir: ya no hay cuenta activa hacia dónde mandar el dinero.
+  const transfer = await carla.client.mutation(api.p2p.createTransfer, {
+    recipientHandle: "@ana_freeze",
+    amountCents: 10_000,
+  });
+
+  await expect(
+    carla.client.action(api.pey.actions.createCodiCharge, {
+      orderId: transfer.orderId,
+      method: "qr",
+    }),
+  ).rejects.toThrow("aún no puede recibir");
+
   const caseId = reaction.supportCaseId;
 
   if (!caseId) {
