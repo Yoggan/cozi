@@ -144,11 +144,14 @@ These Pey behaviors are undocumented and must be answered before the pilot trust
 A new CLABE therefore starts with `ownership: "pending"` and cannot receive money until it is confirmed. Confirmation is a real CoDi charge of **$0.01 MXN** that the person must pay _from the CLABE they captured_.
 
 - **Destination.** If `COZI_BILLING_PEY_BANK_ACCOUNT_ID` is set, the check passes it as `bankAccountId` (same account that receives "Cozi negocios" invoices). If it is not set, the charge is sent without `bankAccountId`: Pey deposits it into the CoDi account linked to the API key, which is Cozi's. The check never fails for a missing billing account id.
-- **Method.** Push CoDi by default to the profile phone (or a typed phone). If the push does not arrive, the person can request the QR. `POST /codi/qr` and `POST /codi/pn` carry `externalMetadata: { purpose: "clabe_ownership", checkId }`; it comes back in the payment's `metadata.externalMetadata`.
-- **Settlement.** The payer's real CLABE arrives in `metadata.clabe` of `codi.qr.payment_received`, `codi.pn.payment_received` and `GET /transaction/codi/qr/:id`. Cozi compares it with the CLABE of the account (`GET /bank-account/:id`) through `clabeMatches` (normalizes to 18 digits). The amount must be exactly 1 centavo.
-- **Outcomes.** Match → `ownership: "confirmed"` (and the account may receive). Mismatch → the attempt is `mismatched` and the account accumulates a failed attempt. The third failure sets `ownership: "rejected"` and the account must be captured again. Pending, rejected, disabled and frozen accounts never receive. Legacy accounts (`ownership` absent) are treated as already confirmed and keep receiving; only the backfill adds their fingerprint.
-- **Paths.** (1) the signed webhook in `convex/http.ts`, resolved **before** the normal payment reconciliation and always answered with 200 so Pey does not retry a wrong-payer payment forever; (2) `pey.actions.confirmBankOwnershipPayment` ("ya pagué"), which asks Pey and applies the same result.
-- **Idempotency.** Webhook deliveries are deduplicated by event id in `peyWebhookEvents`, and `settleOwnershipCheck` only acts while the attempt is still `pending`, in the same transaction. A duplicate delivery or a webhook racing "ya pagué" cannot confirm twice or add two failures.
+- **Method.** Push CoDi by default to the profile phone (or a typed phone). If the push does not arrive, the person can request the QR. `POST /codi/qr` and `POST /codi/pn` carry `externalMetadata: { purpose: "clabe_ownership", checkId }`; it comes back in the payment's `metadata.externalMetadata`. The `numRef` sent to Pey is stored on the attempt, so a webhook without `externalMetadata` is still resolved by `numRef` or by the Pey reference.
+- **One live charge per method.** `startBankOwnershipCheck` reuses the published attempt of the requested method while its window is open (15 min for push, 10 min for QR). A push whose send was ambiguous (no Pey reference) keeps the window blocked: a retry answers "Ya te enviamos un aviso. Espera N minutos o usa el QR" instead of creating a second charge. The pending row is written inside the mutation before calling Pey, so two simultaneous taps serialize.
+- **Changing method.** Switching push ↔ QR never abandons the published attempt: it can still be paid. A matching payment to **any** non-terminal attempt of the account (even one already `abandoned`, while the account is still `pending`) confirms the account and closes every other live attempt. A mismatch adds one failed attempt per attempt.
+- **Settlement.** The payer's real CLABE arrives in `metadata.clabe` of `codi.qr.payment_received`, `codi.pn.payment_received` and `GET /transaction/codi/qr/:id`. Cozi compares it with the CLABE of the account (`GET /bank-account/:id`) through `clabeMatches` (normalizes to 18 digits). Only a **successful** payment of **exactly 1 centavo** with a payer CLABE can confirm. "Ya pagué" checks every live attempt: transaction id, QR history or `GET /transaction/bank-account/:id` for push (never the QR endpoint with a push id).
+- **Outcomes.** Match → `ownership: "confirmed"` (and the account may receive). Mismatch → the attempt is `mismatched` and the account accumulates a failed attempt. The third failure sets `ownership: "rejected"` and the account must be captured again. Pending, rejected, disabled, removed and frozen accounts never receive. Legacy accounts (`ownership` absent) are treated as already confirmed and keep receiving; only the backfill adds their fingerprint.
+- **Paths.** (1) the signed webhook in `convex/http.ts`, resolved **before** the normal payment reconciliation. It answers 500 when Pey cannot be queried or the mutation fails, so Pey retries; deterministic outcomes (match, mismatch, unknown, missing payer CLABE, wrong amount) answer 200 and are never retried. (2) `pey.actions.confirmBankOwnershipPayment` ("ya pagué"), which asks Pey and applies the same result.
+- **Unresolved payments.** A successful-looking payment without a verified 1-cent amount or without the payer CLABE is recorded on the attempt (`unresolvedPaymentAt` and reason) and listed for support with `pey/ownership:listUnresolvedOwnershipPayments` (paginated). It never silently confirms.
+- **Idempotency.** Webhook deliveries are deduplicated by event id in `peyWebhookEvents`, and `settleOwnershipCheck` only acts in the transaction that settles the attempt. Two different event ids for the same payment, or a webhook racing "ya pagué", cannot confirm twice or add two failures.
 - **Mock.** With `PEY_MODE=mock` the microcobro is approved without calling Pey. The fingerprint uses a fixed test secret when `CLABE_FINGERPRINT_SECRET` is absent.
 
 ### Privacy
@@ -157,22 +160,26 @@ The full CLABE only exists in the action's memory. Convex stores the masked acco
 
 ### Disputes: who gets the CLABE
 
-When a CLABE is confirmed, `claimClabeFingerprint` looks for other non-disabled accounts with the same fingerprint that belong to **other users**. Those lose the account: they are marked `disabled` with `removedReason: "claimed_elsewhere"`, their default account is recalculated and their unpublished payment attempts (a QR with no Pey reference) are closed. Published CoDi QRs and pushes cannot be cancelled because Pey exposes no cancellation API; they keep reconciling and are a support matter. The losing profile gets an in-app alert ("No lo reconozco", email and push). The winning account is not required to have been first; proving ownership wins.
+When a CLABE is confirmed, `claimClabeFingerprint` looks for other active accounts with the same fingerprint that belong to **other users**. Those lose the account: they are marked `disabled` with `removedReason: "claimed_elsewhere"`, their default account is recalculated and their unpublished payment attempts (a QR with no Pey reference) are closed. Accounts already removed or frozen are skipped, so a second alert is never created for the same removal. Published CoDi QRs and pushes cannot be cancelled because Pey exposes no cancellation API; they keep reconciling and are a support matter. The losing profile gets an in-app alert ("No lo reconozco", email and push). The winning account is not required to have been first; proving ownership wins.
 
-`linkBankAccount` no longer blocks a CLABE just because another profile registered it first (Pey returns a new bank-account id for every registration of the same CLABE). The old `by_pey_account` check still covers retries with the same provider id.
+`linkBankAccount` no longer blocks a CLABE just because another profile registered it first (Pey returns a new bank-account id for every registration of the same CLABE). The old `by_pey_account` check still covers retries with the same provider id. Removed and frozen rows are never reused as "already linked": the real owner gets a new row, verifies it and the claim rule applies.
 
 ### Freezing a CLABE and support cases
 
-- **"No fui yo"** on the account-linked alert: disables the account, freezes the fingerprint (`clabeFreezes`), opens a `clabeSupportCases` row and revokes the user's other Better Auth sessions (the current one stays).
-- **"No lo reconozco"** on the account-removed alert: freezes the fingerprint for everyone, opens a case with both parties and disables every account with that fingerprint.
-- While frozen, no one can link or confirm that CLABE and no account with it can receive.
-- Support resolves a case from the Convex dashboard with the internal mutation `pey/ownership:resolveClabeSupportCase`:
+- **"No fui yo"** on the account-linked alert: removes and blocks **only the account of the person who taps the button**, opens a `clabeSupportCases` row and revokes that user's other Better Auth sessions (the current one stays). It does **not** freeze the fingerprint: confirmed accounts of other profiles with the same CLABE keep receiving.
+- **"No lo reconozco"** on the account-removed alert: keeps that user's account removed and blocked and opens a case. It does **not** freeze the fingerprint for everyone either.
+- **Open case = link block.** While a case is open, nobody new can link or verify that CLABE (the fingerprint is reserved for the dispute). Receiving is not blocked: the confirmed account of the other profile keeps receiving. `linkBankAccount` answers the same generic linking error as any failed link (`No pudimos vincular esta cuenta…`) so it does not reveal the dispute; a user who already has that account in their profile still gets their existing row.
+- **Counterpart.** If a confirmed account of another user has the same fingerprint, the open case records that user as the counterpart (`claimantUserId` when the reporter's account is the suspect one, `disputedUserId` when the reporter was removed). If there is none, the case has a single party and decisions that require the absent party are rejected.
+- **Support freezes for everyone.** From a case, support runs `pey/ownership:freezeClabeForEveryone '{"caseId":"<id>"}'`. It disables every account with that fingerprint and sends each affected owner an `account_removed` alert in the app, push and email (once per account). The case stays open for the final decision.
+- **Resolution.** Support resolves from the Convex dashboard with the internal action `pey/ownership:resolveClabeSupportCase`:
 
 ```json
 { "caseId": "<clabeSupportCases id>", "decision": "claimant" }
 ```
 
-`decision` is `"claimant"`, `"disputed"` or `"none"`. Granting it to a party reactivates that account (`verified` + `confirmed`) and releases the freeze; `"none"` keeps the CLABE frozen. All open cases for the fingerprint are resolved together; `resolvedBy` is an optional free-form note.
+`decision` is `"claimant"`, `"disputed"` or `"none"`. Granting it to a party reactivates **all** of that user's accounts with the fingerprint (`ownership: "confirmed"`); an account is `verified` only when Pey reports it `ACTIVE` (`GET /bank-account/:id`), otherwise its status follows Pey (pending/rejected/disabled). The freeze is released. `"none"` leaves the involved accounts removed but releases the fingerprint so the real owner can link and verify it again. All open cases for the fingerprint are resolved together; `resolvedBy` is an optional free-form note.
+
+- **Sessions.** "No fui yo" revokes the other Better Auth sessions but Convex JWTs already issued to those sessions stay valid until they expire (15 minutes by default). The account block is immediate; the token expiry is the backstop.
 
 ### Backfill of legacy fingerprints
 
@@ -184,16 +191,45 @@ pnpm --filter @cozi/backend exec convex run pey/ownership:backfillClabeFingerpri
 
 Run it once after deploying the schema. Until an account is backfilled, another profile cannot be detected as sharing that CLABE, but the account keeps receiving as before.
 
+After storing a fingerprint, the backfill applies the same rules as a new link: if the fingerprint is frozen globally the account is removed as `frozen`; if another profile already has a `confirmed` account with that fingerprint, the inherited account loses (`claimed_elsewhere`) and its owner gets the `account_removed` alert. The action returns `failedBankAccountIds` and reports `done: false` when any account could not be read from Pey, so a partial run is visible instead of looking clean.
+
+### API for the apps
+
+`users.listBankAccounts` and `businesses.listBankAccounts` (both built on `summarizeAccounts`) include, per account:
+
+```ts
+ownershipCheck: {
+  checkId: Id<"bankOwnershipChecks">;
+  method: "codi_qr" | "codi_push";
+  status: "pending";
+  qrString: string | null;
+  qrImageUrl: string | null;
+  deepLink: string | null;
+  expiresAt: number | null;
+} | null
+```
+
+It is the most recent live attempt of the account, so opening the screen resumes the same microcobro without creating another one. `frozen` is `true` when `removedReason === "frozen"`. A removed or frozen account is listed with `removedReason`/`frozen` and `canActivate: false`.
+
+Behavior changes for the clients:
+
+- `linkBankAccount` answers the generic `No pudimos vincular esta cuenta. Revisa los datos o contacta a soporte.` for a blocked or disputed CLABE unless the user already has that account in their profile.
+- `startBankOwnershipCheck` may answer `Ya te enviamos un aviso. Espera N minutos o usa el QR.` while an ambiguous push is still inside its window, and `No podemos comprobar esta cuenta en este momento. Contacta a soporte.` while a support case is open. A published attempt of the same method is returned with `reused: true`.
+- `confirmBankOwnershipPayment` reports `unresolvedPayment: true` when Pey showed a payment that could not be verified (amount ≠ 1 cent or missing payer CLABE); it never confirms it.
+- "No fui yo" and "No lo reconozco" still return `{ ok, supportCaseId, sessionsRevoked }`; `frozen` is now `false` because the fingerprint is not frozen globally. Only support can freeze it for everyone.
+
 ### Alerts API
 
 Security alerts live in `securityAlerts` and are available to both apps:
 
-- `securityAlerts.list` — the caller's non-dismissed alerts, newest first, with `kind` (`account_linked` / `account_removed`), `masked`, `handled`, `removedReason`, `frozen`, `ownership`, Spanish `title`/`body` and `actionLabel`.
-- `securityAlerts.dismiss` — hides an alert.
+- `securityAlerts.list` — the caller's non-dismissed alerts, newest first (dismissed rows are skipped while scanning, so they cannot hide pending alerts), with `kind` (`account_linked` / `account_removed`), `masked`, `handled`, `removedReason`, `frozen`, `ownership`, Spanish `title`/`body` and `actionLabel`.
+- `securityAlerts.dismiss` — hides an alert in the app only. It does not cancel the push or the email of a security alert.
 - `securityAlerts.markAccountLinkedNotMe` — "No fui yo".
 - `securityAlerts.markAccountRemovedNotRecognized` — "No lo reconozco".
 
 Every function derives the user from the identity; nobody can read or act on another user's alerts.
+
+The security alert email uses `PASSWORD_RESET_EMAIL_FROM` as sender and falls back to `WAITLIST_EMAIL_FROM`; when neither is configured it logs a warning and skips the email (the in-app alert and push still go out).
 
 ## Changelog Highlights
 
