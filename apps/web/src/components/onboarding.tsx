@@ -54,7 +54,7 @@ function AccountStep({ profile }: { profile: Profile }) {
   return (
     <Page
       title="Vincula tu cuenta"
-      subtitle="Agrega tu CLABE o tarjeta de débito una sola vez para recibir pagos con CoDi, sin comisiones."
+      subtitle="Agrega tu CLABE una sola vez para recibir pagos con CoDi, sin comisiones. Puedes comprobarla ahora o después."
     >
       <BankAccounts />
       {(profile.hasReceivingAccount || profile.hasPendingBankAccount) && (

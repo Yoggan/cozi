@@ -1,19 +1,15 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
-import { CaretDownIcon } from "@phosphor-icons/react";
+import { Button } from "@cozi/ui/components/button";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import BankOwnership from "@/components/bank-ownership";
+import type { OwnershipTarget } from "@/components/bank-ownership";
 import { Empty, Field, Form, Loading, field } from "@/components/cozi";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { dateTime } from "@/lib/cozi";
-
-const bankStatus = {
-  pending: "En validación",
-  verified: "Verificada",
-  rejected: "Rechazada",
-  disabled: "Desactivada",
-};
 
 export default function BankAccounts({ businessId }: { businessId?: Id<"businesses"> }) {
   const personal = useQuery(api.users.listBankAccounts, businessId ? "skip" : {});
@@ -22,19 +18,46 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
   const linkBankAccount = useAction(api.pey.actions.linkBankAccount);
   const refreshBankAccount = useAction(api.pey.actions.refreshBankAccount);
   const setActiveBankAccount = useMutation(api.users.setActiveBankAccount);
-  const [accountType, setAccountType] = useState<"clabe" | "card">("clabe");
   const [formVersion, setFormVersion] = useState(0);
-  const clabe = accountType === "clabe";
+  const [target, setTarget] = useState<OwnershipTarget | null>(null);
+  const formId = businessId ? "vincular-cuenta-negocio" : "vincular-cuenta";
+
+  function resetLinkForm() {
+    setFormVersion((version) => version + 1);
+    window.setTimeout(() => {
+      const form = document.getElementById(formId);
+      form?.scrollIntoView({ behavior: "smooth", block: "center" });
+      form?.querySelector<HTMLInputElement>("input")?.focus();
+    });
+  }
+
+  const targetAccount = accounts?.find((account) => account._id === target?.bankAccountId);
 
   return (
     <section className="stack">
+      {target && (
+        <BankOwnership
+          target={target}
+          ownership={targetAccount?.ownership ?? target.check?.ownership ?? null}
+          onClose={() => {
+            setTarget(null);
+            toast.info("Puedes comprobarla después desde tu cuenta.");
+          }}
+          onRecapture={() => {
+            setTarget(null);
+            resetLinkForm();
+          }}
+        />
+      )}
       {accounts && accounts.length > 0 && (
         <p className="text-sm text-muted-foreground">
           {accounts.some((account) => account.isActive)
             ? "Tus cobros se depositan en tu cuenta activa."
             : accounts.some((account) => account.status === "pending")
               ? "Tendrás una cuenta activa en cuanto Banxico verifique tu cuenta."
-              : "Vincula una cuenta para recibir tus cobros."}
+              : accounts.some((account) => account.ownership === "pending")
+                ? "Comprueba tu cuenta para empezar a recibir pagos."
+                : "Vincula una cuenta para recibir tus cobros."}
         </p>
       )}
       {!accounts ? (
@@ -43,119 +66,157 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
         <Empty>Todavía no has vinculado una cuenta bancaria.</Empty>
       ) : (
         <ul className="stack">
-          {accounts.map((account) => (
-            <li
-              key={account._id}
-              className={`panel space-y-3 ${account.isActive ? "ring-2 ring-success" : ""}`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-bold tabular-nums">
-                    {account.institution ?? (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
-                    {account.accountNumberMasked}
+          {accounts.map((account) => {
+            const state = bankAccountState(account);
+
+            return (
+              <li
+                key={account._id}
+                className={`panel space-y-3 ${account.isActive ? "ring-2 ring-success" : ""}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold tabular-nums">
+                      {account.institution ??
+                        (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
+                      {account.accountNumberMasked}
+                    </p>
+                    <p className="text-sm text-muted-foreground">{account.holderName}</p>
+                  </div>
+                  <p
+                    className={
+                      account.isActive ? "font-semibold text-success" : "text-muted-foreground"
+                    }
+                  >
+                    {state.label}
                   </p>
-                  <p className="text-sm text-muted-foreground">{account.holderName}</p>
                 </div>
-                <p
-                  className={
-                    account.isActive ? "font-semibold text-success" : "text-muted-foreground"
-                  }
-                >
-                  {account.isActive ? "Activa" : bankStatus[account.status]}
-                </p>
-              </div>
-              {account.isActive && (
-                <p className="text-sm font-semibold text-success">Aquí recibes tus pagos</p>
-              )}
-              {account.canActivate && (
-                <Form
-                  className="max-w-xs"
-                  submit="Usar como cuenta activa"
-                  variant="secondary"
-                  fallback="No pudimos cambiar tu cuenta activa."
-                  onSubmit={async () => {
-                    await setActiveBankAccount({ bankAccountId: account._id });
-                    toast.success(`Tus nuevos cobros llegarán a ${account.accountNumberMasked}`);
-                  }}
-                />
-              )}
-              {account.status === "pending" && (
-                <p className="text-sm text-muted-foreground">
-                  Banxico suele validar tu cuenta en 1 a 5 días hábiles.
-                </p>
-              )}
-              {account.errorMessage && (
-                <p className="text-sm text-destructive">{account.errorMessage}</p>
-              )}
-              {account.lastCheckedAt && (
-                <p className="text-sm text-muted-foreground">
-                  Última consulta · {dateTime(account.lastCheckedAt)}
-                </p>
-              )}
-              {account.status === "pending" && (
-                <Form
-                  className="max-w-xs"
-                  submit="Actualizar estado"
-                  variant="secondary"
-                  fallback="No pudimos consultar el estado de tu cuenta."
-                  onSubmit={async () => {
-                    const result = await refreshBankAccount({ bankAccountId: account._id });
-                    toast.info(bankStatus[result.status]);
-                  }}
-                />
-              )}
-            </li>
-          ))}
+                {account.isActive && (
+                  <p className="text-sm font-semibold text-success">Aquí recibes tus pagos</p>
+                )}
+                {state.detail && <p className="text-sm text-muted-foreground">{state.detail}</p>}
+                {account.ownership === "pending" && account.ownershipLastMismatch && (
+                  <p className="text-sm text-muted-foreground">
+                    {3 - account.ownershipAttempts === 1
+                      ? "Te queda 1 intento de 3."
+                      : `Te quedan ${3 - account.ownershipAttempts} intentos de 3.`}
+                  </p>
+                )}
+                {state.canCheck && (
+                  <Button
+                    onClick={() =>
+                      setTarget({
+                        bankAccountId: account._id,
+                        masked: account.accountNumberMasked,
+                        check: null,
+                        canCheck: true,
+                      })
+                    }
+                  >
+                    Comprobar
+                  </Button>
+                )}
+                {state.canRecapture && (
+                  <Button variant="secondary" onClick={resetLinkForm}>
+                    Capturar otra cuenta
+                  </Button>
+                )}
+                {account.canActivate && (
+                  <Form
+                    className="max-w-xs"
+                    submit="Usar como cuenta activa"
+                    variant="secondary"
+                    fallback="No pudimos cambiar tu cuenta activa."
+                    onSubmit={async () => {
+                      await setActiveBankAccount({ bankAccountId: account._id });
+                      toast.success(`Tus nuevos cobros llegarán a ${account.accountNumberMasked}`);
+                    }}
+                  />
+                )}
+                {state.canRefresh && (
+                  <p className="text-sm text-muted-foreground">
+                    Banxico suele validar tu cuenta en 1 a 5 días hábiles.
+                  </p>
+                )}
+                {account.errorMessage && (
+                  <p className="text-sm text-destructive">{account.errorMessage}</p>
+                )}
+                {account.lastCheckedAt && (
+                  <p className="text-sm text-muted-foreground">
+                    Última consulta · {dateTime(account.lastCheckedAt)}
+                  </p>
+                )}
+                {state.canRefresh && (
+                  <Form
+                    className="max-w-xs"
+                    submit="Actualizar estado"
+                    variant="secondary"
+                    fallback="No pudimos consultar el estado de tu cuenta."
+                    onSubmit={async () => {
+                      const result = await refreshBankAccount({ bankAccountId: account._id });
+                      toast.info(bankAccountState({ ...account, status: result.status }).label);
+                    }}
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <Form
         key={formVersion}
-        id={businessId ? "vincular-cuenta" : undefined}
+        id={formId}
         submit="Vincular cuenta"
         fallback="No pudimos vincular tu cuenta. Revisa los datos e intenta de nuevo."
         onSubmit={async (data) => {
+          const digits = field(data, "accountNumber").replaceAll(/[\s-]/g, "");
+
+          // El paso previo de verificación por SMS (PR 2) se inserta aquí, antes de
+          // guardar en Pey, sin tocar la validación ni el flujo de comprobación.
           const result = await linkBankAccount({
-            accountType,
-            accountNumber: field(data, "accountNumber"),
+            accountType: "clabe",
+            accountNumber: digits,
             holderName: field(data, "holderName"),
             businessId,
             setDefault: true,
           });
 
           setFormVersion((version) => version + 1);
-          toast.info(
-            result.status === "verified"
-              ? "Tu cuenta está activa"
-              : `Cuenta vinculada · ${bankStatus[result.status]}`,
-          );
+
+          if (result.ownership === "confirmed") {
+            setTarget(null);
+            toast.success("Tu cuenta está lista para recibir dinero");
+
+            return;
+          }
+
+          setTarget({
+            bankAccountId: result.bankAccountId,
+            masked: `•••• ${digits.slice(-4)}`,
+            check: result.ownershipCheck,
+            canCheck: result.status === "verified",
+            error:
+              result.ownershipCheckError ??
+              (result.status === "verified"
+                ? null
+                : result.status === "pending"
+                  ? "Tu cuenta está en proceso con Banxico. Podrás comprobarla cuando esté activa."
+                  : "Banxico no activó esta cuenta. Captúrala de nuevo."),
+          });
+          toast.info(result.reused ? "Esa CLABE ya estaba vinculada" : "Cuenta vinculada");
         }}
       >
-        <label className="field">
-          Tipo de cuenta
-          <span className="relative block">
-            <select
-              className="field-control appearance-none pe-11 forced-colors:appearance-auto"
-              value={accountType}
-              onChange={(event) => setAccountType(event.target.value === "card" ? "card" : "clabe")}
-            >
-              <option value="clabe">CLABE</option>
-              <option value="card">Tarjeta de débito</option>
-            </select>
-            <CaretDownIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute end-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground forced-colors:hidden"
-            />
-          </span>
-        </label>
+        <p className="text-sm font-normal text-muted-foreground">
+          Por ahora solo puedes vincular una CLABE. Las tarjetas que ya tengas siguen funcionando.
+        </p>
         <Field
-          key={accountType}
           name="accountNumber"
           required
-          label={clabe ? "CLABE de 18 dígitos" : "Número de tarjeta de débito"}
+          label="CLABE de 18 dígitos"
           inputMode="numeric"
           autoComplete="off"
-          pattern={clabe ? "[0-9]{18}" : "[0-9]{15,19}"}
-          maxLength={clabe ? 18 : 19}
+          pattern="[0-9]{18}"
+          maxLength={18}
         />
         <Field
           name="holderName"
