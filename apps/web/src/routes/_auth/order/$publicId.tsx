@@ -1,6 +1,7 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -336,13 +337,21 @@ function ShareRequest({
   if (!enabled) {
     return (
       <section className="panel stack">
-        <h2 className="section-title">Comparte el cobro</h2>
-        <p className="text-muted-foreground">
-          Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
-          datos del pagador. Una vez activo, el enlace no se puede desactivar. Si ya mostraste un
-          código o enviaste una solicitud de pago para este cobro, no puedes crear un enlace. Revisa
-          el estado del pago antes de volver a cobrar el mismo importe.
-        </p>
+        <details className="group">
+          <summary className="section-title flex cursor-pointer list-none items-center justify-between gap-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            Comparte el cobro
+            <CaretDownIcon
+              aria-hidden="true"
+              className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            />
+          </summary>
+          <p className="mt-3 text-muted-foreground">
+            Genera un enlace para que quien lo reciba pague desde su banco, sin cuenta de Cozi ni
+            datos del pagador. Una vez activo, el enlace no se puede desactivar. Si ya mostraste un
+            código o enviaste una solicitud de pago para este cobro, no puedes crear un enlace.
+            Revisa el estado del pago antes de volver a cobrar el mismo importe.
+          </p>
+        </details>
         <Form
           className="stack"
           submit="Crear enlace para compartir"

@@ -13,6 +13,7 @@ import { Container } from "@/components/container";
 import { DuplicatePaymentNotice } from "@/components/duplicate-payment-notice";
 import { BusinessOrderActivity, OrderRefund } from "@/components/order-refund";
 import { PaymentHeader } from "@/components/payment-controls";
+import { RequestSharing } from "@/components/request-sharing";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { getErrorMessage } from "@/lib/errors";
 import { orderCodi } from "@/lib/order-codi";
@@ -700,7 +701,12 @@ export default function OrderScreen() {
         <View className="flex-row items-center justify-between gap-4">
           <Text className="text-sm text-muted">Referencia</Text>
           <View className="shrink flex-row items-center">
-            <Text className="shrink text-right text-sm font-medium text-foreground">
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              accessibilityLabel={`Referencia ${order.publicId}`}
+              className="shrink text-right text-sm font-medium text-foreground"
+            >
               {order.publicId}
             </Text>
             <CopyReferenceButton publicId={order.publicId} />
@@ -734,6 +740,8 @@ export default function OrderScreen() {
         ) : null}
       </View>
 
+      {businessOrder ? <RequestSharing order={businessOrder} cardStyle={immersiveCard} /> : null}
+
       {isPaid ? (
         <View className="mt-6 items-center rounded-2xl bg-success-soft p-4">
           <Text className="text-center text-sm font-medium text-success-soft-foreground">
@@ -759,7 +767,8 @@ export default function OrderScreen() {
                 <CodiPayment orderId={current.orderId} state={personalCodi} />
               ) : null}
             </>
-          ) : (!isIncoming || isRequest) && personalCodi.kind !== "closed" ? (
+          ) : businessOrder?.splitRole ? null : (!isIncoming || isRequest) &&
+            personalCodi.kind !== "closed" ? (
             <CodiPayment orderId={current.orderId} state={personalCodi} isPayer={!isIncoming} />
           ) : isIncoming && !isRequest && current.status !== "cancelled" ? (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
