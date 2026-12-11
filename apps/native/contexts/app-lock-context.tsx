@@ -41,10 +41,19 @@ function biometricLabelFor(types: Array<number>): string {
   return "Biometría";
 }
 
+/** Why biometrics can or cannot be used, so the UI can say what to fix. */
+export type BiometricStatus =
+  | "checking"
+  | "missing-module"
+  | "no-hardware"
+  | "not-enrolled"
+  | "ready";
+
 type AppLockContextType = {
   isEnabled: boolean;
   biometricEnabled: boolean;
   biometricAvailable: boolean;
+  biometricStatus: BiometricStatus;
   biometricLabel: string;
   isLocked: boolean;
   hasLoaded: boolean;
@@ -76,8 +85,13 @@ const AppLockContext = createContext<AppLockContextType | undefined>(undefined);
 export function AppLockProvider({ children }: { children: React.ReactNode }) {
   const [lock, setLock] = useState<LockState>({ status: "loading" });
   const [biometricEnabled, setBiometricEnabledState] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState("Biometría");
+
+  const [biometricStatus, setBiometricStatus] = useState<BiometricStatus>(() =>
+    loadBiometrics() ? "checking" : "missing-module",
+  );
+
+  const biometricAvailable = biometricStatus === "ready";
   const pin = lock.status === "locked" || lock.status === "unlocked" ? lock.pin : null;
   const isEnabled = pin !== null;
   const isLocked = lock.status === "locked";
@@ -122,7 +136,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
     let active = true;
 
-    void (async () => {
+    const check = async () => {
       try {
         const [hasHardware, enrolled, types] = await Promise.all([
           module.hasHardwareAsync(),
@@ -134,17 +148,27 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        setBiometricAvailable(hasHardware && enrolled);
+        setBiometricStatus(!hasHardware ? "no-hardware" : !enrolled ? "not-enrolled" : "ready");
         setBiometricLabel(biometricLabelFor(types));
       } catch {
         if (active) {
-          setBiometricAvailable(false);
+          setBiometricStatus("no-hardware");
         }
       }
-    })();
+    };
+
+    void check();
+
+    // Re-check on return to the app: the user may have just added a fingerprint in Settings.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void check();
+      }
+    });
 
     return () => {
       active = false;
+      subscription.remove();
     };
   }, []);
 
@@ -258,6 +282,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       isEnabled,
       biometricEnabled,
       biometricAvailable,
+      biometricStatus,
       biometricLabel,
       isLocked,
       hasLoaded,
@@ -273,6 +298,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       isEnabled,
       biometricEnabled,
       biometricAvailable,
+      biometricStatus,
       biometricLabel,
       isLocked,
       hasLoaded,
