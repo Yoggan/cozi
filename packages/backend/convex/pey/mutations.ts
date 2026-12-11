@@ -11,7 +11,12 @@ import {
   pickActiveAccount,
   setScopeDefault,
 } from "../lib/bankAccounts";
-import { assertClabeNotFrozen, createSecurityAlert } from "../lib/bankOwnership";
+import {
+  CLABE_LINK_UNAVAILABLE_MESSAGE,
+  createSecurityAlert,
+  isClabeBlocked,
+} from "../lib/bankOwnership";
+import { redactClabeSequences } from "../lib/clabeOwnership";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -730,17 +735,20 @@ export async function expireUnpublishedAttemptsForAccount(
   ctx: MutationCtx,
   bankAccountId: Id<"bankAccounts">,
 ) {
-  const payments = await ctx.db
-    .query("payments")
-    .withIndex("by_bankAccountId", (q) => q.eq("bankAccountId", bankAccountId))
-    .collect();
+  // Solo los intentos abiertos: índice compuesto y tope por estado, nunca todo el historial.
+  for (const status of ["pending", "processing"] as const) {
+    const payments = await ctx.db
+      .query("payments")
+      .withIndex("by_bank_account_status", (q) =>
+        q.eq("bankAccountId", bankAccountId).eq("status", status),
+      )
+      .take(100);
 
-  for (const payment of payments) {
-    if (payment.peyReference || payment.method === "codi_push") {
-      continue;
-    }
+    for (const payment of payments) {
+      if (payment.peyReference || payment.method === "codi_push") {
+        continue;
+      }
 
-    if (payment.status === "pending" || payment.status === "processing") {
       await settlePayment(ctx, payment, "expired");
     }
   }
@@ -847,8 +855,8 @@ export const saveBankAccount = internalMutation({
       throw new ConvexError("No tienes acceso a este negocio");
     }
 
-    if (args.clabeFingerprint) {
-      await assertClabeNotFrozen(ctx.db, args.clabeFingerprint);
+    if (args.clabeFingerprint && (await isClabeBlocked(ctx.db, args.clabeFingerprint))) {
+      throw new ConvexError(CLABE_LINK_UNAVAILABLE_MESSAGE);
     }
 
     // Pey devuelve un id nuevo por cada alta de la misma CLABE, así que este chequeo solo
@@ -859,7 +867,13 @@ export const saveBankAccount = internalMutation({
       .withIndex("by_pey_account", (q) => q.eq("peyBankAccountId", args.peyBankAccountId))
       .first();
 
-    if (byPeyId && byPeyId.userId === args.userId) {
+    if (
+      byPeyId &&
+      byPeyId.userId === args.userId &&
+      byPeyId.status !== "disabled" &&
+      byPeyId.removedReason === undefined &&
+      byPeyId.frozenAt === undefined
+    ) {
       return {
         bankAccountId: byPeyId._id,
         status: byPeyId.status,
@@ -868,7 +882,8 @@ export const saveBankAccount = internalMutation({
       };
     }
 
-    // Misma CLABE y mismo alcance: se reutiliza la fila en lugar de duplicarla.
+    // Misma CLABE y mismo alcance: se reutiliza la fila en lugar de duplicarla. Una fila
+    // quitada o congelada no se reutiliza: el dueño real vuelve a vincular y comprobar.
     if (args.clabeFingerprint) {
       const sameClabe = (
         await ctx.db
@@ -880,7 +895,9 @@ export const saveBankAccount = internalMutation({
           account.userId === args.userId &&
           account.businessId === args.businessId &&
           account.status !== "disabled" &&
-          account.status !== "rejected",
+          account.status !== "rejected" &&
+          account.removedReason === undefined &&
+          account.frozenAt === undefined,
       );
 
       if (sameClabe) {
@@ -924,7 +941,7 @@ export const saveBankAccount = internalMutation({
       institution: args.institution,
       status: args.status,
       providerStatus: args.providerStatus,
-      errorMessage: args.errorMessage,
+      errorMessage: args.errorMessage ? redactClabeSequences(args.errorMessage) : undefined,
       clabeFingerprint: args.clabeFingerprint,
       ownership: args.ownership,
       isDefault: makeDefault,
@@ -993,7 +1010,7 @@ export const updateBankAccountStatus = internalMutation({
     await ctx.db.patch(account._id, {
       status: args.status,
       providerStatus: args.providerStatus,
-      errorMessage: args.errorMessage,
+      errorMessage: args.errorMessage ? redactClabeSequences(args.errorMessage) : undefined,
       lastCheckedAt: now,
       updatedAt: now,
       verifiedAt: args.status === "verified" ? (account.verifiedAt ?? now) : account.verifiedAt,

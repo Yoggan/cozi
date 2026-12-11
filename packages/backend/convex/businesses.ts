@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { businessStatusValidator, businessTimeZoneValidator } from "./schema";
 import {
   isVerifiedReceivingAccount,
+  listOwnershipChecksForAccounts,
   listScopeAccounts,
   summarizeAccounts,
 } from "./lib/bankAccounts";
@@ -277,6 +278,9 @@ function receivingAccountState(accounts: Array<Doc<"bankAccounts">>): ReceivingA
   const pending = accounts.find(
     (account) =>
       Boolean(account.peyBankAccountId) &&
+      account.status !== "disabled" &&
+      account.removedReason === undefined &&
+      account.frozenAt === undefined &&
       (account.status === "pending" || account.ownership === "pending"),
   );
 
@@ -320,7 +324,8 @@ export const listBankAccounts = query({
   handler: async (ctx, { businessId }) => {
     const business = await requireOwnedBusiness(ctx, businessId);
     const accounts = await listScopeAccounts(ctx.db, business.ownerId, businessId);
+    const checks = await listOwnershipChecksForAccounts(ctx.db, accounts);
 
-    return summarizeAccounts(accounts, business.defaultBankAccountId);
+    return summarizeAccounts(accounts, business.defaultBankAccountId, checks);
   },
 });

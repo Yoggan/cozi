@@ -1,5 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
+import { codiQrImage } from "./codiQr";
+import qrcode from "qrcode-generator";
 
 /** Una cuenta heredada (`ownership` ausente) ya se considera comprobada. */
 export function isOwnershipConfirmed(account: Pick<Doc<"bankAccounts">, "ownership">): boolean {
@@ -85,11 +87,46 @@ export async function setScopeDefault(
   }
 }
 
+type OwnershipCheckSummary = {
+  checkId: Id<"bankOwnershipChecks">;
+  method: "codi_qr" | "codi_push";
+  status: "pending";
+  qrString: string | null;
+  qrImageUrl: string | null;
+  deepLink: string | null;
+  expiresAt: number | null;
+};
+
+type AccountSummary = {
+  _id: Id<"bankAccounts">;
+  accountType: "clabe" | "card";
+  accountNumberMasked: string;
+  holderName: string;
+  institution: string | null;
+  status: "pending" | "verified" | "rejected" | "disabled";
+  providerStatus: string | null;
+  errorMessage: string | null;
+  ownership: "pending" | "confirmed" | "rejected" | null;
+  ownershipAttempts: number;
+  ownershipLastMismatch: boolean;
+  // Opcional en el tipo para no romper clientes anteriores; en runtime siempre viene con
+  // el intento vigente o `null`.
+  ownershipCheck?: OwnershipCheckSummary | null;
+  removedReason: "claimed_elsewhere" | "not_me" | "frozen" | "support" | null;
+  frozen: boolean;
+  isActive: boolean;
+  canActivate: boolean;
+  createdAt: number;
+  verifiedAt: number | null;
+  lastCheckedAt: number | null;
+};
+
 /** Masked accounts for their owner, active first. `accounts` must be in creation order. */
 export function summarizeAccounts(
   accounts: Array<Doc<"bankAccounts">>,
   preferredId?: Id<"bankAccounts">,
-) {
+  ownershipChecks: Array<Doc<"bankOwnershipChecks">> = [],
+): Array<AccountSummary> {
   const activeId = pickActiveAccount(accounts, preferredId)?._id;
 
   return accounts
@@ -105,8 +142,9 @@ export function summarizeAccounts(
       ownership: account.ownership ?? null,
       ownershipAttempts: account.ownershipFailedAttempts ?? 0,
       ownershipLastMismatch: account.ownershipLastMismatchAt !== undefined,
+      ownershipCheck: summarizeOwnershipCheck(account._id, ownershipChecks),
       removedReason: account.removedReason ?? null,
-      frozen: account.frozenAt !== undefined,
+      frozen: account.removedReason === "frozen",
       isActive: account._id === activeId,
       canActivate: account._id !== activeId && isVerifiedReceivingAccount(account),
       createdAt: account.createdAt,
@@ -114,4 +152,50 @@ export function summarizeAccounts(
       lastCheckedAt: account.lastCheckedAt ?? null,
     }))
     .sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.createdAt - a.createdAt);
+}
+
+/**
+ * Intento de microcobro vigente para retomarlo al abrir la app sin crear otro.
+ * Solo se expone el método y sus artefactos; nunca la CLABE.
+ */
+function summarizeOwnershipCheck(
+  bankAccountId: Id<"bankAccounts">,
+  checks: Array<Doc<"bankOwnershipChecks">>,
+) {
+  const latest = checks
+    .filter((check) => check.bankAccountId === bankAccountId && check.status === "pending")
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+
+  if (!latest) {
+    return null;
+  }
+
+  return {
+    checkId: latest._id,
+    method: latest.method === "push" ? ("codi_push" as const) : ("codi_qr" as const),
+    status: "pending" as const,
+    qrString: latest.qrString ?? null,
+    qrImageUrl: latest.qrString ? codiQrImage(latest.qrString, qrcode) : null,
+    deepLink: latest.deepLink ?? null,
+    expiresAt: latest.expiresAt ?? null,
+  };
+}
+
+/** Intentos recientes de las cuentas de un alcance (para exponer el vigente). */
+export async function listOwnershipChecksForAccounts(
+  db: DatabaseReader,
+  accounts: Array<Doc<"bankAccounts">>,
+): Promise<Array<Doc<"bankOwnershipChecks">>> {
+  const checks = await Promise.all(
+    accounts.map(
+      async (account) =>
+        await db
+          .query("bankOwnershipChecks")
+          .withIndex("by_bank_account_created", (q) => q.eq("bankAccountId", account._id))
+          .order("desc")
+          .take(5),
+    ),
+  );
+
+  return checks.flat();
 }
