@@ -21,6 +21,7 @@ import { Pressable, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { Container } from "@/components/container";
+import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { firstParam } from "@/lib/search-params";
@@ -90,6 +91,7 @@ export default function BusinessScreen() {
   const [accountNumber, setAccountNumber] = useState("");
   const [holderName, setHolderName] = useState(business?.name ?? "");
   const [isLinking, setIsLinking] = useState(false);
+  const [showCodeSheet, setShowCodeSheet] = useState(false);
 
   const glass = isImmersive
     ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
@@ -158,7 +160,7 @@ export default function BusinessScreen() {
     }
   }
 
-  async function handleLinkAccount() {
+  function handleLinkAccount() {
     if (!business) {
       return;
     }
@@ -170,6 +172,16 @@ export default function BusinessScreen() {
 
       return;
     }
+
+    setShowCodeSheet(true);
+  }
+
+  async function linkAccount() {
+    if (!business) {
+      return;
+    }
+
+    const digits = accountNumber.replaceAll(/[\s-]/g, "");
 
     setIsLinking(true);
 
@@ -193,11 +205,6 @@ export default function BusinessScreen() {
       } else {
         toast.show({ variant: "success", label: "Cuenta del negocio vinculada" });
       }
-    } catch (error) {
-      toast.show({
-        variant: "danger",
-        label: error instanceof Error ? error.message : "No pudimos vincular la cuenta",
-      });
     } finally {
       setIsLinking(false);
     }
@@ -610,6 +617,13 @@ export default function BusinessScreen() {
           cambiar por ahora.
         </Text>
       </View>
+
+      <SecurityCodeSheet
+        visible={showCodeSheet}
+        mode="confirm"
+        onClose={() => setShowCodeSheet(false)}
+        onVerified={linkAccount}
+      />
     </Container>
   );
 }

@@ -597,6 +597,10 @@ export const linkBankAccount = action({
       }
     }
 
+    await ctx.runMutation(internal.securityPhone.consumeBankAccountCheck, {
+      userId: viewer._id,
+    });
+
     const account = await pey
       .createBankAccount({
         holderName,
