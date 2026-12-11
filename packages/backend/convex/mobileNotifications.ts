@@ -255,7 +255,8 @@ async function getTarget(
       return null;
     }
 
-    if (forDelivery && (alert.dismissedAt !== undefined || alert.handledAt !== undefined)) {
+    // Descartar solo oculta el aviso en la app: el push de seguridad igual se entrega.
+    if (forDelivery && alert.handledAt !== undefined) {
       return null;
     }
 

@@ -1,5 +1,3 @@
-import { ConvexError } from "convex/values";
-
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
@@ -9,6 +7,17 @@ import { expireUnpublishedAttemptsForAccount } from "../pey/mutations";
 import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "./bankAccounts";
 
 export type BankAccountRemovedReason = NonNullable<Doc<"bankAccounts">["removedReason"]>;
+
+/**
+ * Vincular una CLABE bloqueada (huella congelada o caso de soporte abierto) no revela que
+ * está en disputa: quien no la tiene vinculada recibe el mismo error genérico.
+ */
+export const CLABE_LINK_UNAVAILABLE_MESSAGE =
+  "No pudimos vincular esta cuenta. Revisa los datos o contacta a soporte.";
+
+/** Comprobar una CLABE bloqueada tampoco revela el motivo. */
+export const CLABE_CHECK_UNAVAILABLE_MESSAGE =
+  "No podemos comprobar esta cuenta en este momento. Contacta a soporte.";
 
 /** La huella congelada bloquea vincular y comprobar esa CLABE en todo Cozi. */
 export async function findFrozenFingerprint(
@@ -23,10 +32,27 @@ export async function findFrozenFingerprint(
   return freezes.find((freeze) => freeze.status === "frozen") ?? null;
 }
 
-export async function assertClabeNotFrozen(db: DatabaseReader, fingerprint: string): Promise<void> {
-  if (await findFrozenFingerprint(db, fingerprint)) {
-    throw new ConvexError("Esta CLABE está bloqueada por seguridad. Contacta a soporte.");
-  }
+export async function findOpenClabeCase(
+  db: DatabaseReader,
+  fingerprint: string,
+): Promise<Doc<"clabeSupportCases"> | null> {
+  return await db
+    .query("clabeSupportCases")
+    .withIndex("by_fingerprint_status", (q) =>
+      q.eq("fingerprint", fingerprint).eq("status", "open"),
+    )
+    .first();
+}
+
+/**
+ * Mientras haya un caso abierto nadie nuevo puede vincular ni comprobar esa CLABE.
+ * No bloquea la recepción de cuentas ya confirmadas de otros perfiles.
+ */
+export async function isClabeBlocked(db: DatabaseReader, fingerprint: string): Promise<boolean> {
+  return (
+    Boolean(await findFrozenFingerprint(db, fingerprint)) ||
+    Boolean(await findOpenClabeCase(db, fingerprint))
+  );
 }
 
 async function scheduleAlertEmail(
@@ -121,8 +147,9 @@ export async function disableAccountForProfile(
 }
 
 /**
- * Gana quien comprueba: las cuentas de otros perfiles con la misma huella dejan de recibir.
- * Sus dueños reciben un aviso "No lo reconozco".
+ * Gana quien comprueba: las cuentas activas de otros perfiles con la misma huella dejan de
+ * recibir. Sus dueños reciben un aviso "No lo reconozco". Las cuentas ya quitadas o
+ * congeladas no cuentan ni reciben un segundo aviso.
  */
 export async function claimClabeFingerprint(
   ctx: MutationCtx,
@@ -144,12 +171,19 @@ export async function claimClabeFingerprint(
     if (
       account._id === winner._id ||
       account.userId === winner.userId ||
-      account.status === "disabled"
+      account.status === "disabled" ||
+      account.removedReason !== undefined ||
+      account.frozenAt !== undefined
     ) {
       continue;
     }
 
-    await disableAccountForProfile(ctx, account, "claimed_elsewhere", now);
+    const disabled = await disableAccountForProfile(ctx, account, "claimed_elsewhere", now);
+
+    if (!disabled) {
+      continue;
+    }
+
     await createSecurityAlert(ctx, {
       userId: account.userId,
       kind: "account_removed",
@@ -163,7 +197,11 @@ export async function claimClabeFingerprint(
   return removed;
 }
 
-/** Congela la huella: nadie más la vincula ni recibe en ella hasta que soporte resuelva. */
+/**
+ * Congelamiento global: lo decide soporte desde el dashboard, no el botón de un perfil.
+ * Desactiva todas las cuentas con la huella y avisa (app, push y correo) a cada dueño
+ * afectado para que no se sorprenda de dejar de recibir.
+ */
 export async function freezeClabeFingerprint(
   ctx: MutationCtx,
   args: {
@@ -171,8 +209,9 @@ export async function freezeClabeFingerprint(
     userId: Id<"users">;
     reason: "not_me" | "not_recognized";
     now: number;
+    supportCaseId?: Id<"clabeSupportCases">;
   },
-): Promise<Id<"clabeFreezes">> {
+): Promise<{ freezeId: Id<"clabeFreezes">; removedAccounts: number }> {
   const existing = await findFrozenFingerprint(ctx.db, args.fingerprint);
 
   const freezeId =
@@ -182,23 +221,48 @@ export async function freezeClabeFingerprint(
       status: "frozen",
       userId: args.userId,
       reason: args.reason,
+      supportCaseId: args.supportCaseId,
       createdAt: args.now,
       frozenAt: args.now,
     }));
+
+  if (existing && args.supportCaseId && existing.supportCaseId === undefined) {
+    await ctx.db.patch(existing._id, { supportCaseId: args.supportCaseId });
+  }
 
   const accounts = await ctx.db
     .query("bankAccounts")
     .withIndex("by_clabe_fingerprint", (q) => q.eq("clabeFingerprint", args.fingerprint))
     .collect();
 
+  let removedAccounts = 0;
+
   for (const account of accounts) {
-    await disableAccountForProfile(ctx, account, "frozen", args.now);
+    const wasRemoved = account.removedReason !== undefined;
+    const disabled = await disableAccountForProfile(ctx, account, "frozen", args.now);
+
+    if (!disabled || wasRemoved) {
+      continue;
+    }
+
+    await createSecurityAlert(ctx, {
+      userId: account.userId,
+      kind: "account_removed",
+      bankAccountId: account._id,
+      masked: account.accountNumberMasked,
+      now: args.now,
+    });
+    removedAccounts += 1;
   }
 
-  return freezeId;
+  return { freezeId, removedAccounts };
 }
 
-/** Un caso abierto por huella: un segundo reporte se suma al mismo caso. */
+/**
+ * Un caso abierto por huella: un segundo reporte se suma al mismo caso. No pone al mismo
+ * usuario como las dos partes: si no hay contraparte de otro perfil, la parte disputada
+ * queda ausente.
+ */
 export async function openClabeSupportCase(
   ctx: MutationCtx,
   args: {
@@ -208,7 +272,6 @@ export async function openClabeSupportCase(
     claimantBankAccountId: Id<"bankAccounts">;
     disputedUserId?: Id<"users">;
     disputedBankAccountId?: Id<"bankAccounts">;
-    freezeId: Id<"clabeFreezes">;
     now: number;
   },
 ): Promise<Id<"clabeSupportCases">> {
@@ -221,8 +284,12 @@ export async function openClabeSupportCase(
 
   if (existing) {
     if (
-      (args.disputedUserId && !existing.disputedUserId) ||
-      (args.disputedBankAccountId && !existing.disputedBankAccountId)
+      (args.disputedUserId &&
+        args.disputedUserId !== existing.claimantUserId &&
+        !existing.disputedUserId) ||
+      (args.disputedBankAccountId &&
+        args.disputedBankAccountId !== existing.claimantBankAccountId &&
+        !existing.disputedBankAccountId)
     ) {
       await ctx.db.patch(existing._id, {
         disputedUserId: existing.disputedUserId ?? args.disputedUserId,
@@ -230,25 +297,22 @@ export async function openClabeSupportCase(
       });
     }
 
-    await ctx.db.patch(args.freezeId, { supportCaseId: existing._id });
-
     return existing._id;
   }
 
-  const caseId = await ctx.db.insert("clabeSupportCases", {
+  return await ctx.db.insert("clabeSupportCases", {
     fingerprint: args.fingerprint,
     status: "open",
     openedByAction: args.openedByAction,
     claimantUserId: args.claimantUserId,
     claimantBankAccountId: args.claimantBankAccountId,
-    disputedUserId: args.disputedUserId,
-    disputedBankAccountId: args.disputedBankAccountId,
+    disputedUserId: args.disputedUserId === args.claimantUserId ? undefined : args.disputedUserId,
+    disputedBankAccountId:
+      args.disputedBankAccountId === args.claimantBankAccountId
+        ? undefined
+        : args.disputedBankAccountId,
     createdAt: args.now,
   });
-
-  await ctx.db.patch(args.freezeId, { supportCaseId: caseId });
-
-  return caseId;
 }
 
 /** Libera una huella congelada y limpia la marca visual de sus cuentas. */

@@ -4,11 +4,10 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
-import {
-  disableAccountForProfile,
-  freezeClabeFingerprint,
-  openClabeSupportCase,
-} from "./lib/bankOwnership";
+import { disableAccountForProfile, openClabeSupportCase } from "./lib/bankOwnership";
+
+const MAX_ALERTS = 50;
+const MAX_SCANNED_ALERTS = 500;
 
 async function requireUser(ctx: QueryCtx | MutationCtx): Promise<Doc<"users">> {
   const identity = await ctx.auth.getUserIdentity();
@@ -79,45 +78,89 @@ async function revokeOtherSessions(ctx: MutationCtx): Promise<boolean> {
   }
 }
 
-/** Avisos de seguridad del usuario, sin los descartados, del más nuevo al más viejo. */
+/** La mejor contraparte: una cuenta confirmada de otro perfil con la misma huella. */
+async function findClabeCounterparty(
+  ctx: MutationCtx,
+  account: Doc<"bankAccounts">,
+): Promise<Doc<"bankAccounts"> | null> {
+  if (!account.clabeFingerprint) {
+    return null;
+  }
+
+  const accounts = await ctx.db
+    .query("bankAccounts")
+    .withIndex("by_clabe_fingerprint", (q) => q.eq("clabeFingerprint", account.clabeFingerprint))
+    .collect();
+
+  return (
+    accounts.find(
+      (other) =>
+        other._id !== account._id &&
+        other.userId !== account.userId &&
+        other.status !== "disabled" &&
+        other.removedReason === undefined &&
+        other.frozenAt === undefined &&
+        other.ownership === "confirmed",
+    ) ?? null
+  );
+}
+
+/**
+ * Avisos de seguridad del usuario, sin los descartados, del más nuevo al más viejo.
+ * Se pagina después de filtrar: 50 descartados no esconden los pendientes.
+ */
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx);
 
-    const alerts = await ctx.db
+    const alerts: Array<Doc<"securityAlerts">> = [];
+    let scanned = 0;
+
+    for await (const alert of ctx.db
       .query("securityAlerts")
       .withIndex("by_user_created", (q) => q.eq("userId", user._id))
-      .order("desc")
-      .take(50);
+      .order("desc")) {
+      scanned += 1;
+
+      if (alert.dismissedAt === undefined) {
+        alerts.push(alert);
+
+        if (alerts.length >= MAX_ALERTS) {
+          break;
+        }
+      }
+
+      if (scanned >= MAX_SCANNED_ALERTS) {
+        break;
+      }
+    }
 
     return await Promise.all(
-      alerts
-        .filter((alert) => alert.dismissedAt === undefined)
-        .map(async (alert) => {
-          const account = await ctx.db.get(alert.bankAccountId);
-          const text = copy(alert);
+      alerts.map(async (alert) => {
+        const account = await ctx.db.get(alert.bankAccountId);
+        const text = copy(alert);
 
-          return {
-            _id: alert._id,
-            kind: alert.kind,
-            masked: alert.masked,
-            createdAt: alert.createdAt,
-            handled: alert.handledAt !== undefined,
-            handledAction: alert.handledAction ?? null,
-            supportCaseId: alert.supportCaseId ?? null,
-            accountStatus: account?.status ?? null,
-            ownership: account?.ownership ?? null,
-            removedReason: account?.removedReason ?? null,
-            frozen: account?.frozenAt !== undefined,
-            ...text,
-          };
-        }),
+        return {
+          _id: alert._id,
+          kind: alert.kind,
+          masked: alert.masked,
+          createdAt: alert.createdAt,
+          handled: alert.handledAt !== undefined,
+          handledAction: alert.handledAction ?? null,
+          supportCaseId: alert.supportCaseId ?? null,
+          accountStatus: account?.status ?? null,
+          ownership: account?.ownership ?? null,
+          removedReason: account?.removedReason ?? null,
+          frozen: account?.removedReason === "frozen",
+          ...text,
+        };
+      }),
     );
   },
 });
 
-/** El usuario vio el aviso y no quiere volver a verlo. */
+/** El usuario vio el aviso y no quiere volver a verlo. No cancela push ni correo. */
 export const dismiss = mutation({
   args: { alertId: v.id("securityAlerts") },
   handler: async (ctx, args) => {
@@ -137,13 +180,15 @@ export const dismiss = mutation({
 });
 
 /**
- * "No fui yo": no vinculé esta cuenta. Se desactiva, se congela la huella para que nadie
- * la use, se abre un caso de soporte y se cierran las otras sesiones.
+ * "No fui yo": quita y bloquea SOLO la cuenta de quien toca el botón, cierra sus otras
+ * sesiones y abre un caso de soporte. La CLABE no se congela para todos: las cuentas
+ * confirmadas de otros perfiles siguen recibiendo. Mientras el caso esté abierto, nadie
+ * nuevo puede vincular ni comprobar esa CLABE; soporte decide si la congela para todos.
  */
 export const markAccountLinkedNotMe = mutation({
   args: { alertId: v.id("securityAlerts") },
   handler: async (ctx, args) => {
-    const { user, alert } = await requireOwnAlert(ctx, args.alertId);
+    const { alert } = await requireOwnAlert(ctx, args.alertId);
 
     if (alert.kind !== "account_linked") {
       throw new ConvexError("Este aviso no es de una cuenta vinculada");
@@ -157,27 +202,21 @@ export const markAccountLinkedNotMe = mutation({
 
     const now = Date.now();
     let supportCaseId: Id<"clabeSupportCases"> | null = null;
-    let frozen = false;
+
+    await disableAccountForProfile(ctx, account, "not_me", now);
 
     if (account.clabeFingerprint) {
-      const freezeId = await freezeClabeFingerprint(ctx, {
-        fingerprint: account.clabeFingerprint,
-        userId: user._id,
-        reason: "not_me",
-        now,
-      });
+      const counterpart = await findClabeCounterparty(ctx, account);
 
       supportCaseId = await openClabeSupportCase(ctx, {
         fingerprint: account.clabeFingerprint,
         openedByAction: "not_me",
-        claimantUserId: account.userId,
-        claimantBankAccountId: account._id,
-        freezeId,
+        claimantUserId: counterpart?.userId ?? account.userId,
+        claimantBankAccountId: counterpart?._id ?? account._id,
+        disputedUserId: account.userId,
+        disputedBankAccountId: account._id,
         now,
       });
-      frozen = true;
-    } else {
-      await disableAccountForProfile(ctx, account, "not_me", now);
     }
 
     await ctx.db.patch(alert._id, {
@@ -188,13 +227,14 @@ export const markAccountLinkedNotMe = mutation({
 
     const sessionsRevoked = await revokeOtherSessions(ctx);
 
-    return { ok: true as const, frozen, supportCaseId, sessionsRevoked };
+    return { ok: true as const, frozen: false, supportCaseId, sessionsRevoked };
   },
 });
 
 /**
- * "No lo reconozco": la CLABE que teníamos se vinculó desde otro perfil. Se congela la
- * huella para todos, se abre un caso con las dos partes y soporte decide.
+ * "No lo reconozco": quita y bloquea SOLO la cuenta de quien toca el botón y abre un caso
+ * con la contraparte comprobada, si existe. No congela la CLABE para todos: eso es una
+ * decisión de soporte (`pey/ownership:freezeClabeForEveryone`).
  */
 export const markAccountRemovedNotRecognized = mutation({
   args: { alertId: v.id("securityAlerts") },
@@ -213,34 +253,17 @@ export const markAccountRemovedNotRecognized = mutation({
 
     const now = Date.now();
 
-    const accounts = await ctx.db
-      .query("bankAccounts")
-      .withIndex("by_clabe_fingerprint", (q) => q.eq("clabeFingerprint", account.clabeFingerprint))
-      .collect();
+    await disableAccountForProfile(ctx, account, account.removedReason ?? "claimed_elsewhere", now);
 
-    // La parte que comprobó la CLABE (el otro perfil) queda como claimant del caso.
-    // Se busca antes de congelar, porque congelar desactiva también al ganador.
-    const claimant =
-      accounts.find(
-        (other) =>
-          other._id !== account._id && other.userId !== user._id && other.status !== "disabled",
-      ) ?? null;
-
-    const freezeId = await freezeClabeFingerprint(ctx, {
-      fingerprint: account.clabeFingerprint,
-      userId: user._id,
-      reason: "not_recognized",
-      now,
-    });
+    const counterpart = await findClabeCounterparty(ctx, account);
 
     const supportCaseId = await openClabeSupportCase(ctx, {
       fingerprint: account.clabeFingerprint,
       openedByAction: "not_recognized",
-      claimantUserId: claimant?.userId ?? user._id,
-      claimantBankAccountId: claimant?._id ?? account._id,
+      claimantUserId: counterpart?.userId ?? account.userId,
+      claimantBankAccountId: counterpart?._id ?? account._id,
       disputedUserId: user._id,
       disputedBankAccountId: account._id,
-      freezeId,
       now,
     });
 
@@ -250,6 +273,6 @@ export const markAccountRemovedNotRecognized = mutation({
       supportCaseId,
     });
 
-    return { ok: true as const, frozen: true, supportCaseId };
+    return { ok: true as const, frozen: false, supportCaseId };
   },
 });

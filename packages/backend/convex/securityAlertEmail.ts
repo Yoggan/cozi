@@ -33,9 +33,17 @@ export const deliver = internalAction({
   },
   handler: async (_ctx, args) => {
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    const from = process.env.PASSWORD_RESET_EMAIL_FROM?.trim();
 
-    if (!apiKey || !from) {
+    const from =
+      process.env.PASSWORD_RESET_EMAIL_FROM?.trim() || process.env.WAITLIST_EMAIL_FROM?.trim();
+
+    if (!apiKey) {
+      return { delivered: false, reason: "not_configured" as const };
+    }
+
+    if (!from) {
+      console.warn("Sin remitente configurado para el aviso de seguridad por correo");
+
       return { delivered: false, reason: "not_configured" as const };
     }
 
