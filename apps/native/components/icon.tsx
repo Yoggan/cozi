@@ -13,6 +13,7 @@ import { BackspaceIcon } from "phosphor-react-native/src/icons/Backspace";
 import { BookmarkSimpleIcon } from "phosphor-react-native/src/icons/BookmarkSimple";
 import { BuildingsIcon } from "phosphor-react-native/src/icons/Buildings";
 import { CameraIcon } from "phosphor-react-native/src/icons/Camera";
+import { CaretDownIcon } from "phosphor-react-native/src/icons/CaretDown";
 import { CaretLeftIcon } from "phosphor-react-native/src/icons/CaretLeft";
 import { CaretRightIcon } from "phosphor-react-native/src/icons/CaretRight";
 import { ChatCircleIcon } from "phosphor-react-native/src/icons/ChatCircle";
@@ -89,6 +90,7 @@ const ICONS = {
   "chatbubbles-outline": [ChatCircleTextIcon, "regular"],
   checkmark: [CheckIcon, "regular"],
   "checkmark-circle": [CheckCircleIcon, "fill"],
+  "chevron-down": [CaretDownIcon, "regular"],
   "chevron-back": [CaretLeftIcon, "regular"],
   "chevron-forward": [CaretRightIcon, "regular"],
   close: [XIcon, "regular"],
