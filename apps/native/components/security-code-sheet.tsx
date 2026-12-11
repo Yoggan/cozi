@@ -15,16 +15,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { Icon } from "@/components/icon";
+import { getErrorMessage } from "@/lib/errors";
 
 type SheetMode = "confirm" | "change";
 
 type Step = "phone" | "code";
 
 type Purpose = "bankAccount" | "enroll" | "currentPhone" | "newPhone";
-
-function errorLabel(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
 
 /** Pide el código SMS del teléfono de seguridad antes de tocar la cuenta bancaria. */
 export function SecurityCodeSheet({
@@ -81,7 +78,7 @@ export function SecurityCodeSheet({
       } catch (error) {
         toast.show({
           variant: "danger",
-          label: errorLabel(error, "No pudimos mandar el código"),
+          label: getErrorMessage(error, "No pudimos mandar el código"),
         });
 
         return false;
@@ -180,7 +177,7 @@ export function SecurityCodeSheet({
         } catch (error) {
           toast.show({
             variant: "danger",
-            label: errorLabel(error, "No pudimos completar el cambio"),
+            label: getErrorMessage(error, "No pudimos completar el cambio"),
           });
         }
 
@@ -209,7 +206,7 @@ export function SecurityCodeSheet({
     } catch (error) {
       toast.show({
         variant: "danger",
-        label: errorLabel(error, "No pudimos confirmar el código"),
+        label: getErrorMessage(error, "No pudimos confirmar el código"),
       });
       setCode("");
     } finally {
