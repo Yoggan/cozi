@@ -91,6 +91,8 @@ export interface NormalizedPeyWebhook {
   amountCents: number | null;
   paidAt: number | null;
   currency: string | null;
+  /** `numRef` que Pey manda de vuelta; identifica el intento aunque falte `externalMetadata`. */
+  numRef: string | null;
   /** CLABE real del pagador que reporta el CoDi. Solo se usa en memoria para comparar. */
   payerClabe: string | null;
   /** Pares que Cozi mandó al crear el cobro (p. ej. `purpose: "clabe_ownership"`). */
@@ -180,6 +182,11 @@ export interface PeyClient {
   getBankAccount(id: string): Promise<PeyBankAccountResult>;
   createCodiCharge(input: CreateCodiChargeInput): Promise<PeyCodiChargeResult>;
   getCodiCharge(id: string, options?: PaymentLookupOptions): Promise<PeyCodiChargeResult>;
+  /** Transacciones CoDi de un push o de una cuenta, para "ya pagué" sin usar el endpoint de QR. */
+  listBankAccountTransactions(
+    id: string,
+    options?: PaymentLookupOptions,
+  ): Promise<Array<PeyPaymentUpdate & { transactionId?: string }>>;
   getPaymentLink(id: string, options?: PaymentLookupOptions): Promise<PeyPaymentLinkResult>;
   getTransaction(id: string, signal?: AbortSignal): Promise<PeyTransactionResult>;
 }

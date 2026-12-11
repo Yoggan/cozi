@@ -4,12 +4,20 @@ import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
 import { clabeMatches, OWNERSHIP_CHECK_AMOUNT_CENTS } from "./lib/clabeOwnership";
-import { pey } from "./pey/client";
+import { PeyHttpError, pey } from "./pey/client";
 import { parsePeyWebhook, sha256Hex, verifyPeySignature } from "./pey/webhook";
 
 const http = httpRouter();
 
 authComponent.registerRoutes(http, createAuth, { cors: true });
+
+/** Nunca se loguea el error completo: puede traer datos del titular de la cuenta. */
+function safeError(error: unknown) {
+  return {
+    status: error instanceof PeyHttpError ? error.status : undefined,
+    reason: error instanceof Error ? error.name : "unknown",
+  };
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -135,7 +143,7 @@ http.route({
 
         return jsonResponse({ ok: true, outcome: "bank_account_updated" }, 200);
       } catch (error) {
-        console.error("Error procesando webhook de cuenta bancaria", error);
+        console.error("Error procesando webhook de cuenta bancaria", safeError(error));
 
         return new Response("Error interno", { status: 500 });
       }
@@ -144,11 +152,20 @@ http.route({
     const payloadHash = await sha256Hex(rawBody);
     const event = parsePeyWebhook(payload, payloadHash, request.headers.get("webhook-id"));
 
-    // Microcobro "Comprueba tu cuenta": se resuelve aquí, antes de la conciliación normal,
-    // y siempre se responde 200 (un pago de otro titular no debe reintentarse sin fin).
+    // Microcobro "Comprueba tu cuenta": se resuelve aquí, antes de la conciliación normal.
+    // El `numRef` solo se usa si el evento no pertenece ya a un pago normal.
+    const paymentMatched = await ctx.runQuery(internal.pey.queries.hasPaymentForReferences, {
+      references: event.references,
+      transactionId: event.transactionId,
+    });
+
     const ownershipCheck = await ctx.runQuery(internal.pey.ownership.getOwnershipCheckForWebhook, {
       references: event.references,
       checkId: event.externalMetadata.checkId ?? null,
+      numRef:
+        event.externalMetadata.purpose === "clabe_ownership" || !paymentMatched
+          ? event.numRef
+          : null,
     });
 
     const isOwnershipEvent =
@@ -156,46 +173,127 @@ http.route({
 
     if (isOwnershipEvent) {
       try {
-        // Sin cuenta que comparar no hay nada que liquidar; el intento se marca ignorado.
-        let compareResolved = ownershipCheck === null || !ownershipCheck.peyBankAccountId;
-        let matched = false;
+        const settle = async (args: {
+          matched: boolean;
+          compareResolved: boolean;
+          amountCents?: number;
+          unresolved?: {
+            reason: string;
+            amountCents?: number;
+            paidAt?: number;
+            transactionId?: string;
+          };
+        }) =>
+          await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
+            eventId: event.eventId,
+            type: event.type,
+            payloadHash,
+            references: event.references,
+            checkId: ownershipCheck?.check._id,
+            eventStatus: event.status ?? "failed",
+            amountCents: args.amountCents ?? event.amountCents ?? undefined,
+            paidAt: event.paidAt ?? undefined,
+            transactionId: event.transactionId ?? undefined,
+            matched: args.matched,
+            compareResolved: args.compareResolved,
+            unresolved: args.unresolved,
+          });
 
-        if (
-          ownershipCheck?.peyBankAccountId &&
-          event.payerClabe &&
-          event.amountCents === OWNERSHIP_CHECK_AMOUNT_CENTS
-        ) {
-          try {
-            const remoteAccount = await pey.getBankAccount(ownershipCheck.peyBankAccountId);
+        // Un evento que no es un pago exitoso nunca comprueba (y queda deduplicado).
+        if (event.status !== "succeeded" || !ownershipCheck) {
+          const result = await settle({ matched: false, compareResolved: true });
 
-            if (remoteAccount.clabe) {
-              compareResolved = true;
-              matched = clabeMatches(remoteAccount.clabe, event.payerClabe);
-            }
-          } catch {
-            // Pey caído: el intento sigue pending y "ya pagué" lo puede resolver después.
-            compareResolved = false;
-          }
+          return jsonResponse({ ok: true, outcome: result.outcome }, 200);
         }
 
-        const result = await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
-          eventId: event.eventId,
-          type: event.type,
-          payloadHash,
-          references: event.references,
-          checkId: ownershipCheck?.check._id,
-          matched,
-          compareResolved,
-          amountCents: event.amountCents ?? undefined,
-          paidAt: event.paidAt ?? undefined,
-          transactionId: event.transactionId ?? undefined,
-        });
+        // Sin cuenta de Pey no hay CLABE que comparar: queda para soporte, no se reintenta.
+        if (!ownershipCheck.peyBankAccountId) {
+          const result = await settle({
+            matched: false,
+            compareResolved: true,
+            unresolved: { reason: "account_not_in_pey" },
+          });
+
+          return jsonResponse({ ok: true, outcome: result.outcome }, 200);
+        }
+
+        // Sin monto verificado no se comprueba: exactamente 1 centavo.
+        if (event.amountCents === null) {
+          const result = await settle({
+            matched: false,
+            compareResolved: true,
+            unresolved: { reason: "amount_missing" },
+          });
+
+          return jsonResponse({ ok: true, outcome: result.outcome }, 200);
+        }
+
+        if (event.amountCents !== OWNERSHIP_CHECK_AMOUNT_CENTS) {
+          const result = await settle({
+            matched: false,
+            compareResolved: true,
+            amountCents: event.amountCents,
+            unresolved: {
+              reason: "amount_mismatch",
+              amountCents: event.amountCents,
+              paidAt: event.paidAt ?? undefined,
+              transactionId: event.transactionId ?? undefined,
+            },
+          });
+
+          return jsonResponse({ ok: true, outcome: result.outcome }, 200);
+        }
+
+        if (!event.payerClabe) {
+          const result = await settle({
+            matched: false,
+            compareResolved: true,
+            unresolved: {
+              reason: "payer_clabe_missing",
+              amountCents: event.amountCents,
+              paidAt: event.paidAt ?? undefined,
+              transactionId: event.transactionId ?? undefined,
+            },
+          });
+
+          return jsonResponse({ ok: true, outcome: result.outcome }, 200);
+        }
+
+        let accountClabe: string | undefined;
+
+        try {
+          accountClabe = (await pey.getBankAccount(ownershipCheck.peyBankAccountId)).clabe;
+        } catch (error) {
+          // Pey caído: se responde 500 para que reintente; el intento sigue pending.
+          console.error("Error consultando la cuenta del microcobro en Pey", safeError(error));
+
+          return jsonResponse({ ok: false, outcome: "pey_unavailable" }, 500);
+        }
+
+        if (!accountClabe) {
+          const result = await settle({
+            matched: false,
+            compareResolved: true,
+            unresolved: {
+              reason: "account_clabe_missing",
+              amountCents: event.amountCents,
+              paidAt: event.paidAt ?? undefined,
+              transactionId: event.transactionId ?? undefined,
+            },
+          });
+
+          return jsonResponse({ ok: true, outcome: result.outcome }, 200);
+        }
+
+        const matched = clabeMatches(accountClabe, event.payerClabe);
+        const result = await settle({ matched, compareResolved: true });
 
         return jsonResponse({ ok: true, outcome: result.outcome }, 200);
       } catch (error) {
-        console.error("Error procesando webhook de comprobación CLABE", error);
+        // La mutación falló: Pey debe reintentar, no dar el evento por perdido.
+        console.error("Error procesando webhook de comprobación CLABE", safeError(error));
 
-        return jsonResponse({ ok: false, outcome: "ownership_check_failed" }, 200);
+        return jsonResponse({ ok: false, outcome: "ownership_check_failed" }, 500);
       }
     }
 

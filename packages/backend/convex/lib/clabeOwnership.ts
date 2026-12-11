@@ -24,6 +24,14 @@ export function maskClabe(value: string): string {
 }
 
 /**
+ * Quita cualquier CLABE en claro (18 dígitos) de un mensaje del proveedor antes de
+ * guardarlo o mostrarlo. El mensaje de error de Pey puede traerla.
+ */
+export function redactClabeSequences(value: string): string {
+  return value.replaceAll(/(?<!\d)\d{18}(?!\d)/g, "••••");
+}
+
+/**
  * Comparación de titularidad: la CLABE real del pagador que manda Pey contra la CLABE
  * registrada de la cuenta. Cualquier diferencia (o una CLABE incompleta) no coincide.
  */

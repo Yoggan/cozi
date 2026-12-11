@@ -112,7 +112,7 @@ function bankFromClabe(digits: string): string | undefined {
   return digits.length === 18 ? CLABE_BANKS.get(digits.slice(0, 3)) : undefined;
 }
 
-function numericRef(reference: string): string {
+export function numericRef(reference: string): string {
   const digits = reference.replaceAll(/\D/g, "").slice(0, 7);
 
   return digits.length > 0 ? digits : String(Date.now()).slice(-7);
@@ -405,6 +405,25 @@ export const pey: PeyClient = {
     const paid = findPaidTransaction(raw.items ?? [], options?.expectedAmountCents);
 
     return paid ? { id, ...paid } : { id, status: "pending" };
+  },
+
+  async listBankAccountTransactions(
+    id: string,
+    options?: PaymentLookupOptions,
+  ): Promise<Array<PeyPaymentUpdate & { transactionId?: string }>> {
+    if (isMockMode() || id.startsWith("mock_")) {
+      return [];
+    }
+
+    const raw = await peyFetch<{ items?: Array<PeyTransactionRaw> }>(
+      `${ROUTES.transactionsByBankAccount}/${encodeURIComponent(id)}`,
+      { signal: options?.signal },
+    );
+
+    return (raw.items ?? []).map((transaction) => ({
+      ...mapPaymentUpdate(transaction),
+      transactionId: optionalString(transaction.transactionId ?? transaction.id),
+    }));
   },
 
   async getPaymentLink(id: string, options?: PaymentLookupOptions): Promise<PeyPaymentLinkResult> {

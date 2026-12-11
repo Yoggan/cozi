@@ -347,8 +347,15 @@ export default defineSchema({
     qrString: v.optional(v.string()),
     deepLink: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
+    // `numRef` que Cozi manda a Pey. El webhook y "ya pagué" lo usan cuando falta `externalMetadata`.
+    numRef: v.optional(v.string()),
     failureReason: v.optional(v.string()),
     eventId: v.optional(v.string()),
+    // Pago de Pey que llegó pero no se pudo resolver: para revisión de soporte.
+    unresolvedPaymentAt: v.optional(v.number()),
+    unresolvedPaymentReason: v.optional(v.string()),
+    unresolvedPaymentAmountCents: v.optional(v.number()),
+    unresolvedPaymentTransactionId: v.optional(v.string()),
     settledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -356,6 +363,8 @@ export default defineSchema({
     .index("by_bank_account_created", ["bankAccountId", "createdAt"])
     .index("by_pey_reference", ["peyReference"])
     .index("by_pey_transaction_id", ["peyTransactionId"])
+    .index("by_num_ref", ["numRef"])
+    .index("by_unresolved_payment_at", ["unresolvedPaymentAt"])
     .index("by_status", ["status"]),
 
   /**
@@ -410,9 +419,7 @@ export default defineSchema({
     supportCaseId: v.optional(v.id("clabeSupportCases")),
     dismissedAt: v.optional(v.number()),
     createdAt: v.number(),
-  })
-    .index("by_user_created", ["userId", "createdAt"])
-    .index("by_user_dismissed", ["userId", "dismissedAt"]),
+  }).index("by_user_created", ["userId", "createdAt"]),
 
   businesses: defineTable({
     ownerId: v.id("users"),
@@ -874,6 +881,7 @@ export default defineSchema({
     .index("by_reconciliationIssue", ["reconciliationIssue"])
     .index("by_settlementException", ["settlementException"])
     .index("by_bankAccountId", ["bankAccountId"])
+    .index("by_bank_account_status", ["bankAccountId", "status"])
     .index("by_business_created", ["businessId", "createdAt"]),
 
   /**

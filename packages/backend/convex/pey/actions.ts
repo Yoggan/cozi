@@ -13,8 +13,10 @@ import {
   clabeMatches,
   nationalPhone,
   OWNERSHIP_CHECK_AMOUNT_CENTS,
+  redactClabeSequences,
 } from "../lib/clabeOwnership";
 import { codiQrImage } from "../lib/codiQr";
+import { CLABE_LINK_UNAVAILABLE_MESSAGE } from "../lib/bankOwnership";
 import { expiryFromMinutes } from "../lib/expiry";
 import {
   chargeDescription,
@@ -34,7 +36,7 @@ import type {
   PaymentStatus,
   SettlementExceptionKind,
 } from "../schema";
-import { getPaymentStatus, isMockMode, PeyHttpError, pey } from "./client";
+import { getPaymentStatus, isMockMode, numericRef, PeyHttpError, pey } from "./client";
 import { getPaymentLookup } from "./paymentLookup";
 import { legacyQrImageUrl } from "./qrCompatibility";
 import type { PaymentHandle } from "./types";
@@ -170,7 +172,7 @@ async function issueCodiCharge(
 
     return toHandle(payment, false, args.supportsQrString);
   } catch (error) {
-    console.error("Error creando cobro CoDi", error);
+    console.error("Error creando cobro CoDi", safeError(error));
 
     // Si se perdió la respuesta de un push (timeout/429/5xx), Pey pudo haberlo enviado
     // al banco; la reserva se libera al vencer su ventana en expireUnpublished. Ante un
@@ -244,7 +246,7 @@ async function refreshPaymentRecord(
     expectedAmountCents: payment.amountCents,
     expiresAt: inferExpiry && payment.method === "codi_qr" ? payment.expiresAt : undefined,
   }).catch((error: unknown) => {
-    console.error("Error consultando pago en Pey", error);
+    console.error("Error consultando pago en Pey", safeError(error));
     throw new ConvexError("No se pudo consultar el pago con Pey");
   });
 
@@ -702,6 +704,8 @@ async function startOwnershipCheckForAccount(
       qrString: charge.qrString,
       deepLink: charge.deepLink,
       expiresAt: charge.expiresAt,
+      // El webhook de Pey lo devuelve y sirve para encontrar el intento sin metadata.
+      numRef: numericRef(begun.check._id),
     });
 
     return toOwnershipHandle(attached ?? begun.check, false, "pending");
@@ -796,8 +800,9 @@ export const linkBankAccount = action({
       businessId: args.businessId,
     });
 
-    if (linkState.frozen) {
-      throw new ConvexError("Esta CLABE está bloqueada por seguridad. Contacta a soporte.");
+    if (linkState.blocked && !linkState.existing) {
+      // Mismo error que una CLABE no válida: no se revela que está en disputa.
+      throw new ConvexError(CLABE_LINK_UNAVAILABLE_MESSAGE);
     }
 
     let saved: SavedBankAccount;
@@ -935,10 +940,45 @@ function ownershipStatusReport(
   };
 }
 
+type OwnershipPaymentLookup = {
+  status: PaymentStatus;
+  amountCents?: number;
+  paidAt?: number;
+  transactionId?: string;
+  payerClabe?: string;
+};
+
 /**
- * "Ya pagué": consulta el microcobro en Pey y aplica el mismo resultado que el webhook.
- * Solo el dueño de la cuenta puede consultarlo. Idempotente: un intento ya liquidado solo
- * se reporta, no se vuelve a comprobar ni suma intentos.
+ * Consulta un intento con el endpoint correcto: transacción, QR o `/transaction/bank-account`
+ * para push. Nunca usa el endpoint de QR con un id de push.
+ */
+async function lookupOwnershipPayment(
+  check: Doc<"bankOwnershipChecks">,
+): Promise<OwnershipPaymentLookup | null> {
+  if (check.peyTransactionId) {
+    return await pey.getTransaction(check.peyTransactionId);
+  }
+
+  if (check.method === "qr") {
+    return check.peyReference ? await pey.getCodiCharge(check.peyReference) : null;
+  }
+
+  const id = check.numRef ?? check.peyReference;
+
+  if (!id) {
+    return null;
+  }
+
+  const transactions = await pey.listBankAccountTransactions(id);
+  const paid = transactions.find((transaction) => transaction.status === "succeeded");
+
+  return paid ?? transactions[0] ?? null;
+}
+
+/**
+ * "Ya pagué": consulta todos los intentos vivos de la cuenta en Pey y aplica el mismo
+ * resultado que el webhook. Solo el dueño de la cuenta puede consultarlo. Idempotente:
+ * un intento ya liquidado solo se reporta, no se vuelve a comprobar ni suma intentos.
  */
 export const confirmBankOwnershipPayment = action({
   args: { bankAccountId: v.id("bankAccounts") },
@@ -958,19 +998,29 @@ export const confirmBankOwnershipPayment = action({
       authUserId,
     });
 
-    const { account, latestCheck } = target;
+    const { account } = target;
 
     if (account.ownership === "confirmed" || account.ownership === undefined) {
       return ownershipStatusReport(target, true, false);
     }
 
-    const pending = latestCheck?.status === "pending" ? latestCheck : null;
+    const checks: Array<Doc<"bankOwnershipChecks">> = await ctx.runQuery(
+      internal.pey.ownership.listOwnershipChecks,
+      { bankAccountId: account._id },
+    );
 
-    if (!pending) {
+    // Todos los intentos vivos, no solo el último: cambiar de método deja el anterior pagable.
+    const live = checks.filter(
+      (check) => check.status === "pending" || check.status === "abandoned",
+    );
+
+    if (live.length === 0) {
       return ownershipStatusReport(target, false, false);
     }
 
     if (isMockMode()) {
+      const pending = live.find((check) => check.status === "pending") ?? live[0];
+
       await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
         checkId: pending._id,
         matched: true,
@@ -987,62 +1037,103 @@ export const confirmBankOwnershipPayment = action({
       return ownershipStatusReport(updated, true, false);
     }
 
-    if (!pending.peyReference && !pending.peyTransactionId) {
-      return ownershipStatusReport(target, false, false);
+    let accountClabe: string | undefined;
+
+    if (account.peyBankAccountId) {
+      try {
+        accountClabe = (await pey.getBankAccount(account.peyBankAccountId)).clabe;
+      } catch (error) {
+        // Nunca se propaga el cuerpo del error de Pey: puede traer CLABE o titular.
+        console.error("Error consultando la cuenta en Pey", safeError(error));
+        throw new ConvexError("No pudimos consultar tu cuenta con Pey. Intenta de nuevo.");
+      }
     }
 
-    let remote: {
-      status: PaymentStatus;
-      amountCents?: number;
-      paidAt?: number;
-      transactionId?: string;
-      payerClabe?: string;
-    };
+    let paymentSeen = false;
+    let unresolved = false;
 
-    try {
-      remote = pending.peyTransactionId
-        ? await pey.getTransaction(pending.peyTransactionId)
-        : await pey.getCodiCharge(pending.peyReference ?? "", {
-            expectedAmountCents: OWNERSHIP_CHECK_AMOUNT_CENTS,
-          });
-    } catch (error) {
-      console.error("Error consultando el microcobro en Pey", safeError(error));
-      throw new ConvexError("No pudimos consultar tu pago con Pey. Intenta de nuevo.");
+    for (const check of live) {
+      let remote: OwnershipPaymentLookup | null;
+
+      try {
+        remote = await lookupOwnershipPayment(check);
+      } catch (error) {
+        console.error("Error consultando el microcobro en Pey", safeError(error));
+        throw new ConvexError("No pudimos consultar tu pago con Pey. Intenta de nuevo.");
+      }
+
+      // Solo un pago exitoso comprueba.
+      if (!remote || remote.status !== "succeeded") {
+        continue;
+      }
+
+      paymentSeen = true;
+
+      // Sin monto verificado o distinto de 1 centavo no se comprueba: queda para soporte.
+      if (remote.amountCents !== OWNERSHIP_CHECK_AMOUNT_CENTS) {
+        await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
+          checkId: check._id,
+          matched: false,
+          compareResolved: true,
+          amountCents: remote.amountCents,
+          paidAt: remote.paidAt,
+          transactionId: remote.transactionId,
+          unresolved: {
+            reason: remote.amountCents === undefined ? "amount_missing" : "amount_mismatch",
+            amountCents: remote.amountCents,
+            paidAt: remote.paidAt,
+            transactionId: remote.transactionId,
+          },
+        });
+        unresolved = true;
+        continue;
+      }
+
+      if (!accountClabe || !remote.payerClabe) {
+        await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
+          checkId: check._id,
+          matched: false,
+          compareResolved: true,
+          amountCents: remote.amountCents,
+          paidAt: remote.paidAt,
+          transactionId: remote.transactionId,
+          unresolved: {
+            reason: accountClabe ? "payer_clabe_missing" : "account_clabe_missing",
+            amountCents: remote.amountCents,
+            paidAt: remote.paidAt,
+            transactionId: remote.transactionId,
+          },
+        });
+        unresolved = true;
+        continue;
+      }
+
+      const matched = clabeMatches(accountClabe, remote.payerClabe);
+
+      await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
+        checkId: check._id,
+        matched,
+        compareResolved: true,
+        amountCents: remote.amountCents,
+        paidAt: remote.paidAt,
+        transactionId: remote.transactionId,
+      });
+
+      if (matched) {
+        break;
+      }
     }
-
-    if (remote.status !== "succeeded") {
-      return ownershipStatusReport(target, false, false);
-    }
-
-    if (remote.amountCents !== undefined && remote.amountCents !== OWNERSHIP_CHECK_AMOUNT_CENTS) {
-      return ownershipStatusReport(target, true, true);
-    }
-
-    const accountClabe = account.peyBankAccountId
-      ? await pey
-          .getBankAccount(account.peyBankAccountId)
-          .then((remoteAccount) => remoteAccount.clabe)
-      : undefined;
-
-    if (!accountClabe || !remote.payerClabe) {
-      return ownershipStatusReport(target, true, true);
-    }
-
-    await ctx.runMutation(internal.pey.ownership.settleOwnershipCheck, {
-      checkId: pending._id,
-      matched: clabeMatches(accountClabe, remote.payerClabe),
-      compareResolved: true,
-      amountCents: remote.amountCents,
-      paidAt: remote.paidAt,
-      transactionId: remote.transactionId,
-    });
 
     const updated = await ctx.runQuery(internal.pey.ownership.getOwnershipTarget, {
       bankAccountId: args.bankAccountId,
       authUserId,
     });
 
-    return ownershipStatusReport(updated, true, false);
+    return ownershipStatusReport(
+      updated,
+      paymentSeen,
+      unresolved && updated.account.ownership !== "confirmed",
+    );
   },
 });
 
@@ -1071,7 +1162,7 @@ export const refreshBankAccount = action({
     }
 
     const remote = await pey.getBankAccount(account.peyBankAccountId).catch((error: unknown) => {
-      console.error("Error consultando cuenta en Pey", error);
+      console.error("Error consultando cuenta en Pey", safeError(error));
       throw new ConvexError("No se pudo consultar la cuenta con Pey");
     });
 
@@ -1086,7 +1177,7 @@ export const refreshBankAccount = action({
     return {
       status: result.status,
       providerStatus: remote.providerStatus ?? null,
-      errorMessage: remote.errorMessage ?? null,
+      errorMessage: remote.errorMessage ? redactClabeSequences(remote.errorMessage) : null,
       lastCheckedAt: Date.now(),
     };
   },

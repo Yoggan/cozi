@@ -202,6 +202,9 @@ export function parsePeyWebhook(
     firstString(root, ["transaction_id", "transactionId"]) ??
     null;
 
+  const numRef =
+    firstString(data, ["numRef", "num_ref"]) ?? firstString(root, ["numRef", "num_ref"]) ?? null;
+
   const paidAt =
     firstEpochMs(data, ["datePaid", "paidAt", "paid_at"]) ??
     firstEpochMs(root, ["datePaid", "paidAt", "paid_at"]) ??
@@ -224,6 +227,7 @@ export function parsePeyWebhook(
     amountCents: explicitCents ?? (mxnAmount !== undefined ? Math.round(mxnAmount * 100) : null),
     paidAt,
     currency: firstString(data, ["currency"]) ?? firstString(root, ["currency"]) ?? null,
+    numRef,
     payerClabe: firstString(metadata, ["clabe"]) ?? null,
     externalMetadata: customMetadata,
   };
