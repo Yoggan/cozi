@@ -197,8 +197,8 @@ export default function BankAccountStatusScreen() {
   const isVerified = account.status === "verified" && ownershipConfirmed;
   const isRejected = account.status === "rejected";
   const isDisabled = account.status === "disabled";
-  const isRemoved = Boolean(account.removedReason);
-  const isFrozen = account.frozen;
+  const isFrozen = account.frozen || account.removedReason === "frozen";
+  const isRemoved = Boolean(account.removedReason) && !isFrozen;
 
   const isOwnershipPending =
     account.ownership === "pending" && account.status === "verified" && !isRemoved && !isFrozen;
@@ -244,7 +244,7 @@ export default function BankAccountStatusScreen() {
     account.removedReason === "claimed_elsewhere"
       ? "Otro perfil comprobó esta CLABE con el pago de $0.01. Si crees que es un error, revisa tus avisos de seguridad."
       : account.removedReason === "not_me"
-        ? "La quitaste desde un aviso de seguridad. Esta CLABE queda bloqueada y no recibe pagos."
+        ? "La quitaste desde un aviso de seguridad. Esta cuenta ya no recibe pagos en tu perfil y abrimos un caso con soporte."
         : account.removedReason === "frozen"
           ? "Bloqueamos esta CLABE por seguridad. No puede recibir pagos."
           : account.removedReason === "support"
@@ -322,7 +322,13 @@ export default function BankAccountStatusScreen() {
       const result = await refreshBankAccount({ bankAccountId });
 
       if (result.status === "verified") {
-        toast.show({ variant: "success", label: "¡Tu cuenta ya está verificada!" });
+        toast.show({
+          variant: "success",
+          label:
+            account?.ownership === "pending"
+              ? "Banxico ya la aprobó. Paga $0.01 desde esta CLABE para comprobarla."
+              : "¡Tu cuenta ya está verificada!",
+        });
       } else if (result.status === "rejected") {
         toast.show({
           variant: "danger",
@@ -412,7 +418,8 @@ export default function BankAccountStatusScreen() {
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>{removedCopy}</Text>
         ) : isFrozen ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
-            Mientras esté bloqueada no puede recibir pagos. Revisa tus avisos de seguridad.
+            Mientras esté bloqueada no puede recibir pagos. Revisa tus avisos de seguridad o
+            contacta a soporte.
           </Text>
         ) : isOwnershipRejected ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
@@ -446,7 +453,8 @@ export default function BankAccountStatusScreen() {
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
             Para recibir pagos por CoDi sin comisiones, Pey registra tu CLABE directamente ante
             Banxico. Este proceso tarda entre{" "}
-            <Text className="font-semibold">1 y 5 días hábiles</Text> y ocurre de forma automática.
+            <Text className="font-semibold">1 y 5 días hábiles</Text>. Después te pediremos pagar
+            $0.01 desde esta CLABE para comprobarla.
           </Text>
         )}
 
@@ -520,8 +528,8 @@ export default function BankAccountStatusScreen() {
                           : isDisabled
                             ? "No puede recibir pagos mientras esté deshabilitada."
                             : anotherIsActive
-                              ? "Cuando Banxico apruebe tu CLABE, úsala como cuenta activa para cobrar aquí."
-                              : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
+                              ? "Cuando Banxico apruebe tu CLABE, paga $0.01 desde ella para comprobarla y podrás elegirla como activa."
+                              : "Cuando Banxico apruebe tu CLABE, paga $0.01 desde ella para comprobarla y empezar a recibir."
           }
           state={
             isRemoved || isFrozen || isOwnershipRejected
@@ -547,10 +555,10 @@ export default function BankAccountStatusScreen() {
           </View>
           {[
             "Ya puedes enviar dinero y configurar tu perfil.",
-            "No necesitas mantener la app abierta ni hacer ningún trámite en tu banco.",
+            "No necesitas mantener la app abierta mientras Banxico la valida.",
             anotherIsActive
-              ? "Tus pagos siguen llegando a tu cuenta activa hasta que elijas usar esta."
-              : "Tu cuenta se activará automáticamente en cuanto Pey reciba la confirmación de Banxico.",
+              ? "Tus pagos siguen llegando a tu cuenta activa. Después de comprobarla, elígela para recibir aquí."
+              : "Cuando Banxico la apruebe, te pediremos pagar $0.01 desde esta CLABE para comprobarla.",
           ].map((item) => (
             <View key={item} className="flex-row gap-2">
               <Text className="text-xs text-muted">•</Text>

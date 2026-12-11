@@ -76,15 +76,31 @@ void describe("bank-account-state", () => {
   void it("quitada, bloqueada o deshabilitada no ofrece acciones de cobro", () => {
     for (const overrides of [
       { removedReason: "claimed_elsewhere" },
-      { frozen: true },
+      { removedReason: "frozen", frozen: true },
       { status: "disabled" },
     ] satisfies Array<Partial<BankAccountView>>) {
       const blocked = account({ ...overrides, isActive: false });
 
       assert.equal(canCheckOwnership(blocked), false);
       assert.equal(bankAccountActionLabel(blocked), null);
-      assert.equal(bankAccountDestination(blocked), null);
     }
+  });
+
+  void it("una CLABE congelada se ve bloqueada, no quitada, y abre su detalle", () => {
+    const frozen = account({ removedReason: "frozen", frozen: true, isActive: false });
+
+    assert.equal(bankAccountState(frozen), "frozen");
+    assert.equal(bankAccountBadge(frozen).label, "Bloqueada");
+    assert.equal(bankAccountStatusLine(frozen), "Bloqueada por seguridad · no recibe pagos");
+    assert.equal(bankAccountDestination(frozen), "status");
+  });
+
+  void it("una cuenta quitada abre su detalle en lugar de ofrecer comprobarla", () => {
+    const removed = account({ removedReason: "claimed_elsewhere", isActive: false });
+
+    assert.equal(bankAccountState(removed), "removed");
+    assert.equal(bankAccountBadge(removed).label, "Quitada");
+    assert.equal(bankAccountDestination(removed), "status");
   });
 
   void it("una cuenta heredada comprobada y activa se ve como activa", () => {

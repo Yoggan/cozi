@@ -21,12 +21,13 @@ export type BankAccountCheckState =
   | "idle";
 
 export function bankAccountState(account: BankAccountView): BankAccountCheckState {
-  if (account.removedReason) {
-    return "removed";
+  // `removedReason: "frozen"` es un bloqueo por seguridad, no una cuenta que la persona quitó.
+  if (account.frozen || account.removedReason === "frozen") {
+    return "frozen";
   }
 
-  if (account.frozen) {
-    return "frozen";
+  if (account.removedReason) {
+    return "removed";
   }
 
   if (account.ownership === "rejected" || account.status === "rejected") {
@@ -134,9 +135,9 @@ export function bankAccountDestination(account: BankAccountView): "ownership" | 
     case "activation":
     case "active":
     case "idle":
-      return "status";
     case "removed":
     case "frozen":
+      return "status";
     case "disabled":
       return null;
   }

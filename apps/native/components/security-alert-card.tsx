@@ -40,14 +40,14 @@ export function SecurityAlertCard({ alert }: { alert: SecurityAlert }) {
         toast.show({
           variant: "success",
           label: result.sessionsRevoked
-            ? "Quitamos la cuenta, la bloqueamos y cerramos tus otras sesiones."
-            : "Quitamos la cuenta y bloqueamos esta CLABE.",
+            ? "Quitamos la cuenta y cerramos tus otras sesiones. Abrimos un caso con soporte."
+            : "Quitamos la cuenta, pero no pudimos cerrar tus otras sesiones. Cierra sesión en tus otros dispositivos.",
         });
       } else {
         await markRemovedNotRecognized({ alertId: alert._id });
         toast.show({
           variant: "success",
-          label: "Bloqueamos esta CLABE y abrimos un caso con soporte.",
+          label: "Abrimos un caso con soporte. Esta cuenta ya no recibirá pagos en tu perfil.",
         });
       }
     } catch (error) {
@@ -64,7 +64,7 @@ export function SecurityAlertCard({ alert }: { alert: SecurityAlert }) {
     if (alert.kind === "account_linked") {
       Alert.alert(
         "¿No vinculaste esta cuenta?",
-        "Quitaremos la cuenta, bloquearemos esta CLABE y cerraremos tus otras sesiones. Esta sesión sigue abierta.",
+        "Quitaremos esta cuenta de tu perfil, cerraremos tus otras sesiones y abriremos un caso con soporte. Esta sesión sigue abierta.",
         [
           { text: "Cancelar", style: "cancel" },
           { text: "No fui yo", style: "destructive", onPress: () => void act() },
@@ -76,7 +76,7 @@ export function SecurityAlertCard({ alert }: { alert: SecurityAlert }) {
 
     Alert.alert(
       "¿No reconoces esta cuenta?",
-      "Bloquearemos esta CLABE para todos y abriremos un caso con soporte. Mientras se revisa, no podrá recibir pagos.",
+      "Abriremos un caso con soporte. Mientras se revisa, esta cuenta no podrá recibir pagos en tu perfil.",
       [
         { text: "Cancelar", style: "cancel" },
         { text: "No lo reconozco", style: "destructive", onPress: () => void act() },

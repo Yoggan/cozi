@@ -11,7 +11,7 @@ import { Spinner, Text, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FrostedFill } from "@/components/frosted-fill";
@@ -24,11 +24,16 @@ import {
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
-import { bankAccountState, canCheckOwnership, formatMexicanPhone } from "@/lib/bank-account-state";
+import { bankAccountState, formatMexicanPhone } from "@/lib/bank-account-state";
+import type { BankAccountView } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { firstParam } from "@/lib/search-params";
 
 type OwnershipCheck = FunctionReturnType<typeof api.pey.actions.startBankOwnershipCheck>;
+
+type LiveOwnershipCheck = NonNullable<BankAccountView["ownershipCheck"]>;
+
+type OwnershipAttempt = OwnershipCheck | LiveOwnershipCheck;
 
 type OwnershipReport = FunctionReturnType<typeof api.pey.actions.confirmBankOwnershipPayment>;
 
@@ -85,7 +90,7 @@ export default function BankOwnershipScreen() {
   const theme = usePaymentTheme();
   const { toast } = useToast();
 
-  const [check, setCheck] = useState<OwnershipCheck | null>(null);
+  const [check, setCheck] = useState<OwnershipAttempt | null>(null);
   const [report, setReport] = useState<OwnershipReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -93,7 +98,7 @@ export default function BankOwnershipScreen() {
   const [phone, setPhone] = useState(profile.phone?.replaceAll(/\D/g, "").slice(-10) ?? "");
   const [phoneDraft, setPhoneDraft] = useState(phone);
   const [editingPhone, setEditingPhone] = useState(false);
-  const autoStarted = useRef(false);
+  const adoptedCheck = useRef<string | null>(null);
   const validPhone = /^\d{10}$/.test(phone);
 
   const allAccounts = [...(personalAccounts ?? []), ...(businessAccounts ?? [])];
@@ -104,33 +109,17 @@ export default function BankOwnershipScreen() {
   const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
   const qrImageUrl = generatedQr ?? check?.qrImageUrl ?? null;
 
-  // La primera solicitud ya salió al vincular; esto la recupera o la envía si no se pudo.
+  // Al abrir se retoma el intento vivo. Nunca se manda un cobro solo por entrar a la pantalla.
   useEffect(() => {
-    if (autoStarted.current || !account || !canCheckOwnership(account)) {
+    const live = account?.ownershipCheck;
+
+    if (!live || check || adoptedCheck.current === live.checkId) {
       return;
     }
 
-    autoStarted.current = true;
-
-    void (async () => {
-      setStarting(true);
-      setError(null);
-
-      try {
-        const result = await startBankOwnershipCheck({
-          bankAccountId: account._id,
-          method: validPhone ? "push" : "qr",
-          payerPhone: validPhone ? phone : undefined,
-        });
-
-        setCheck(result);
-      } catch (startError) {
-        setError(getErrorMessage(startError, "No pudimos iniciar la comprobación"));
-      } finally {
-        setStarting(false);
-      }
-    })();
-  }, [account, phone, startBankOwnershipCheck, validPhone]);
+    adoptedCheck.current = live.checkId;
+    setCheck(live);
+  }, [account, check]);
 
   async function startCheck(
     method: "push" | "qr",
@@ -262,9 +251,10 @@ export default function BankOwnershipScreen() {
   }
 
   const state = bankAccountState(account);
+  const checkOwnership = check && "ownership" in check ? check.ownership : null;
 
   const confirmed =
-    check?.ownership === "confirmed" ||
+    checkOwnership === "confirmed" ||
     report?.ownership === "confirmed" ||
     state === "active" ||
     state === "idle";
@@ -283,9 +273,37 @@ export default function BankOwnershipScreen() {
     (report?.lastAttemptMismatched ?? account.ownershipLastMismatch);
 
   const newCheckStarted = Boolean(check && (!report || check.checkId !== report.checkId));
-  const mismatchActive = mismatch && !newCheckStarted;
+
+  // Solo es mismatch activo el del último intento; `lastAttemptMismatched` no se limpia al
+  // empezar otro, así que manda el estado del intento que reportó "Ya pagué".
+  const mismatchActive =
+    !confirmed &&
+    !rejected &&
+    !unresolved &&
+    (report ? report.checkStatus === "mismatched" : mismatch && !newCheckStarted);
+
+  // QR o push solo mientras el intento sigue pagable y sin un pago ya reportado.
+  const attemptPending =
+    !confirmed &&
+    !rejected &&
+    !unresolved &&
+    (report ? report.checkStatus === "pending" : Boolean(check));
+
+  const showAttempt = attemptPending && !mismatchActive;
+
+  const paymentNotSeen = Boolean(
+    report &&
+    report.checkStatus === "pending" &&
+    !report.paymentSeen &&
+    !report.unresolvedPayment &&
+    !confirmed &&
+    !rejected &&
+    !mismatchActive,
+  );
+
   const wrongAccountRejected = rejected && account.ownership === "rejected";
   const checkMethod = check?.method ?? null;
+  const deepLink = showAttempt ? (check?.deepLink ?? null) : null;
 
   const phoneEditor = (
     <View style={{ gap: 8, marginTop: 4 }}>
@@ -355,9 +373,10 @@ export default function BankOwnershipScreen() {
   } else if (mismatchActive) {
     actions.push({
       label: "Generar otro cobro",
-      onPress: () => void startCheck(validPhone ? "push" : "qr"),
+      // Se queda en el método anterior: cambiar a push sin pedirlo manda un aviso de más.
+      onPress: () => void startCheck(checkMethod === "codi_qr" ? "qr" : validPhone ? "push" : "qr"),
     });
-  } else if (!check) {
+  } else if (!showAttempt) {
     actions.push({
       label: validPhone ? "Enviar cobro al celular" : "Mostrar QR",
       onPress: () => void startCheck(validPhone ? "push" : "qr"),
@@ -369,7 +388,7 @@ export default function BankOwnershipScreen() {
   const primarySubmitting =
     confirmed || blocked || rejected || activation || unresolved
       ? false
-      : mismatchActive || !check
+      : mismatchActive || !showAttempt
         ? starting
         : confirming;
 
@@ -447,9 +466,11 @@ export default function BankOwnershipScreen() {
             }
           >
             <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19 }}>
-              {account.removedReason
-                ? "La quitamos de tu perfil y no recibe pagos. Si no reconoces este cambio, revisa tus avisos de seguridad."
-                : "No puede recibir pagos mientras siga bloqueada o deshabilitada."}
+              {state === "frozen"
+                ? "Bloqueada por seguridad. No recibe pagos. Si no reconoces este cambio, revisa tus avisos de seguridad o contacta a soporte."
+                : account.removedReason
+                  ? "La quitamos de tu perfil y no recibe pagos. Si no reconoces este cambio, revisa tus avisos de seguridad."
+                  : "No puede recibir pagos mientras siga bloqueada o deshabilitada."}
             </Text>
           </OwnershipCard>
         ) : rejected ? (
@@ -487,16 +508,18 @@ export default function BankOwnershipScreen() {
             icon="information-circle-outline"
             iconColor={theme.warningText}
             id="ownership-unresolved"
-            title="Vimos tu pago"
+            title="Recibimos tu pago"
           >
             <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19 }}>
-              Tu pago llegó, pero no pudimos leer la CLABE de quien pagó. Escríbenos a soporte desde
-              Perfil para revisarlo. No pagues otra vez.
+              Recibimos un pago, lo estamos revisando. No pagues otra vez.
+            </Text>
+            <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 18 }}>
+              Si necesitas ayuda, escríbenos a soporte desde Perfil.
             </Text>
           </OwnershipCard>
         ) : (
           <>
-            {mismatch ? (
+            {mismatchActive ? (
               <OwnershipCard
                 icon="alert-circle-outline"
                 iconColor={theme.warningText}
@@ -511,55 +534,87 @@ export default function BankOwnershipScreen() {
 
             {explanation}
 
-            {checkMethod === "codi_qr" ? (
-              <OwnershipCard id="ownership-qr" title="Escanea el QR desde tu banco">
-                {qrImageUrl ? (
-                  <Image
-                    accessibilityLabel="Código QR de CoDi para comprobar tu cuenta"
-                    contentFit="contain"
-                    source={qrImageUrl}
-                    style={{
-                      alignSelf: "center",
-                      width: 220,
-                      height: 220,
-                      borderRadius: 12,
-                      backgroundColor: "#FFFFFF",
-                    }}
-                  />
-                ) : (
-                  <Text style={{ color: theme.textMuted, fontSize: 13 }}>
-                    Estamos preparando tu QR…
-                  </Text>
-                )}
-                <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19 }}>
-                  Escanéalo desde la app del banco de esta cuenta y paga $0.01.
-                </Text>
-                {editingPhone ? (
-                  phoneEditor
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => {
-                      setPhoneDraft(phone);
-                      setEditingPhone(true);
-                    }}
-                    style={{ alignSelf: "flex-start", paddingVertical: 4 }}
-                  >
-                    <Text style={{ color: theme.ctaFill, fontSize: 12, fontWeight: "600" }}>
-                      {phone ? "Usar otro celular" : "Mandar a mi celular"}
+            {showAttempt ? (
+              checkMethod === "codi_qr" ? (
+                <OwnershipCard id="ownership-qr" title="Escanea el QR desde tu banco">
+                  {qrImageUrl ? (
+                    <Image
+                      accessibilityLabel="Código QR de CoDi para comprobar tu cuenta"
+                      contentFit="contain"
+                      source={qrImageUrl}
+                      style={{
+                        alignSelf: "center",
+                        width: 220,
+                        height: 220,
+                        borderRadius: 12,
+                        backgroundColor: "#FFFFFF",
+                      }}
+                    />
+                  ) : (
+                    <Text style={{ color: theme.textMuted, fontSize: 13 }}>
+                      Estamos preparando tu QR…
                     </Text>
-                  </Pressable>
-                )}
-              </OwnershipCard>
-            ) : (
-              <OwnershipCard id="ownership-push" title="Cobro enviado a tu celular">
+                  )}
+                  <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19 }}>
+                    Escanéalo desde la app del banco de esta cuenta y paga $0.01.
+                  </Text>
+                  {editingPhone ? (
+                    phoneEditor
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={() => {
+                        setPhoneDraft(phone);
+                        setEditingPhone(true);
+                      }}
+                      style={{ alignSelf: "flex-start", paddingVertical: 4 }}
+                    >
+                      <Text style={{ color: theme.ctaFill, fontSize: 12, fontWeight: "600" }}>
+                        {phone ? "Usar otro celular" : "Mandar a mi celular"}
+                      </Text>
+                    </Pressable>
+                  )}
+                </OwnershipCard>
+              ) : (
+                <OwnershipCard id="ownership-push" title="Cobro enviado a tu celular">
+                  <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19 }}>
+                    {validPhone
+                      ? `Te enviamos una solicitud CoDi por $0.01 a ${formatMexicanPhone(phone)}. Ábrela en la app de tu banco y confírmala.`
+                      : "Escríbenos el celular donde tienes activa esta cuenta para mandarte el cobro."}
+                  </Text>
+
+                  {editingPhone ? (
+                    phoneEditor
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={() => {
+                        setPhoneDraft(phone);
+                        setEditingPhone(true);
+                      }}
+                      style={{ alignSelf: "flex-start", paddingVertical: 4 }}
+                    >
+                      <Text style={{ color: theme.ctaFill, fontSize: 12, fontWeight: "600" }}>
+                        Cambiar celular
+                      </Text>
+                    </Pressable>
+                  )}
+                </OwnershipCard>
+              )
+            ) : mismatchActive ? null : (
+              <OwnershipCard
+                icon="shield-checkmark-outline"
+                iconColor={theme.icon}
+                id="ownership-start"
+                title="Comprobemos que esta cuenta es tuya"
+              >
                 <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19 }}>
                   {validPhone
-                    ? `Te enviamos una solicitud CoDi por $0.01 a ${formatMexicanPhone(phone)}. Ábrela en la app de tu banco y confírmala.`
+                    ? `Te enviaremos un cobro CoDi de $0.01 a ${formatMexicanPhone(phone)}. Ábrelo en la app de tu banco y págalo desde esta CLABE.`
                     : "Escríbenos el celular donde tienes activa esta cuenta para mandarte el cobro."}
                 </Text>
-
                 {editingPhone ? (
                   phoneEditor
                 ) : (
@@ -573,7 +628,7 @@ export default function BankOwnershipScreen() {
                     style={{ alignSelf: "flex-start", paddingVertical: 4 }}
                   >
                     <Text style={{ color: theme.ctaFill, fontSize: 12, fontWeight: "600" }}>
-                      Cambiar celular
+                      {phone ? "Cambiar celular" : "Escribir mi celular"}
                     </Text>
                   </Pressable>
                 )}
@@ -582,11 +637,19 @@ export default function BankOwnershipScreen() {
           </>
         )}
 
-        {error ? (
+        {error && !confirmed && !blocked && !rejected && !activation && !unresolved ? (
           <Text style={{ color: theme.dangerText, fontSize: 12, lineHeight: 18 }}>{error}</Text>
         ) : null}
 
-        {!confirmed && !blocked && !rejected && !activation ? (
+        {paymentNotSeen ? (
+          <Text
+            style={{ color: theme.textMuted, fontSize: 13, lineHeight: 19, textAlign: "center" }}
+          >
+            Aún no vemos tu pago. Puede tardar unos minutos.
+          </Text>
+        ) : null}
+
+        {showAttempt && !confirmed ? (
           <Text style={{ color: theme.caption, fontSize: 12, lineHeight: 18, textAlign: "center" }}>
             Si acabas de pagar, espera unos segundos y toca “Ya pagué”.
           </Text>
@@ -599,19 +662,49 @@ export default function BankOwnershipScreen() {
           onPress={actions[0].onPress}
         />
 
-        {!confirmed && !blocked && !rejected && !activation && !unresolved ? (
-          checkMethod === "codi_qr" ? null : (
-            <Pressable
-              accessibilityRole="button"
-              disabled={starting}
-              onPress={() => void startCheck("qr")}
-              style={{ alignItems: "center", paddingVertical: 8 }}
-            >
-              <Text style={{ color: theme.textMuted, fontSize: 13, fontWeight: "600" }}>
-                ¿No te llegó? Ver QR
-              </Text>
-            </Pressable>
-          )
+        {deepLink ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void Linking.openURL(deepLink).catch(() => {
+                toast.show({
+                  variant: "danger",
+                  label: "No pudimos abrir CoDi. Usa el QR de esta pantalla.",
+                });
+              });
+            }}
+            style={({ pressed }) => ({
+              alignItems: "center",
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: theme.pillBorder,
+              backgroundColor: theme.pillFill,
+              paddingVertical: 12,
+              opacity: pressed ? 0.82 : 1,
+            })}
+          >
+            <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>Abrir CoDi</Text>
+          </Pressable>
+        ) : null}
+
+        {!confirmed &&
+        !blocked &&
+        !rejected &&
+        !activation &&
+        !unresolved &&
+        !mismatchActive &&
+        checkMethod !== "codi_qr" &&
+        validPhone ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={starting}
+            onPress={() => void startCheck("qr")}
+            style={{ alignItems: "center", paddingVertical: 8 }}
+          >
+            <Text style={{ color: theme.textMuted, fontSize: 13, fontWeight: "600" }}>
+              ¿No te llegó? Ver QR
+            </Text>
+          </Pressable>
         ) : null}
 
         {!confirmed ? (

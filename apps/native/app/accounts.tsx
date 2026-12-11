@@ -9,11 +9,13 @@ import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BankAccountRow } from "@/components/bank-account-row";
+import { FrostedFill } from "@/components/frosted-fill";
 import { PaymentHeader, PrimaryPillButton, usePaymentTheme } from "@/components/payment-controls";
 import { SecurityAlertsBanner } from "@/components/security-alert-card";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAccounts } from "@/contexts/accounts-context";
 import { useAppLock } from "@/contexts/app-lock-context";
+import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { bankAccountDestination } from "@/lib/bank-account-state";
 import type { BankAccountView } from "@/lib/bank-account-state";
@@ -22,6 +24,7 @@ export default function AccountsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = usePaymentTheme();
+  const { baseColor, cardColor, cardBorder } = useAppTheme();
   const { toast } = useToast();
   const profile = useProfile();
 
@@ -201,35 +204,37 @@ export default function AccountsScreen() {
             </Text>
             <View
               style={{
-                borderRadius: 20,
+                borderRadius: 24,
                 borderWidth: 1,
-                borderColor: theme.fieldBorder,
-                backgroundColor: theme.fieldFill,
-                paddingHorizontal: 14,
+                borderColor: cardBorder,
+                overflow: "hidden",
               }}
             >
-              {receivingAccounts.map((account, index) => {
-                const destination = bankAccountDestination(account);
+              <FrostedFill baseColor={baseColor} cardColor={cardColor} id="accounts-receiving" />
+              <View style={{ paddingHorizontal: 14 }}>
+                {receivingAccounts.map((account, index) => {
+                  const destination = bankAccountDestination(account);
 
-                return (
-                  <View
-                    key={account._id}
-                    style={
-                      index > 0
-                        ? {
-                            borderTopWidth: 1,
-                            borderTopColor: theme.fieldBorder,
-                          }
-                        : undefined
-                    }
-                  >
-                    <BankAccountRow
-                      account={account}
-                      onPress={destination ? () => openBankAccount(account) : undefined}
-                    />
-                  </View>
-                );
-              })}
+                  return (
+                    <View
+                      key={account._id}
+                      style={
+                        index > 0
+                          ? {
+                              borderTopWidth: 1,
+                              borderTopColor: theme.fieldBorder,
+                            }
+                          : undefined
+                      }
+                    >
+                      <BankAccountRow
+                        account={account}
+                        onPress={destination ? () => openBankAccount(account) : undefined}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
             </View>
           </>
         ) : null}
