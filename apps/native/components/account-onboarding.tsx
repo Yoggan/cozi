@@ -3,6 +3,7 @@ import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { useMutation } from "convex/react";
 import { selectionAsync } from "expo-haptics";
+import { useRouter } from "expo-router";
 import { useToast } from "heroui-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -36,11 +37,11 @@ const STEPS: Array<{
     title: "Todo en un lugar",
     body: "Guarda contactos, revisa tus movimientos y habla con quien te paga desde Actividad y Mensajes.",
   },
-  // Último paso obligatorio: completeOnboarding exige una CLABE o tarjeta vinculada.
+  // Último paso obligatorio: completeOnboarding exige una CLABE vinculada.
   {
     icon: "card-outline",
-    title: "Vincula tu cuenta",
-    body: "Agrega tu CLABE o tarjeta de débito una sola vez. El dinero llega directo a tu cuenta con CoDi, sin comisiones.",
+    title: "Vincula tu CLABE",
+    body: "Agrega tu CLABE una sola vez. Después comprobamos que es tuya con un pago de $0.01. El dinero llega directo a tu cuenta con CoDi, sin comisiones.",
   },
 ];
 
@@ -54,6 +55,7 @@ export function AccountOnboarding() {
   const dotColor = isLight ? "rgba(0, 0, 0, 0.22)" : "rgba(255, 255, 255, 0.25)";
   const completeOnboarding = useMutation(api.users.completeOnboarding);
   const profile = useProfile();
+  const router = useRouter();
   const { toast } = useToast();
   const [step, setStep] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
@@ -156,8 +158,12 @@ export function AccountOnboarding() {
             {needsAccount ? (
               <View style={[styles.form, { backgroundColor: cardColor, borderColor: cardBorder }]}>
                 <BankAccountForm
-                  onLinked={async () => {
+                  onLinked={async (result) => {
                     await completeOnboarding({});
+                    router.push({
+                      pathname: "/bank-ownership",
+                      params: { id: result.bankAccountId },
+                    });
                   }}
                 />
               </View>

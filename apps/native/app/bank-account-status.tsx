@@ -1,5 +1,4 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { BankAccountStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -18,22 +17,9 @@ import Animated, {
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import { bankAccountBadge } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { firstParam } from "@/lib/search-params";
-
-const STATUS_LABELS: Record<BankAccountStatus, string> = {
-  pending: "En revisión",
-  verified: "Verificada",
-  rejected: "Rechazada",
-  disabled: "Deshabilitada",
-};
-
-const STATUS_COLORS: Record<BankAccountStatus, "warning" | "success" | "danger" | "default"> = {
-  pending: "warning",
-  verified: "success",
-  rejected: "danger",
-  disabled: "default",
-};
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString("es-MX", {
@@ -207,10 +193,41 @@ export default function BankAccountStatusScreen() {
   }
 
   const isPending = account.status === "pending";
-  const isVerified = account.status === "verified";
+  const ownershipConfirmed = account.ownership === null || account.ownership === "confirmed";
+  const isVerified = account.status === "verified" && ownershipConfirmed;
   const isRejected = account.status === "rejected";
   const isDisabled = account.status === "disabled";
+  const isRemoved = Boolean(account.removedReason);
+  const isFrozen = account.frozen;
+
+  const isOwnershipPending =
+    account.ownership === "pending" && account.status === "verified" && !isRemoved && !isFrozen;
+
+  const isOwnershipRejected = account.ownership === "rejected";
   const isBusinessAccount = businessAccounts?.some((item) => item._id === account._id) ?? false;
+
+  const badge = bankAccountBadge(account);
+
+  const badgeColor =
+    badge.tone === "success"
+      ? "success"
+      : badge.tone === "warning"
+        ? "warning"
+        : badge.tone === "danger"
+          ? "danger"
+          : "default";
+
+  const captureAnother = () => {
+    if (isBusinessAccount) {
+      router.push({ pathname: "/business", params: { section: "receiving-account" } });
+    } else {
+      router.push({ pathname: "/profile", params: { add: "1" } });
+    }
+  };
+
+  const openOwnershipCheck = () => {
+    router.push({ pathname: "/bank-ownership", params: { id: account._id } });
+  };
 
   const anotherIsActive = (isBusinessAccount ? businessAccounts : personalAccounts)?.some(
     (item) => item.isActive && item._id !== account._id,
@@ -223,33 +240,58 @@ export default function BankAccountStatusScreen() {
         ? "Banxico está validando tu cuenta"
         : "En validación con Banxico";
 
-  const headline = account.isActive
-    ? "Esta es tu cuenta activa"
-    : isVerified
-      ? "Tu cuenta está verificada"
-      : isRejected
-        ? "Banxico no pudo activar esta cuenta"
-        : isDisabled
-          ? "Esta cuenta está deshabilitada"
-          : isPending && account.providerStatus === "PENDING"
-            ? "Tu CLABE fue recibida por Pey"
-            : "Banxico está activando tu CLABE en CoDi";
+  const removedCopy =
+    account.removedReason === "claimed_elsewhere"
+      ? "Otro perfil comprobó esta CLABE con el pago de $0.01. Si crees que es un error, revisa tus avisos de seguridad."
+      : account.removedReason === "not_me"
+        ? "La quitaste desde un aviso de seguridad. Esta CLABE queda bloqueada y no recibe pagos."
+        : account.removedReason === "frozen"
+          ? "Bloqueamos esta CLABE por seguridad. No puede recibir pagos."
+          : account.removedReason === "support"
+            ? "Soporte la retiró mientras revisa un caso. No puede recibir pagos."
+            : "La quitamos de tu perfil y no recibe pagos.";
 
-  const bannerClassName = isVerified
-    ? "bg-success-soft"
-    : isRejected
+  const headline = isRemoved
+    ? "Esta cuenta ya no está en tu perfil"
+    : isFrozen
+      ? "Esta CLABE está bloqueada por seguridad"
+      : isOwnershipRejected
+        ? "No pudimos comprobar esta cuenta"
+        : isOwnershipPending
+          ? "Falta comprobar tu cuenta"
+          : account.isActive
+            ? "Esta es tu cuenta activa"
+            : isVerified
+              ? "Tu cuenta está verificada"
+              : isRejected
+                ? "Banxico no pudo activar esta cuenta"
+                : isDisabled
+                  ? "Esta cuenta está deshabilitada"
+                  : isPending && account.providerStatus === "PENDING"
+                    ? "Tu CLABE fue recibida por Pey"
+                    : "Banxico está activando tu CLABE en CoDi";
+
+  const bannerClassName =
+    isRemoved || isFrozen || isOwnershipRejected
       ? "bg-danger-soft"
-      : isDisabled
-        ? "bg-surface-secondary"
-        : "bg-warning-soft";
+      : isVerified
+        ? "bg-success-soft"
+        : isRejected
+          ? "bg-danger-soft"
+          : isDisabled
+            ? "bg-surface-secondary"
+            : "bg-warning-soft";
 
-  const bannerTextClassName = isVerified
-    ? "text-success-soft-foreground"
-    : isRejected
+  const bannerTextClassName =
+    isRemoved || isFrozen || isOwnershipRejected
       ? "text-danger-soft-foreground"
-      : isDisabled
-        ? "text-foreground"
-        : "text-warning-soft-foreground";
+      : isVerified
+        ? "text-success-soft-foreground"
+        : isRejected
+          ? "text-danger-soft-foreground"
+          : isDisabled
+            ? "text-foreground"
+            : "text-warning-soft-foreground";
 
   const bankAccountId = account._id;
   const accountNumberMasked = account.accountNumberMasked;
@@ -324,12 +366,8 @@ export default function BankAccountStatusScreen() {
           </Text>
           <Text className="mt-0.5 text-xs text-muted">{account.holderName}</Text>
         </View>
-        <Chip
-          size="sm"
-          variant="soft"
-          color={account.isActive ? "success" : STATUS_COLORS[account.status]}
-        >
-          <Chip.Label>{account.isActive ? "Activa" : STATUS_LABELS[account.status]}</Chip.Label>
+        <Chip size="sm" variant="soft" color={badgeColor}>
+          <Chip.Label>{badge.label}</Chip.Label>
         </Chip>
       </Animated.View>
 
@@ -340,21 +378,53 @@ export default function BankAccountStatusScreen() {
         <View className="flex-row items-center gap-2">
           <Icon
             name={
-              isVerified
-                ? "checkmark-circle"
-                : isRejected
+              isRemoved || isFrozen
+                ? "lock-closed-outline"
+                : isOwnershipRejected
                   ? "alert-circle"
-                  : isDisabled
-                    ? "information-circle-outline"
-                    : "time-outline"
+                  : isOwnershipPending
+                    ? "shield-checkmark-outline"
+                    : isVerified
+                      ? "checkmark-circle"
+                      : isRejected
+                        ? "alert-circle"
+                        : isDisabled
+                          ? "information-circle-outline"
+                          : "time-outline"
             }
             size={22}
-            color={isVerified ? success : isRejected ? danger : isDisabled ? muted : warning}
+            color={
+              isRemoved || isFrozen || isOwnershipRejected
+                ? danger
+                : isVerified
+                  ? success
+                  : isRejected
+                    ? danger
+                    : isDisabled
+                      ? muted
+                      : warning
+            }
           />
           <Text className={`flex-1 text-lg font-semibold ${bannerTextClassName}`}>{headline}</Text>
         </View>
 
-        {isVerified ? (
+        {isRemoved ? (
+          <Text className={`mt-3 text-sm ${bannerTextClassName}`}>{removedCopy}</Text>
+        ) : isFrozen ? (
+          <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
+            Mientras esté bloqueada no puede recibir pagos. Revisa tus avisos de seguridad.
+          </Text>
+        ) : isOwnershipRejected ? (
+          <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
+            Pasaron 3 intentos de pago desde otra cuenta. Captúrala de nuevo para volver a
+            intentarlo.
+          </Text>
+        ) : isOwnershipPending ? (
+          <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
+            Para recibir pagos, paga $0.01 desde esta CLABE. Así sabemos que es tuya. El centavo no
+            se devuelve.
+          </Text>
+        ) : isVerified ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
             {account.isActive
               ? "Aquí se depositan los pagos que recibes por CoDi."
@@ -380,13 +450,16 @@ export default function BankAccountStatusScreen() {
           </Text>
         )}
 
-        {isRejected ? (
+        {isRemoved || isFrozen ? (
           <View className="mt-4">
-            <Button
-              variant="danger"
-              onPress={() => router.replace(isBusinessAccount ? "/business" : "/profile")}
-            >
-              <Button.Label>Ir a cuentas para agregar otra CLABE</Button.Label>
+            <Button variant="secondary" onPress={() => router.push("/security-alerts")}>
+              <Button.Label>Ver mis avisos de seguridad</Button.Label>
+            </Button>
+          </View>
+        ) : isRejected || isOwnershipRejected ? (
+          <View className="mt-4">
+            <Button variant="danger" onPress={captureAnother}>
+              <Button.Label>Capturar otra CLABE</Button.Label>
             </Button>
           </View>
         ) : null}
@@ -409,7 +482,7 @@ export default function BankAccountStatusScreen() {
         <TimelineStep
           title="Validación con Banxico (CoDi)"
           description={
-            isVerified
+            account.status === "verified"
               ? "Banxico aprobó tu CLABE"
               : isRejected
                 ? "La validación no se completó"
@@ -417,29 +490,51 @@ export default function BankAccountStatusScreen() {
                   ? "Cuenta deshabilitada"
                   : providerHint
           }
-          state={isVerified ? "done" : isRejected ? "failed" : isDisabled ? "pending" : "active"}
+          state={
+            account.status === "verified"
+              ? "done"
+              : isRejected
+                ? "failed"
+                : isDisabled
+                  ? "pending"
+                  : "active"
+          }
         />
         <TimelineStep
           title="Lista para recibir pagos"
           description={
-            account.isActive
-              ? "Aquí se depositan tus pagos por CoDi."
-              : account.canActivate
-                ? "Úsala como cuenta activa para recibir pagos aquí."
-                : isVerified
-                  ? "Esta cuenta aún no puede recibir pagos."
-                  : isDisabled
-                    ? "No puede recibir pagos mientras esté deshabilitada."
-                    : anotherIsActive
-                      ? "Cuando Banxico apruebe tu CLABE, úsala como cuenta activa para cobrar aquí."
-                      : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
+            isRemoved
+              ? "La quitamos de tu perfil."
+              : isFrozen
+                ? "Bloqueada por seguridad."
+                : isOwnershipRejected
+                  ? "La comprobación no se completó."
+                  : isOwnershipPending
+                    ? "Paga $0.01 desde esta CLABE para comprobarla y empezar a recibir."
+                    : account.isActive
+                      ? "Aquí se depositan tus pagos por CoDi."
+                      : account.canActivate
+                        ? "Úsala como cuenta activa para recibir pagos aquí."
+                        : isVerified
+                          ? "Esta cuenta aún no puede recibir pagos."
+                          : isDisabled
+                            ? "No puede recibir pagos mientras esté deshabilitada."
+                            : anotherIsActive
+                              ? "Cuando Banxico apruebe tu CLABE, úsala como cuenta activa para cobrar aquí."
+                              : "En cuanto Banxico apruebe tu CLABE, podrás cobrar automáticamente sin hacer nada más."
           }
-          state={isVerified ? "done" : "pending"}
+          state={
+            isRemoved || isFrozen || isOwnershipRejected
+              ? "failed"
+              : isVerified
+                ? "done"
+                : "pending"
+          }
           isLast
         />
       </Animated.View>
 
-      {isPending ? (
+      {isPending && !isRemoved && !isFrozen ? (
         <Animated.View
           entering={FadeInDown.duration(240).delay(180)}
           className="mt-4 gap-3 rounded-2xl bg-surface-secondary p-4"
@@ -466,6 +561,11 @@ export default function BankAccountStatusScreen() {
       ) : null}
 
       <View className="mt-6 gap-3">
+        {isOwnershipPending ? (
+          <Button onPress={openOwnershipCheck}>
+            <Button.Label>Comprobar mi cuenta</Button.Label>
+          </Button>
+        ) : null}
         {account.canActivate ? (
           <Button onPress={handleActivate} isDisabled={isActivating}>
             {isActivating ? (
@@ -475,18 +575,20 @@ export default function BankAccountStatusScreen() {
             )}
           </Button>
         ) : null}
-        <Button
-          variant={account.canActivate ? "secondary" : "primary"}
-          onPress={handleRefresh}
-          isDisabled={isRefreshing}
-        >
-          {isRefreshing ? (
-            <Spinner size="sm" color="default" />
-          ) : (
-            <Button.Label>Verificar estado ahora</Button.Label>
-          )}
-        </Button>
-        {account.lastCheckedAt ? (
+        {!isRemoved && !isFrozen && !isOwnershipRejected && !isOwnershipPending ? (
+          <Button
+            variant={account.canActivate ? "secondary" : "primary"}
+            onPress={handleRefresh}
+            isDisabled={isRefreshing}
+          >
+            {isRefreshing ? (
+              <Spinner size="sm" color="default" />
+            ) : (
+              <Button.Label>Verificar estado ahora</Button.Label>
+            )}
+          </Button>
+        ) : null}
+        {account.lastCheckedAt && !isRemoved && !isFrozen && !isOwnershipRejected ? (
           <Text className="text-center text-xs text-muted">
             Última revisión: {formatDateTime(account.lastCheckedAt)}
           </Text>

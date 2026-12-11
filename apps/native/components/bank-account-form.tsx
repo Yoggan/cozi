@@ -1,39 +1,23 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
+import { Button, Input, Label, Spinner, TextField, useToast } from "heroui-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { useProfile } from "@/contexts/profile-context";
 
-type AccountType = "clabe" | "card";
-
-function TypeButton({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      className={`flex-1 items-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
-    >
-      <Text className={`text-sm font-medium ${active ? "text-foreground" : "text-muted"}`}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-/** Vincula una CLABE o tarjeta personal en Pey. */
+/** Vincula una CLABE en Pey. Las tarjetas ya vinculadas se siguen mostrando. */
 export function BankAccountForm({
+  businessId,
+  initialHolderName,
+  submitLabel = "Vincular cuenta",
   onLinked,
 }: {
+  businessId?: Id<"businesses">;
+  initialHolderName?: string;
+  submitLabel?: string;
   onLinked: (
     result: FunctionReturnType<typeof api.pey.actions.linkBankAccount>,
   ) => Promise<void> | void;
@@ -41,16 +25,16 @@ export function BankAccountForm({
   const profile = useProfile();
   const linkBankAccount = useAction(api.pey.actions.linkBankAccount);
   const { toast } = useToast();
-  const [accountType, setAccountType] = useState<AccountType>("clabe");
   const [accountNumber, setAccountNumber] = useState("");
-  const [holderName, setHolderName] = useState(profile.displayName);
+  const [holderName, setHolderName] = useState(initialHolderName ?? profile.displayName);
   const [isLinking, setIsLinking] = useState(false);
 
   async function handleLink() {
+    // Un paso previo (p. ej. verificación por SMS) cabe aquí, antes de guardar en Pey.
     const digits = accountNumber.replaceAll(/[\s-]/g, "");
 
-    if (!digits) {
-      toast.show({ variant: "danger", label: "Escribe el número de cuenta" });
+    if (digits.length !== 18) {
+      toast.show({ variant: "danger", label: "La CLABE debe tener 18 dígitos" });
 
       return;
     }
@@ -59,9 +43,10 @@ export function BankAccountForm({
 
     try {
       const result = await linkBankAccount({
-        accountType,
+        accountType: "clabe",
         accountNumber: digits,
         holderName: holderName.trim(),
+        businessId,
         setDefault: true,
       });
 
@@ -78,49 +63,37 @@ export function BankAccountForm({
   }
 
   return (
-    <>
-      <View className="flex-row rounded-xl bg-surface-secondary p-1">
-        <TypeButton
-          active={accountType === "clabe"}
-          label="CLABE"
-          onPress={() => setAccountType("clabe")}
-        />
-        <TypeButton
-          active={accountType === "card"}
-          label="Tarjeta"
-          onPress={() => setAccountType("card")}
-        />
-      </View>
-
+    <View className="gap-3">
       <TextField>
-        <Label>{accountType === "clabe" ? "CLABE (18 dígitos)" : "Número de tarjeta"}</Label>
+        <Label>CLABE (18 dígitos)</Label>
         <Input
-          value={accountNumber}
-          onChangeText={setAccountNumber}
-          placeholder={accountType === "clabe" ? "012180000000000000" : "4111 1111 1111 1111"}
-          keyboardType="number-pad"
           autoCapitalize="none"
+          keyboardType="number-pad"
+          maxLength={18}
+          onChangeText={setAccountNumber}
+          placeholder="012180000000000000"
           testID="bank-account-number"
+          value={accountNumber}
         />
       </TextField>
 
       <TextField>
         <Label>Nombre del titular</Label>
         <Input
-          value={holderName}
-          onChangeText={setHolderName}
           autoCapitalize="words"
+          onChangeText={setHolderName}
           testID="bank-account-holder"
+          value={holderName}
         />
       </TextField>
 
-      <Button onPress={handleLink} isDisabled={isLinking} testID="bank-account-submit">
+      <Button isDisabled={isLinking} onPress={handleLink} testID="bank-account-submit">
         {isLinking ? (
-          <Spinner size="sm" color="default" />
+          <Spinner color="default" size="sm" />
         ) : (
-          <Button.Label>Vincular cuenta</Button.Label>
+          <Button.Label>{submitLabel}</Button.Label>
         )}
       </Button>
-    </>
+    </View>
   );
 }
