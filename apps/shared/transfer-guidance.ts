@@ -8,7 +8,7 @@ type AmountEntry = {
 export function receivingAccountGuidance(pending: boolean | undefined) {
   return pending
     ? {
-        title: "Tu cuenta está en activación",
+        title: "Tu cuenta está en validación",
         detail: "Podrás cobrar cuando se active. Revisa el estado de tu cuenta.",
       }
     : {
@@ -68,10 +68,6 @@ export function receivingAccountLabel(account: {
   return account.isActive ? "Activa" : bankStatus[account.status];
 }
 
-export function splitAmountHint(minimum: string) {
-  return `Cada parte debe ser de al menos ${minimum} MXN. La suma no puede superar el total.`;
-}
-
 export function splitGuidance(people: number, amountsValid: boolean, minimum: string) {
   if (!people) {
     return "Agrega al menos una persona con su @handle.";
@@ -79,5 +75,5 @@ export function splitGuidance(people: number, amountsValid: boolean, minimum: st
 
   return amountsValid
     ? "Cada persona recibirá un cobro para pagar directo a tu cuenta."
-    : splitAmountHint(minimum);
+    : `Cada parte debe ser de al menos ${minimum} MXN. La suma no puede superar el total.`;
 }

@@ -379,7 +379,7 @@ function ImmersivePersonalHome({
                   <View className="flex-1">
                     <Text style={{ color: "#FFFFFF" }} className="text-base font-semibold">
                       {profile.hasPendingBankAccount
-                        ? "Tu cuenta está en activación"
+                        ? "Tu cuenta está en validación"
                         : "Vincula tu cuenta bancaria"}
                     </Text>
                     <Text
@@ -728,7 +728,7 @@ function PersonalHome() {
               />
               <View className="flex-1">
                 <Text className="text-sm font-medium text-foreground">
-                  {profile.hasPendingBankAccount ? "Cuenta en activación" : "Vincula tu cuenta"}
+                  {profile.hasPendingBankAccount ? "Cuenta en validación" : "Vincula tu cuenta"}
                 </Text>
                 <Text className="mt-0.5 text-xs text-muted">
                   {profile.hasPendingBankAccount

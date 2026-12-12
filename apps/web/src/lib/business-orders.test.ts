@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import { businessOrderText, stockLabel } from "../../../shared/business-orders.ts";
+import {
+  buyerOrderLabels,
+  businessOrderText,
+  stockLabel,
+} from "../../../shared/business-orders.ts";
 
 void it("describes a counter order from the seller's side and includes a known customer's handle", () => {
   const order = {
@@ -34,4 +38,14 @@ void it("distinguishes sold out, one unit and unlimited inventory", () => {
   assert.equal(stockLabel(0), "Agotado");
   assert.equal(stockLabel(1), "1 disponible");
   assert.equal(stockLabel(12), "12 disponibles");
+});
+
+void it("labels a business order from the buyer's side like a personal payment", () => {
+  assert.equal(buyerOrderLabels.draft, "Por pagar");
+  assert.equal(buyerOrderLabels.awaiting_payment, "Pago pendiente");
+  assert.equal(buyerOrderLabels.expired, "Vencido");
+});
+
+void it("shows oversold stock as sold out", () => {
+  assert.equal(stockLabel(-1), "Agotado");
 });

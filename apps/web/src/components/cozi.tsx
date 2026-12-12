@@ -39,21 +39,6 @@ export function Field({
   announceHint?: boolean;
 }) {
   const generatedId = useId();
-
-  if (!announceHint) {
-    return (
-      <label className="field">
-        <span>{label}</span>
-        <Input {...props} aria-describedby={hint ? generatedId : props["aria-describedby"]} />
-        {hint && (
-          <span id={generatedId} className="font-normal text-muted-foreground">
-            {hint}
-          </span>
-        )}
-      </label>
-    );
-  }
-
   const id = props.id ?? generatedId;
   const hintId = `${generatedId}-hint`;
   const description = [props["aria-describedby"], hint && hintId].filter(Boolean).join(" ");
@@ -64,7 +49,7 @@ export function Field({
       <Input {...props} id={id} aria-describedby={description || undefined} />
       <span
         id={hintId}
-        aria-live="polite"
+        aria-live={announceHint ? "polite" : undefined}
         className={`font-normal empty:hidden ${props["aria-invalid"] ? "text-destructive" : "text-muted-foreground"}`}
       >
         {hint}

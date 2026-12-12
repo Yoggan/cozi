@@ -14,8 +14,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
-import { receivingAccountGuidance, splitAmountHint } from "../../../shared/transfer-guidance";
-import { centsFromInput, money, orderLabels } from "@/lib/cozi";
+import { buyerOrderLabels } from "../../../shared/business-orders";
+import { receivingAccountGuidance, splitGuidance } from "../../../shared/transfer-guidance";
+import { centsFromInput, money } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 
@@ -119,7 +120,7 @@ export default function OrderSplit({
                   <p className="break-words">
                     {item.handle ? `@${item.handle}` : item.displayName}
                   </p>
-                  <p className="text-sm text-muted-foreground">{orderLabels[item.status]}</p>
+                  <p className="text-sm text-muted-foreground">{buyerOrderLabels[item.status]}</p>
                 </div>
                 {split.creator.userId === profile._id || item.buyerId === profile._id ? (
                   <Link
@@ -315,7 +316,10 @@ function SplitForm({ orderId }: { orderId: Id<"orders"> }) {
           />
         </label>
       )}
-      <p className="text-sm text-muted-foreground">{splitAmountHint(money(MIN_SHARE_CENTS))}</p>
+      {/* shortcut: amounts are uncontrolled here, so the minimum stays visible; track them to show the ready text like native. */}
+      <p className="text-sm text-muted-foreground">
+        {splitGuidance(participants.length, false, money(MIN_SHARE_CENTS))}
+      </p>
       {participants.map((participant, index) => (
         <div key={participant} className="stack rounded-md border p-3">
           <Field

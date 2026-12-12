@@ -1,3 +1,5 @@
+import { MIN_ORDER_CENTS } from "../../packages/backend/convex/lib/orderAmount";
+
 export const BUSINESS_SUMMARY_LIMIT = 50;
 
 export const sellerOrderLabels = {
@@ -7,6 +9,12 @@ export const sellerOrderLabels = {
   fulfilled: "Entregado",
   cancelled: "Cancelado",
   expired: "Vencido",
+};
+
+export const buyerOrderLabels: typeof sellerOrderLabels = {
+  ...sellerOrderLabels,
+  draft: "Por pagar",
+  awaiting_payment: "Pago pendiente",
 };
 
 type SummaryOrder = { status: keyof typeof sellerOrderLabels; totalCents: number };
@@ -65,7 +73,7 @@ export function counterOrderGuidance(
     return "Agrega al menos un producto para crear el pedido.";
   }
 
-  if (subtotalCents < 100) {
+  if (subtotalCents < MIN_ORDER_CENTS) {
     return "El pedido debe sumar al menos $1.00 MXN antes de la propina.";
   }
 
@@ -81,7 +89,7 @@ export function stockLabel(stock: number | null) {
     return "Sin límite de inventario";
   }
 
-  if (stock === 0) {
+  if (stock <= 0) {
     return "Agotado";
   }
 

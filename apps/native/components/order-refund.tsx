@@ -25,7 +25,7 @@ import {
   maxEvidenceBytes,
   orderActivity,
   privateTypes,
-  customerRefundStatus,
+  refundProgress,
   requestReasons,
   requestStatus,
 } from "../../shared/refund-order";
@@ -419,7 +419,7 @@ export function OrderRefund({ order }: { order: Order }) {
       {refund && (
         <View className="gap-1" accessibilityLiveRegion="polite">
           <Text className="text-sm font-semibold text-foreground">
-            Transferencia · {customerRefundStatus[refund.status]}
+            Transferencia · {refundProgress[refund.status]}
           </Text>
           <Text className={detail}>
             {formatMxn(refund.amountCents)} {refund.currency}

@@ -217,7 +217,7 @@ export default function RequestScreen() {
             />
             <QuickAmountPicker
               amountCents={amountCents}
-              onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}
+              onSelect={(amount) => setAmountText(String(amount))}
             />
             <GlassField
               icon="chatbubble-outline"

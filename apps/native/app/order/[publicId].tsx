@@ -20,7 +20,11 @@ import { orderCodi } from "@/lib/order-codi";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 import { personalPaymentText } from "../../../shared/payment-bubble";
-import { sellerOrderLabels, orderCustomerName } from "../../../shared/business-orders";
+import {
+  buyerOrderLabels,
+  sellerOrderLabels,
+  orderCustomerName,
+} from "../../../shared/business-orders";
 import { refundOutcome } from "../../../shared/refund-order";
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -220,10 +224,9 @@ export default function OrderScreen() {
     const refund = refundOutcome(businessOrder.financialStatus);
     const received = isBusinessSeller && businessPaid && !refund;
 
-    const statusLabel =
-      !isBusinessSeller && businessOrder.status === "draft"
-        ? "Por pagar"
-        : sellerOrderLabels[businessOrder.status];
+    const statusLabel = (isBusinessSeller ? sellerOrderLabels : buyerOrderLabels)[
+      businessOrder.status
+    ];
 
     return (
       <Container className="px-5">
@@ -297,7 +300,7 @@ export default function OrderScreen() {
           </View>
           {!businessPaid ? (
             <View className="flex-row justify-between">
-              <Text className="text-sm text-muted">{businessExpired ? "Expiró" : "Vence"}</Text>
+              <Text className="text-sm text-muted">{businessExpired ? "Venció" : "Vence"}</Text>
               <Text className="text-sm font-medium text-foreground">
                 {businessOrder.expiresAt ? formatDate(businessOrder.expiresAt) : "Sin vencimiento"}
               </Text>
@@ -408,10 +411,10 @@ export default function OrderScreen() {
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">
                 {businessCodi.kind === "charge"
-                  ? "Este pedido expiró. Renueva el cobro para seguir cobrando."
+                  ? "Este pedido venció. Renueva el cobro para seguir cobrando."
                   : isBusinessSeller
-                    ? "Este pedido expiró. Crea un pedido nuevo para volver a cobrar."
-                    : "Este pedido expiró. Pide al negocio que lo renueve."}
+                    ? "Este pedido venció. Crea un pedido nuevo para volver a cobrar."
+                    : "Este pedido venció. Pide al negocio que lo renueve."}
               </Text>
             </View>
             {businessCodi.kind === "charge" ? (
@@ -472,7 +475,7 @@ export default function OrderScreen() {
         ) : businessCancelled || businessOrder.status === "expired" ? (
           <View className="mt-6 items-center rounded-2xl bg-surface-secondary p-4">
             <Text className="text-center text-sm text-muted">
-              {businessCancelled ? "Este pedido fue cancelado." : "Este pedido expiró."}
+              {businessCancelled ? "Este pedido fue cancelado." : "Este pedido venció."}
             </Text>
           </View>
         ) : null}

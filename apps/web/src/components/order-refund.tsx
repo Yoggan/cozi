@@ -21,7 +21,7 @@ import {
   isFileType,
   maxEvidenceBytes,
   privateTypes,
-  customerRefundStatus,
+  refundProgress,
   requestReasons,
   requestStatus,
 } from "../../../shared/refund-order";
@@ -369,7 +369,7 @@ export function OrderRefund({ order }: { order: Order }) {
       )}
       {refund && (
         <div className="space-y-1 text-sm" aria-live="polite">
-          <h3 className="font-semibold">Transferencia · {customerRefundStatus[refund.status]}</h3>
+          <h3 className="font-semibold">Transferencia · {refundProgress[refund.status]}</h3>
           <p>
             <Amount cents={refund.amountCents} /> {refund.currency}
           </p>

@@ -37,10 +37,10 @@ await describe("Audiences", async () => {
 
   await it("renders the business lookup form with a labelled handle input", () => {
     assert.equal(count(html, /<form\b/g), 1);
-    const label = html.match(/<label[^>]*>(.*?)<\/label>/s)?.[1] ?? "";
-    assert.match(label, /<span>@handle del negocio<\/span>/);
-    const input = label.match(/<input[^>]*>/)?.[0] ?? "";
-    assert.match(input, /name="handle"/);
+    const id = html.match(/<label[^>]*for="([^"]+)"[^>]*>@handle del negocio<\/label>/)?.[1];
+    assert.ok(id);
+    const input = html.match(/<input[^>]*name="handle"[^>]*>/)?.[0] ?? "";
+    assert.ok(input.includes(`id="${id}"`));
     assert.match(input, /maxLength="21"/i);
     assert.match(input, /required=""/);
     assert.match(input, /autoCapitalize="none"/i);

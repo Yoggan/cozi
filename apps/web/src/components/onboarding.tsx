@@ -1,5 +1,6 @@
 import { handleGuidance } from "../../../shared/identity";
 import { api } from "@cozi/backend/convex/_generated/api";
+import { HANDLE_PATTERN } from "@cozi/backend/convex/lib/identifiers";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
@@ -75,7 +76,7 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
     profile?.handle ? "skip" : { now: openedAt },
   );
 
-  const [handleHint, setHandleHint] = useState(handleGuidance("", false));
+  const [handleHint, setHandleHint] = useState<string>();
   const loadingHandle = !profile?.handle && reservedHandle === undefined;
   const finishOnboarding = useMutation(api.users.finishOnboarding);
   const [accountType, setAccountType] = useState(profile?.accountType ?? "personal");
@@ -156,7 +157,12 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
               const input = event.currentTarget;
               setHandleHint(handleGuidance(input.value.replace(/^@/, ""), input.validity.valid));
             }}
-            hint={profile?.handle ? "Tu @handle es permanente." : handleHint}
+            hint={
+              profile?.handle
+                ? "Tu @handle es permanente."
+                : (handleHint ??
+                  handleGuidance(reservedHandle ?? "", HANDLE_PATTERN.test(reservedHandle ?? "")))
+            }
           />
         )}
         {business && !profile?.business && <BusinessFields />}

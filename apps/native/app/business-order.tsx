@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { MIN_ORDER_CENTS } from "@cozi/backend/convex/lib/orderAmount";
 import { isTakingOrders } from "@cozi/backend/convex/lib/stateMachines";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
@@ -22,7 +23,7 @@ import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn, parseAmountToCents } from "@/lib/money";
 
-import { counterOrderGuidance } from "../../shared/business-orders";
+import { counterOrderGuidance, stockLabel } from "../../shared/business-orders";
 
 function cleanHandle(value: string): string {
   return value.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
@@ -69,7 +70,7 @@ export default function BusinessOrderScreen() {
 
   const canSubmit =
     selected.length > 0 &&
-    subtotalCents >= 100 &&
+    subtotalCents >= MIN_ORDER_CENTS &&
     tipCents !== null &&
     !orderBlocked &&
     !isSubmitting;
@@ -267,13 +268,7 @@ export default function BusinessOrderScreen() {
                             }}
                           >
                             {formatMxn(product.priceCents)}
-                            {product.stock !== null
-                              ? soldOut
-                                ? " · Agotado"
-                                : product.stock === 1
-                                  ? " · 1 disponible"
-                                  : ` · ${product.stock} disponibles`
-                              : ""}
+                            {product.stock !== null && ` · ${stockLabel(product.stock)}`}
                           </Text>
                         </View>
                         <ProductQuantity

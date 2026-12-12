@@ -5,6 +5,7 @@ import { it } from "node:test";
 import {
   amountGuidance,
   profileCodeHint,
+  receivingAccountGuidance,
   receivingAccountLabel,
   splitGuidance,
 } from "../../shared/transfer-guidance";
@@ -36,6 +37,15 @@ void it("shows how a comma was read and helps correct an invalid amount", () => 
   );
   assert.equal(guidance("send", ".").invalid, true);
   assert.match(guidance("send", ".").text, /10\.50/);
+});
+
+void it("does not flag a quick-pick amount as comma-separated", () => {
+  // Quick picks write String(amount), so app-written text never triggers the comma hint.
+  assert.equal(guidance("send", String(1000)).text, "Envío mínimo de $10.00 MXN.");
+});
+
+void it("calls a pending receiving account 'en validación' in guidance", () => {
+  assert.match(receivingAccountGuidance(true).title, /validación/);
 });
 
 void it("keeps a verified alternative distinct from the account receiving payments", () => {

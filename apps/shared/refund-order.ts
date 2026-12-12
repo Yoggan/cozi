@@ -17,7 +17,7 @@ export const refundStatus = {
   refunded: "Reembolsado",
 };
 
-export const customerRefundStatus = {
+export const refundProgress = {
   ...refundStatus,
   sent: "Reembolso enviado · Recepción por confirmar",
   refunded: "Recepción del reembolso confirmada",
@@ -25,10 +25,10 @@ export const customerRefundStatus = {
 
 export function refundOutcome(status: "unpaid" | "paid" | "refund_sent" | "refunded") {
   if (status === "refund_sent") {
-    return customerRefundStatus.sent;
+    return refundProgress.sent;
   }
 
-  return status === "refunded" ? customerRefundStatus.refunded : null;
+  return status === "refunded" ? refundProgress.refunded : null;
 }
 
 export function evidenceRejectionMessage(status: keyof typeof requestStatus | null) {

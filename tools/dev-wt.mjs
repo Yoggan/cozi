@@ -402,14 +402,15 @@ async function main() {
 
   if (addExamples || args.has("--seed-ux")) {
     const accounts = await seed(convex, site, web, addExamples);
+
+    if (args.has("--seed-ux")) {
+      accounts.users.push(await seedShop(convex, site, web, accounts.password));
+    }
+
     writeFileSync(seededFile, JSON.stringify(accounts, null, 2));
   }
 
   const seeded = JSON.parse(readFileSync(seededFile, "utf8"));
-
-  if (args.has("--seed-ux")) {
-    seeded.users.push(await seedShop(convex, site, web, seeded.password));
-  }
 
   // Boot the emulator after the initial Convex bundle so esbuild and QEMU do not spike RAM together.
   let emulatorAvd = avd;
@@ -547,10 +548,16 @@ async function seedIdentity(site, web, { email, name }, password) {
   return JSON.stringify({ subject: body.user.id, issuer: site, email });
 }
 
+function runAs(convex, identity, fn, fnArgs) {
+  const output = convex("run", "--identity", identity, fn, JSON.stringify(fnArgs)).trim();
+
+  return output ? JSON.parse(output) : null;
+}
+
 async function seedShop(convex, site, web, password) {
   const shop = { email: "negocio@cozi.test", name: "Luz Prueba", handle: "luz_prueba" };
   const identity = await seedIdentity(site, web, shop, password);
-  const run = (fn, data) => convex("run", "--identity", identity, fn, JSON.stringify(data));
+  const run = (fn, data) => runAs(convex, identity, fn, data);
 
   run("users:finishOnboarding", {
     accountType: "business",
@@ -559,8 +566,8 @@ async function seedShop(convex, site, web, password) {
     business: { name: "Café de la Plaza", handle: "cafe_plaza", category: "Cafetería" },
   });
 
-  const businessId = JSON.parse(run("users:getMe", {})).business._id;
-  const drafts = JSON.parse(run("orders:listBusinessOrders", { businessId, status: "draft" }));
+  const businessId = run("users:getMe", {}).business._id;
+  const drafts = run("orders:listBusinessOrders", { businessId, status: "draft" });
 
   const hasCounterOrder = drafts.some(
     (order) =>
@@ -573,7 +580,7 @@ async function seedShop(convex, site, web, password) {
 
   if (!hasCounterOrder) {
     run("businesses:update", { businessId, acceptingOrders: true });
-    const products = JSON.parse(run("products:listByBusiness", { businessId }));
+    const products = run("products:listByBusiness", { businessId });
 
     const product = products.find(
       (item) => item.name === "Café de olla" && item.priceCents === 4500,
@@ -581,14 +588,12 @@ async function seedShop(convex, site, web, password) {
 
     const productId =
       product?._id ??
-      JSON.parse(
-        run("products:create", {
-          businessId,
-          name: "Café de olla",
-          priceCents: 4500,
-          category: "Bebidas",
-        }),
-      ).productId;
+      run("products:create", {
+        businessId,
+        name: "Café de olla",
+        priceCents: 4500,
+        category: "Bebidas",
+      }).productId;
 
     run("orders:createBusinessOrder", {
       businessId,
@@ -608,8 +613,7 @@ async function seed(convex, site, web, addExamples) {
     { name: "Beto Prueba", handle: "beto_prueba", email: "beto@cozi.test", phone: "5522222222" },
   ];
 
-  const run = (user, fn, fnArgs) =>
-    JSON.parse(convex("run", "--identity", user.identity, fn, JSON.stringify(fnArgs)));
+  const run = (user, fn, fnArgs) => runAs(convex, user.identity, fn, fnArgs);
 
   for (const user of users) {
     user.identity = await seedIdentity(site, web, user, password);

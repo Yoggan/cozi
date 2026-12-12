@@ -9,7 +9,7 @@ void it("distinguishes a pending bank check from a missing account", () => {
   const pending = receivingAccountGuidance(true);
   const missing = receivingAccountGuidance(false);
 
-  assert.match(pending.title, /activación/);
+  assert.match(pending.title, /validación/);
   assert.match(pending.detail, /estado/);
   assert.doesNotMatch(pending.detail, /vincula/i);
   assert.match(missing.title, /Vincula/);

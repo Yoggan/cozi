@@ -14,9 +14,13 @@ import { Activity, OrderRefund } from "@/components/order-refund";
 import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
-import { centsFromInput, dateTime, orderLabels, paid, payable } from "@/lib/cozi";
+import { centsFromInput, dateTime, paid, payable } from "@/lib/cozi";
 import { personalPaymentText } from "../../../../../shared/payment-bubble";
-import { sellerOrderLabels, orderCustomerName } from "../../../../../shared/business-orders";
+import {
+  buyerOrderLabels,
+  sellerOrderLabels,
+  orderCustomerName,
+} from "../../../../../shared/business-orders";
 import { orderActivity, refundOutcome } from "../../../../../shared/refund-order";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
@@ -108,7 +112,7 @@ function OrderDetail({
                 {incoming ? orderCustomerName(order.customer, order.channel) : counterpartLabel}
               </p>
               <p className="text-sm">
-                {incoming ? sellerOrderLabels[status] : orderLabels[status]}
+                {incoming ? sellerOrderLabels[status] : buyerOrderLabels[status]}
               </p>
               {refund && <p className="text-sm">{refund}</p>}
             </div>
@@ -139,7 +143,7 @@ function OrderDetail({
       ) : (
         <div className="panel space-y-2 text-center">
           <p className="text-sm font-semibold text-muted-foreground">
-            {payment ? `${payment.title} · ${payment.status}` : orderLabels[status]}
+            {payment ? `${payment.title} · ${payment.status}` : buyerOrderLabels[status]}
           </p>
           <Amount
             cents={order.totalCents}
