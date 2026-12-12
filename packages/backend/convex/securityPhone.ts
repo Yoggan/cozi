@@ -1,5 +1,6 @@
 import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
+import type { Infer } from "convex/values";
 
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -8,6 +9,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { authComponent } from "./auth";
 import { normalizeMxPhone } from "./lib/requestSplit";
 import {
+  activeCheck,
   consumeBankAccountCheck as consumeCheck,
   maskPhone,
   SECURITY_CHECK_TTL_MS,
@@ -32,21 +34,48 @@ export const purposeValidator = v.union(
   v.literal("newPhone"),
 );
 
-type Purpose = "bankAccount" | "enroll" | "currentPhone" | "newPhone";
+type Purpose = Infer<typeof purposeValidator>;
 
-type CheckKind = "bankAccount" | "currentPhone";
+type CheckKind = Doc<"securityPhoneChecks">["kind"];
 
-function requiredSecurityPhone(user: Doc<"users">): string {
-  if (user.phoneVerified !== true || !user.phone) {
+type PhoneState =
+  | { kind: "unenrolled" }
+  | { kind: "enrolled"; phone: string }
+  | { kind: "confirmed"; phone: string; checkId: Id<"securityPhoneChecks"> };
+
+async function phoneState(ctx: QueryCtx, user: Doc<"users">, now: number): Promise<PhoneState> {
+  if (!user.phoneVerified) {
+    return { kind: "unenrolled" };
+  }
+
+  if (!user.phone) {
     throw new ConvexError("Agrega un teléfono de seguridad primero");
   }
 
-  return user.phone;
+  const check = await activeCheck(ctx, user, "currentPhone", now);
+
+  return check
+    ? { kind: "confirmed", phone: user.phone, checkId: check._id }
+    : { kind: "enrolled", phone: user.phone };
 }
 
-function enrollDestination(user: Doc<"users">, raw: string | undefined): string {
-  if (user.phoneVerified === true) {
-    throw new ConvexError("Ya tienes un teléfono de seguridad");
+function destinationFor(state: PhoneState, purpose: Purpose, raw?: string): string {
+  if (purpose === "enroll") {
+    if (state.kind !== "unenrolled") {
+      throw new ConvexError("Ya tienes un teléfono de seguridad");
+    }
+  } else {
+    if (state.kind === "unenrolled") {
+      throw new ConvexError("Agrega un teléfono de seguridad primero");
+    }
+
+    if (purpose === "bankAccount" || purpose === "currentPhone") {
+      return state.phone;
+    }
+
+    if (state.kind !== "confirmed") {
+      throw new ConvexError("Primero confirma tu número actual");
+    }
   }
 
   const phone = raw ? normalizeMxPhone(raw) : null;
@@ -55,63 +84,11 @@ function enrollDestination(user: Doc<"users">, raw: string | undefined): string 
     throw new ConvexError("Escribe un celular de 10 dígitos");
   }
 
-  return phone;
-}
-
-function newPhoneDestination(
-  user: Doc<"users">,
-  raw: string | undefined,
-  confirmed: boolean,
-): string {
-  const current = requiredSecurityPhone(user);
-
-  if (!confirmed) {
-    throw new ConvexError("Primero confirma tu número actual");
-  }
-
-  const phone = raw ? normalizeMxPhone(raw) : null;
-
-  if (!phone) {
-    throw new ConvexError("Escribe un celular de 10 dígitos");
-  }
-
-  if (phone === current) {
+  if (state.kind !== "unenrolled" && phone === state.phone) {
     throw new ConvexError("Ese ya es tu teléfono de seguridad");
   }
 
   return phone;
-}
-
-function destinationFor(
-  user: Doc<"users">,
-  confirmed: boolean,
-  purpose: Purpose,
-  raw: string | undefined,
-): string {
-  switch (purpose) {
-    case "bankAccount":
-    case "currentPhone":
-      return requiredSecurityPhone(user);
-    case "enroll":
-      return enrollDestination(user, raw);
-    case "newPhone":
-      return newPhoneDestination(user, raw, confirmed);
-  }
-}
-
-async function currentPhoneConfirmed(
-  ctx: QueryCtx | MutationCtx,
-  user: Doc<"users">,
-  now: number,
-): Promise<boolean> {
-  const check = await ctx.db
-    .query("securityPhoneChecks")
-    .withIndex("by_user_kind", (q) => q.eq("userId", user._id).eq("kind", "currentPhone"))
-    .first();
-
-  return Boolean(
-    check && check.expiresAt > now && user.phoneVerified === true && check.phone === user.phone,
-  );
 }
 
 async function deleteChecks(ctx: MutationCtx, userId: Id<"users">): Promise<void> {
@@ -167,9 +144,9 @@ export const getViewer = internalQuery({
     }
 
     return {
-      user,
+      userId: user._id,
       email: identity.email ?? null,
-      currentPhoneConfirmed: await currentPhoneConfirmed(ctx, user, now),
+      state: await phoneState(ctx, user, now),
     };
   },
 });
@@ -203,15 +180,10 @@ export const sendCode = action({
     const viewer = await ctx.runQuery(internal.securityPhone.getViewer, { now: Date.now() });
 
     // Validate first: a bad request must not spend the user's hourly sends.
-    const phone = destinationFor(
-      viewer.user,
-      viewer.currentPhoneConfirmed,
-      args.purpose,
-      args.phone,
-    );
+    const phone = destinationFor(viewer.state, args.purpose, args.phone);
 
     for (const [name, key] of [
-      ["securityCodeSend", viewer.user._id],
+      ["securityCodeSend", viewer.userId],
       ["securityCodeSendPhone", phone],
       ["securityCodeSendGlobal", undefined],
     ] as const) {
@@ -228,93 +200,55 @@ export const sendCode = action({
   },
 });
 
-export const confirmBankAccount = internalMutation({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
-    const user = await ctx.db.get(userId);
-
-    if (!user) {
-      throw new ConvexError("Completa tu perfil antes de continuar");
-    }
-
-    await storeCheck(ctx, userId, "bankAccount", requiredSecurityPhone(user));
+/** Revalidate after the SMS round trip, in the transaction that grants the check. */
+export const completeVerification = internalMutation({
+  args: {
+    userId: v.id("users"),
+    purpose: purposeValidator,
+    phone: v.string(),
+    currentCheckId: v.optional(v.id("securityPhoneChecks")),
+    email: v.optional(v.string()),
   },
-});
-
-export const enrollPhone = internalMutation({
-  args: { userId: v.id("users"), phone: v.string(), email: v.optional(v.string()) },
-  handler: async (ctx, { userId, phone, email }) => {
+  handler: async (ctx, { userId, purpose, phone, currentCheckId, email }) => {
     const user = await ctx.db.get(userId);
 
     if (!user) {
       throw new ConvexError("Completa tu perfil antes de continuar");
     }
 
-    if (user.phoneVerified === true) {
-      throw new ConvexError("Ya tienes un teléfono de seguridad");
+    const now = Date.now();
+    const state = await phoneState(ctx, user, now);
+
+    if (destinationFor(state, purpose, phone) !== phone) {
+      throw new ConvexError(WRONG_CODE_MESSAGE);
     }
 
-    await ctx.db.patch(userId, { phone, phoneVerified: true, updatedAt: Date.now() });
-    // The same code that enrolls the phone authorizes the pending account link.
-    await storeCheck(ctx, userId, "bankAccount", phone);
+    switch (purpose) {
+      case "bankAccount":
+      case "currentPhone":
+        await storeCheck(ctx, userId, purpose, phone);
 
-    // Enrolling binds every future code to this number, so the account owner hears about it.
+        return;
+      case "newPhone":
+        // A later confirmation must not authorize a change already in flight.
+        if (state.kind !== "confirmed" || state.checkId !== currentCheckId) {
+          throw new ConvexError("Primero confirma tu número actual");
+        }
+
+        await deleteChecks(ctx, userId);
+        break;
+      case "enroll":
+        // The enrollment code also authorizes one bank account change.
+        await storeCheck(ctx, userId, "bankAccount", phone);
+        break;
+    }
+
+    await ctx.db.patch(userId, { phone, phoneVerified: true, updatedAt: now });
+
     if (email) {
       await ctx.scheduler.runAfter(0, internal.securityEmail.phoneChanged, {
         email,
         maskedPhone: maskPhone(phone),
-      });
-    }
-  },
-});
-
-export const confirmCurrentPhone = internalMutation({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
-    const user = await ctx.db.get(userId);
-
-    if (!user) {
-      throw new ConvexError("Completa tu perfil antes de continuar");
-    }
-
-    await storeCheck(ctx, userId, "currentPhone", requiredSecurityPhone(user));
-  },
-});
-
-export const applyNewPhone = internalMutation({
-  args: {
-    userId: v.id("users"),
-    phone: v.string(),
-    email: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const user = await ctx.db.get(args.userId);
-
-    if (!user) {
-      throw new ConvexError("Completa tu perfil antes de continuar");
-    }
-
-    const current = requiredSecurityPhone(user);
-
-    if (!(await currentPhoneConfirmed(ctx, user, Date.now()))) {
-      throw new ConvexError("Primero confirma tu número actual");
-    }
-
-    if (args.phone === current) {
-      throw new ConvexError("Ese ya es tu teléfono de seguridad");
-    }
-
-    await ctx.db.patch(user._id, {
-      phone: args.phone,
-      phoneVerified: true,
-      updatedAt: Date.now(),
-    });
-    await deleteChecks(ctx, user._id);
-
-    if (args.email) {
-      await ctx.scheduler.runAfter(0, internal.securityEmail.phoneChanged, {
-        email: args.email,
-        maskedPhone: maskPhone(args.phone),
       });
     }
   },
@@ -334,15 +268,10 @@ export const verifyCode = action({
       throw new ConvexError("Escribe los 6 dígitos del código");
     }
 
-    const phone = destinationFor(
-      viewer.user,
-      viewer.currentPhoneConfirmed,
-      args.purpose,
-      args.phone,
-    );
+    const phone = destinationFor(viewer.state, args.purpose, args.phone);
 
     const { ok } = await rateLimiter.limit(ctx, "securityCodeCheck", {
-      key: viewer.user._id,
+      key: viewer.userId,
     });
 
     if (!ok) {
@@ -353,32 +282,16 @@ export const verifyCode = action({
       throw new ConvexError(WRONG_CODE_MESSAGE);
     }
 
-    switch (args.purpose) {
-      case "bankAccount":
-        await ctx.runMutation(internal.securityPhone.confirmBankAccount, {
-          userId: viewer.user._id,
-        });
-        break;
-      case "enroll":
-        await ctx.runMutation(internal.securityPhone.enrollPhone, {
-          userId: viewer.user._id,
-          phone,
-          email: viewer.email ?? undefined,
-        });
-        break;
-      case "currentPhone":
-        await ctx.runMutation(internal.securityPhone.confirmCurrentPhone, {
-          userId: viewer.user._id,
-        });
-        break;
-      case "newPhone":
-        await ctx.runMutation(internal.securityPhone.applyNewPhone, {
-          userId: viewer.user._id,
-          phone,
-          email: viewer.email ?? undefined,
-        });
-        break;
-    }
+    await ctx.runMutation(internal.securityPhone.completeVerification, {
+      userId: viewer.userId,
+      purpose: args.purpose,
+      phone,
+      currentCheckId:
+        args.purpose === "newPhone" && viewer.state.kind === "confirmed"
+          ? viewer.state.checkId
+          : undefined,
+      email: viewer.email ?? undefined,
+    });
 
     return { ok: true };
   },
