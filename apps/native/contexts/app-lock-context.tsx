@@ -3,8 +3,8 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
 
-import type { BiometricStatus } from "@/lib/biometric-status";
-import { biometricStatusFor } from "@/lib/biometric-status";
+import type { BiometricProbe, BiometricStatus } from "@/lib/biometric-status";
+import { createBiometricCheck } from "@/lib/biometric-status";
 
 const PIN_KEY = "cozi.lock.pin.v1";
 const BIOMETRIC_KEY = "cozi.lock.biometric.v1";
@@ -15,10 +15,7 @@ const PIN_PATTERN = /^\d{4}$/;
  * Minimal shape of expo-local-authentication. It is loaded lazily so a dev
  * client built without the native module keeps working (PIN only).
  */
-type BiometricModule = {
-  hasHardwareAsync: () => Promise<boolean>;
-  isEnrolledAsync: () => Promise<boolean>;
-  supportedAuthenticationTypesAsync: () => Promise<Array<number>>;
+type BiometricModule = BiometricProbe & {
   authenticateAsync: (options: {
     promptMessage: string;
     cancelLabel?: string;
@@ -129,47 +126,21 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    let active = true;
-    let latest = 0;
+    const check = createBiometricCheck(module, setBiometricStatus, (types) => {
+      setBiometricLabel(biometricLabelFor(types));
+    });
 
-    const check = async () => {
-      const run = ++latest;
-
-      try {
-        const [hasHardware, enrolled, types] = await Promise.all([
-          module.hasHardwareAsync(),
-          module.isEnrolledAsync(),
-          module.supportedAuthenticationTypesAsync(),
-        ]);
-
-        // Drop results from an older check that resolved after a newer one.
-        if (!active || run !== latest) {
-          return;
-        }
-
-        // Status only drives the UI. It never clears the saved setting: Android reports a briefly
-        // unavailable sensor the same way as "nothing enrolled".
-        setBiometricStatus(biometricStatusFor(hasHardware, enrolled));
-        setBiometricLabel(biometricLabelFor(types));
-      } catch {
-        // An unknown error says nothing about the device: keep the last real answer.
-        if (active && run === latest) {
-          setBiometricStatus((current) => (current === "checking" ? "unavailable" : current));
-        }
-      }
-    };
-
-    void check();
+    void check.refresh();
 
     // Re-check on return to the app: the user may have just added a fingerprint in Settings.
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        void check();
+        void check.refresh();
       }
     });
 
     return () => {
-      active = false;
+      check.cancel();
       subscription.remove();
     };
   }, []);

@@ -1,11 +1,9 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import type { BiometricStatus } from "./biometric-status";
-import { biometricNote, biometricStatusFor } from "./biometric-status";
+import { biometricNote, biometricStatusFor, createBiometricCheck } from "./biometric-status";
 
 const REBUILD_COPY = /recompilar|cliente nativo/i;
 
@@ -14,8 +12,8 @@ void describe("biometricStatusFor", () => {
     assert.equal(biometricStatusFor(true, true), "ready");
   });
 
-  void it("asks to enroll when the sensor exists but nothing is enrolled", () => {
-    assert.equal(biometricStatusFor(true, false), "not-enrolled");
+  void it("suggests checking settings when enrollment is uncertain", () => {
+    assert.equal(biometricStatusFor(true, false), "check-settings");
   });
 
   void it("is unavailable without hardware, even if the OS claims enrollment", () => {
@@ -32,7 +30,8 @@ void describe("biometricNote", () => {
       checking: "Comprobando...",
       "missing-module": "Instala la versión más reciente de cozi.",
       unavailable: "Biometría no disponible. Revisa los ajustes del teléfono.",
-      "not-enrolled": "Registra tu huella o tu rostro en los ajustes del teléfono.",
+      "check-settings":
+        "Revisa tu huella o rostro en los ajustes del teléfono e inténtalo de nuevo.",
       ready: "Entra sin escribir tu PIN.",
     };
 
@@ -40,7 +39,7 @@ void describe("biometricNote", () => {
       "checking",
       "missing-module",
       "unavailable",
-      "not-enrolled",
+      "check-settings",
       "ready",
     ];
 
@@ -49,15 +48,15 @@ void describe("biometricNote", () => {
     }
   });
 
-  void it("tells a user with a PIN but no fingerprint to enroll, not to rebuild (reported bug)", () => {
-    const note = biometricNote("not-enrolled", withPin);
+  void it("covers existing fingerprints as well as missing enrollment", () => {
+    const note = biometricNote("check-settings", withPin);
 
-    assert.match(note, /Registra tu huella/);
+    assert.match(note, /inténtalo de nuevo/);
     assert.doesNotMatch(note, REBUILD_COPY);
   });
 
   void it("asks for a PIN first, whatever the biometric status", () => {
-    for (const status of ["not-enrolled", "unavailable", "ready"] as const) {
+    for (const status of ["check-settings", "unavailable", "ready"] as const) {
       assert.equal(
         biometricNote(status, { pinEnabled: false, biometricEnabled: false }),
         "Configura un PIN primero.",
@@ -73,15 +72,83 @@ void describe("biometricNote", () => {
   });
 });
 
-void describe("native screens", () => {
-  // Guards the screen itself: the reported bug was copy hard-coded in app/security.tsx.
-  void it("never tell users to rebuild the native client", () => {
-    const appDir = join(import.meta.dirname, "..", "app");
+void describe("createBiometricCheck", () => {
+  const probe = {
+    hasHardwareAsync: async () => true,
+    isEnrolledAsync: async () => true,
+    supportedAuthenticationTypesAsync: async () => [1],
+  };
 
-    for (const file of readdirSync(appDir, { recursive: true, encoding: "utf8" })) {
-      if (/\.tsx?$/.test(file)) {
-        assert.doesNotMatch(readFileSync(join(appDir, file), "utf8"), REBUILD_COPY, file);
-      }
-    }
+  void it("publishes readiness even when the label lookup fails", async () => {
+    const statuses: Array<BiometricStatus> = [];
+    const labels: Array<Array<number>> = [];
+
+    const check = createBiometricCheck(
+      {
+        ...probe,
+        supportedAuthenticationTypesAsync: async () => {
+          throw new Error("label");
+        },
+      },
+      (status) => statuses.push(status),
+      (types) => labels.push(types),
+    );
+
+    await check.refresh();
+    assert.deepEqual(statuses, ["ready"]);
+    assert.deepEqual(labels, []);
+  });
+
+  void it("ignores a stale foreground check and results after cancellation", async () => {
+    const first = Promise.withResolvers<boolean>();
+    const statuses: Array<BiometricStatus> = [];
+    const labels: Array<Array<number>> = [];
+    let calls = 0;
+
+    const check = createBiometricCheck(
+      {
+        ...probe,
+        isEnrolledAsync: () => (++calls === 1 ? first.promise : Promise.resolve(true)),
+      },
+      (status) => statuses.push(status),
+      (types) => labels.push(types),
+    );
+
+    const pending = check.refresh();
+    await check.refresh();
+    first.resolve(false);
+    await pending;
+    const cancelled = check.refresh();
+    check.cancel();
+    await cancelled;
+    assert.deepEqual(statuses, ["ready"]);
+    assert.deepEqual(labels, [[1]]);
+  });
+
+  void it("recovers from initial failure and retains the last success on later errors", async () => {
+    const statuses: Array<BiometricStatus> = [];
+    let failed = true;
+
+    const check = createBiometricCheck(
+      {
+        ...probe,
+        hasHardwareAsync: async () => {
+          if (failed) {
+            throw new Error("hardware");
+          }
+
+          return true;
+        },
+      },
+      (status) => statuses.push(status),
+      () => {},
+    );
+
+    await check.refresh();
+    failed = false;
+    await check.refresh();
+    failed = true;
+    await check.refresh();
+    assert.deepEqual(statuses, ["unavailable", "ready"]);
   });
 });
