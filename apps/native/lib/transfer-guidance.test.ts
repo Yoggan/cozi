@@ -46,6 +46,15 @@ void it("does not flag a quick-pick amount as comma-separated", () => {
 
 void it("calls a pending receiving account 'en validación' in guidance", () => {
   assert.match(receivingAccountGuidance(true).title, /validación/);
+  assert.match(receivingAccountGuidance(true).detail, /validando/);
+  assert.doesNotMatch(receivingAccountGuidance(true).detail, /activando/);
+});
+
+void it("makes no fee claim in receiving-account guidance", () => {
+  for (const pending of [true, false]) {
+    const { title, detail } = receivingAccountGuidance(pending);
+    assert.doesNotMatch(`${title} ${detail}`, /comisi/i);
+  }
 });
 
 void it("keeps a verified alternative distinct from the account receiving payments", () => {

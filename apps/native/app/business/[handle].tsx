@@ -16,6 +16,7 @@ import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { formatMxn, initials } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { isSoldOut } from "../../../shared/business-orders";
 
 const MAX_ITEM_QUANTITY = 100;
 const TIP_PERCENTS = [0, 10, 15, 20];
@@ -412,7 +413,7 @@ export default function BusinessProfileScreen() {
                       ? MAX_ITEM_QUANTITY
                       : Math.min(product.stock, MAX_ITEM_QUANTITY);
 
-                  const soldOut = product.stock === 0;
+                  const soldOut = isSoldOut(product.stock);
                   const quantity = quantities[product._id] ?? 0;
 
                   return (

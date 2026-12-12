@@ -4,7 +4,7 @@ export const BUSINESS_SUMMARY_LIMIT = 50;
 
 export const sellerOrderLabels = {
   draft: "Por cobrar",
-  awaiting_payment: "Esperando pago",
+  awaiting_payment: "Pago pendiente",
   paid: "Pagado",
   fulfilled: "Entregado",
   cancelled: "Cancelado",
@@ -14,7 +14,6 @@ export const sellerOrderLabels = {
 export const buyerOrderLabels: typeof sellerOrderLabels = {
   ...sellerOrderLabels,
   draft: "Por pagar",
-  awaiting_payment: "Pago pendiente",
 };
 
 type SummaryOrder = { status: keyof typeof sellerOrderLabels; totalCents: number };
@@ -84,12 +83,16 @@ export function counterOrderGuidance(
   return null;
 }
 
+export function isSoldOut(stock: number | null) {
+  return stock !== null && stock <= 0;
+}
+
 export function stockLabel(stock: number | null) {
   if (stock === null) {
     return "Sin límite de inventario";
   }
 
-  if (stock <= 0) {
+  if (isSoldOut(stock)) {
     return "Agotado";
   }
 

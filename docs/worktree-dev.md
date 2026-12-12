@@ -10,6 +10,9 @@ pnpm dev:apk      # once per machine, and again when native deps or app.config.t
 pnpm dev:wt       # flags: --no-emulator, --headless, --no-launch, --seed, --seed-ux
 ```
 
+The launcher needs Node 22.18 or newer, because it imports TypeScript with Node's built-in type
+stripping.
+
 Use a locally installed Convex backend. The launcher uses the binary in Convex's cache or the one
 you point to with `CONVEX_LOCAL_BACKEND`. You can get the binary from the
 [Convex backend releases](https://github.com/get-convex/convex-backend/releases).

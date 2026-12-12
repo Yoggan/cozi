@@ -9,7 +9,8 @@ export function receivingAccountGuidance(pending: boolean | undefined) {
   return pending
     ? {
         title: "Tu cuenta está en validación",
-        detail: "Podrás cobrar cuando se active. Revisa el estado de tu cuenta.",
+        detail:
+          "Banxico está validando tu CLABE en CoDi (1 a 5 días hábiles). Revisa el estado de tu cuenta.",
       }
     : {
         title: "Vincula tu cuenta bancaria",

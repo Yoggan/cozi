@@ -10,7 +10,7 @@ import { Amount, Empty, Field, Form, field } from "@/components/cozi";
 import { centsFromInput } from "@/lib/cozi";
 import { quantityLimit } from "@/lib/storefront-cart";
 
-import { counterOrderGuidance } from "../../../shared/business-orders";
+import { counterOrderGuidance, isSoldOut } from "../../../shared/business-orders";
 
 export type CatalogProduct = {
   _id: Id<"products">;
@@ -62,12 +62,12 @@ export function CatalogList({
                 {product.category && (
                   <p className="text-sm break-words text-muted-foreground">{product.category}</p>
                 )}
-                {product.stock === 0 && <p className="text-sm text-warning">Agotado</p>}
+                {isSoldOut(product.stock) && <p className="text-sm text-warning">Agotado</p>}
               </div>
             </div>
             <div className="grid justify-items-end gap-2">
               <Amount cents={product.priceCents} />
-              {onQuantity && product.stock !== 0 && (
+              {onQuantity && !isSoldOut(product.stock) && (
                 <input
                   aria-label={`Cantidad de ${product.name}`}
                   className="field-control w-20 tabular-nums"

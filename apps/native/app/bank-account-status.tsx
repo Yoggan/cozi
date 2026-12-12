@@ -365,9 +365,9 @@ export default function BankAccountStatusScreen() {
           </Text>
         ) : (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
-            Para recibir pagos por CoDi sin comisiones, Pey registra tu CLABE directamente ante
-            Banxico. Este proceso tarda entre{" "}
-            <Text className="font-semibold">1 y 5 días hábiles</Text> y ocurre de forma automática.
+            Para recibir pagos por CoDi, Pey registra tu CLABE directamente ante Banxico. Este
+            proceso tarda entre <Text className="font-semibold">1 y 5 días hábiles</Text> y ocurre
+            de forma automática.
           </Text>
         )}
 

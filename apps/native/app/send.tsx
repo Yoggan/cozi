@@ -353,9 +353,9 @@ export default function SendScreen() {
             >
               {recipientLookup && !recipientLookup.isSelf
                 ? recipientLookup.canReceive
-                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta, sin comisiones.`
-                  : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi, sin comisiones."
-                : "Pagos directos por CoDi, sin comisiones."}
+                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta.`
+                  : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi."
+                : "Pagos directos por CoDi."}
             </Text>
           </View>
         </View>

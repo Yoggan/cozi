@@ -21,6 +21,7 @@ import { Amount, Avatar, Loading, copyText, shareText } from "@/components/cozi"
 import { RecentBusinessOrders } from "@/components/business-order-list";
 import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
 import { contactLabel } from "../../../../shared/identity";
+import { receivingAccountGuidance } from "../../../../shared/transfer-guidance";
 import { BUSINESS_SUMMARY_LIMIT, businessSummary } from "../../../../shared/business-orders";
 import { useProfile } from "@/lib/profile";
 
@@ -70,6 +71,8 @@ function Dashboard() {
     );
   }
 
+  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
+
   return (
     <main id="contenido" className="page">
       <h1 className="sr-only">Hola, {profile.displayName}</h1>
@@ -84,15 +87,9 @@ function Dashboard() {
             <section className="panel space-y-4">
               <div>
                 <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight">
-                  {profile.hasPendingBankAccount
-                    ? "Tu cuenta está en validación"
-                    : "Vincula tu cuenta bancaria"}
+                  {account.title}
                 </h2>
-                <p className="mt-1 text-muted-foreground">
-                  {profile.hasPendingBankAccount
-                    ? "Banxico la revisa en 1 a 5 días hábiles. Consulta el estado aquí."
-                    : "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi."}
-                </p>
+                <p className="mt-1 text-muted-foreground">{account.detail}</p>
               </div>
               <Link
                 to="/accounts"
@@ -133,9 +130,7 @@ function HandleHero({
         <p className="text-[clamp(1.75rem,8vw,2.5rem)] leading-none font-extrabold tracking-[-0.05em] [overflow-wrap:anywhere]">
           {handle ? `@${handle}` : "Sin @handle"}
         </p>
-        <p className="text-sm text-muted-foreground">
-          CoDi · Sin comisión · Sin compartir tu CLABE
-        </p>
+        <p className="text-sm text-muted-foreground">CoDi · Sin compartir tu CLABE</p>
       </div>
       {handle && (
         <div className="flex justify-center gap-2">

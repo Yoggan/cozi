@@ -26,7 +26,7 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: "paid", label: "Pagados" },
   { value: "fulfilled", label: "Entregados" },
   { value: "draft", label: "Por cobrar" },
-  { value: "awaiting_payment", label: "Esperando pago" },
+  { value: "awaiting_payment", label: "Pago pendiente" },
   { value: "cancelled", label: "Cancelados" },
   { value: "expired", label: "Vencidos" },
 ];

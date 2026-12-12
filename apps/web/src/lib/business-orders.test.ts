@@ -4,6 +4,8 @@ import { it } from "node:test";
 import {
   buyerOrderLabels,
   businessOrderText,
+  isSoldOut,
+  sellerOrderLabels,
   stockLabel,
 } from "../../../shared/business-orders.ts";
 
@@ -46,6 +48,15 @@ void it("labels a business order from the buyer's side like a personal payment",
   assert.equal(buyerOrderLabels.expired, "Vencido");
 });
 
+void it("uses the personal-payment word for an order awaiting payment on both sides", () => {
+  assert.equal(sellerOrderLabels.awaiting_payment, "Pago pendiente");
+  assert.equal(sellerOrderLabels.awaiting_payment, buyerOrderLabels.awaiting_payment);
+});
+
 void it("shows oversold stock as sold out", () => {
   assert.equal(stockLabel(-1), "Agotado");
+  assert.equal(isSoldOut(-1), true);
+  assert.equal(isSoldOut(0), true);
+  assert.equal(isSoldOut(1), false);
+  assert.equal(isSoldOut(null), false);
 });

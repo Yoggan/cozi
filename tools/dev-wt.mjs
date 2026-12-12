@@ -402,12 +402,13 @@ async function main() {
 
   if (addExamples || args.has("--seed-ux")) {
     const accounts = await seed(convex, site, web, addExamples);
+    // Save before seedShop so a shop failure does not re-seed duplicate example payments next run.
+    writeFileSync(seededFile, JSON.stringify(accounts, null, 2));
 
     if (args.has("--seed-ux")) {
       accounts.users.push(await seedShop(convex, site, web, accounts.password));
+      writeFileSync(seededFile, JSON.stringify(accounts, null, 2));
     }
-
-    writeFileSync(seededFile, JSON.stringify(accounts, null, 2));
   }
 
   const seeded = JSON.parse(readFileSync(seededFile, "utf8"));

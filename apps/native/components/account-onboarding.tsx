@@ -40,7 +40,7 @@ const STEPS: Array<{
   {
     icon: "card-outline",
     title: "Vincula tu cuenta",
-    body: "Agrega tu CLABE o tarjeta de débito una sola vez. El dinero llega directo a tu cuenta con CoDi, sin comisiones.",
+    body: "Agrega tu CLABE o tarjeta de débito una sola vez. El dinero llega directo a tu cuenta con CoDi.",
   },
 ];
 

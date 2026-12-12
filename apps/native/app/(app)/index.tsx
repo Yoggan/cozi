@@ -19,6 +19,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { receivingAccountGuidance } from "../../../shared/transfer-guidance";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { AccountsAvatar } from "@/components/accounts-avatar";
@@ -201,6 +202,7 @@ function ImmersivePersonalHome({
   onShareHandle: () => Promise<void>;
 }) {
   const profile = useProfile();
+  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { baseColor, cardColor, cardBorder, accent } = useAppTheme();
@@ -378,17 +380,13 @@ function ImmersivePersonalHome({
                   </View>
                   <View className="flex-1">
                     <Text style={{ color: "#FFFFFF" }} className="text-base font-semibold">
-                      {profile.hasPendingBankAccount
-                        ? "Tu cuenta está en validación"
-                        : "Vincula tu cuenta bancaria"}
+                      {account.title}
                     </Text>
                     <Text
                       style={{ color: "rgba(255,255,255,0.72)" }}
                       className="mt-1 text-sm leading-5"
                     >
-                      {profile.hasPendingBankAccount
-                        ? "Banxico está activando tu CLABE en CoDi (1 a 5 días hábiles)."
-                        : "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi sin comisiones."}
+                      {account.detail}
                     </Text>
                   </View>
                 </View>
@@ -572,6 +570,7 @@ function ImmersivePersonalHome({
 
 function PersonalHome() {
   const profile = useProfile();
+  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isImmersive, backdrop } = useAppTheme();
@@ -727,14 +726,8 @@ function PersonalHome() {
                 color={success}
               />
               <View className="flex-1">
-                <Text className="text-sm font-medium text-foreground">
-                  {profile.hasPendingBankAccount ? "Cuenta en validación" : "Vincula tu cuenta"}
-                </Text>
-                <Text className="mt-0.5 text-xs text-muted">
-                  {profile.hasPendingBankAccount
-                    ? "Banxico está validando tu CLABE (1–5 días hábiles)."
-                    : "Para recibir pagos y cobrar con Cozi."}
-                </Text>
+                <Text className="text-sm font-medium text-foreground">{account.title}</Text>
+                <Text className="mt-0.5 text-xs text-muted">{account.detail}</Text>
               </View>
               <Icon name="chevron-forward" size={18} color={foreground} />
             </Pressable>
