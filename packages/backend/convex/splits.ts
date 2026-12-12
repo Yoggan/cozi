@@ -1,3 +1,4 @@
+import { getReceivingBankAccount } from "./lib/bankAccounts";
 import { ConvexError, v } from "convex/values";
 
 import { api } from "./_generated/api";
@@ -17,7 +18,6 @@ import {
   isOrderPaid,
   ORDER_TRANSITIONS,
 } from "./lib/stateMachines";
-import { getReceivingBankAccount } from "./pey/queries";
 import { billSplitModeValidator } from "./schema";
 
 const MAX_SHARE_CENTS = 2_000_000;
@@ -81,7 +81,7 @@ export const createSharedForOrder = mutation({
       throw new ConvexError("Elige entre 2 y 12 personas, con al menos $10 MXN por parte");
     }
 
-    if (!(await getReceivingBankAccount(ctx, { sellerId: user._id }, null))) {
+    if (!(await getReceivingBankAccount(ctx.db, user._id))) {
       throw new ConvexError("Necesitas una cuenta verificada para recibir los pagos");
     }
 

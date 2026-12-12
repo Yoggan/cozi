@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
-import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "../lib/bankAccounts";
+import { applyAccountChange } from "../lib/bankAccounts";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -825,23 +825,7 @@ export const saveBankAccount = internalMutation({
       return { bankAccountId: existing._id };
     }
 
-    const accounts = await listScopeAccounts(ctx.db, args.userId, args.businessId);
-
-    // An unverified account can't receive yet, so it must not take over from the active one.
-    const keepsActive =
-      args.status !== "verified" &&
-      pickActiveAccount(accounts, business?.defaultBankAccountId) !== null;
-
-    const makeDefault = !keepsActive && (args.setDefault ?? accounts.length === 0);
     const now = Date.now();
-
-    if (makeDefault) {
-      for (const account of accounts) {
-        if (account.isDefault) {
-          await ctx.db.patch(account._id, { isDefault: false, updatedAt: now });
-        }
-      }
-    }
 
     const bankAccountId = await ctx.db.insert("bankAccounts", {
       userId: args.userId,
@@ -854,19 +838,19 @@ export const saveBankAccount = internalMutation({
       status: args.status,
       providerStatus: args.providerStatus,
       errorMessage: args.errorMessage,
-      isDefault: makeDefault,
+      isDefault: false,
       createdAt: now,
       updatedAt: now,
       verifiedAt: args.status === "verified" ? now : undefined,
       lastCheckedAt: now,
     });
 
-    if (args.businessId && makeDefault) {
-      await ctx.db.patch(args.businessId, {
-        defaultBankAccountId: bankAccountId,
-        updatedAt: now,
-      });
-    }
+    await applyAccountChange(
+      ctx.db,
+      bankAccountId,
+      { kind: "linked", setDefault: args.setDefault },
+      now,
+    );
 
     return { bankAccountId };
   },
@@ -915,17 +899,7 @@ export const updateBankAccountStatus = internalMutation({
     });
 
     if (args.status === "verified" && account.status !== "verified") {
-      const business = account.businessId ? await ctx.db.get(account.businessId) : null;
-      const accounts = await listScopeAccounts(ctx.db, account.userId, account.businessId);
-      const others = accounts.filter((other) => other._id !== account._id);
-
-      // A newly verified account must not pull deposits from the one already receiving them.
-      const receiving = pickActiveAccount(others, business?.defaultBankAccountId);
-      const targetId = receiving?._id ?? (account.peyBankAccountId ? account._id : undefined);
-
-      if (targetId) {
-        await setScopeDefault(ctx.db, accounts, targetId, business, now);
-      }
+      await applyAccountChange(ctx.db, account._id, { kind: "verified" }, now);
     }
 
     return { found: true, status: args.status };

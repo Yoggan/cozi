@@ -1,3 +1,4 @@
+import { getReceivingBankAccount } from "./lib/bankAccounts";
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 
@@ -34,12 +35,7 @@ import type { ReleaseEvidence } from "./lib/shareRelease";
 import { loadSession, loadSplitParent, splitProgress } from "./lib/splitProgress";
 import { isOrderOpen, isOrderPaid } from "./lib/stateMachines";
 import { closeUnpublishedAttempts } from "./pey/mutations";
-import {
-  findActivePayment,
-  findExposedAttempt,
-  findUnresolvedPayment,
-  getReceivingBankAccount,
-} from "./pey/queries";
+import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   verifyRequest: { kind: "fixed window", rate: 30, period: MINUTE },
@@ -333,7 +329,7 @@ async function reserveShare(
   }
 
   // The same eligibility rule as every other charge: the requester's verified personal account.
-  if (!(await getReceivingBankAccount(ctx, parent, null))) {
+  if (!(await getReceivingBankAccount(ctx.db, parent.sellerId))) {
     throw new ConvexError("Este cobro aún no puede recibir pagos");
   }
 
@@ -609,7 +605,7 @@ export const getChargeContext = internalQuery({
       throw new ConvexError("Este cobro ya no está disponible");
     }
 
-    const bankAccount = await getReceivingBankAccount(ctx, parent, null);
+    const bankAccount = await getReceivingBankAccount(ctx.db, parent.sellerId);
 
     if (!bankAccount) {
       throw new ConvexError("Este cobro aún no puede recibir pagos");

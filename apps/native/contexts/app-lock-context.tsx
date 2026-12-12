@@ -3,6 +3,9 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
 
+import type { BiometricProbe, BiometricStatus } from "@/lib/biometric-status";
+import { createBiometricCheck } from "@/lib/biometric-status";
+
 const PIN_KEY = "cozi.lock.pin.v1";
 const BIOMETRIC_KEY = "cozi.lock.biometric.v1";
 const RELOCK_AFTER_MS = 15_000;
@@ -12,10 +15,7 @@ const PIN_PATTERN = /^\d{4}$/;
  * Minimal shape of expo-local-authentication. It is loaded lazily so a dev
  * client built without the native module keeps working (PIN only).
  */
-type BiometricModule = {
-  hasHardwareAsync: () => Promise<boolean>;
-  isEnrolledAsync: () => Promise<boolean>;
-  supportedAuthenticationTypesAsync: () => Promise<Array<number>>;
+type BiometricModule = BiometricProbe & {
   authenticateAsync: (options: {
     promptMessage: string;
     cancelLabel?: string;
@@ -45,6 +45,7 @@ type AppLockContextType = {
   isEnabled: boolean;
   biometricEnabled: boolean;
   biometricAvailable: boolean;
+  biometricStatus: BiometricStatus;
   biometricLabel: string;
   isLocked: boolean;
   hasLoaded: boolean;
@@ -76,8 +77,13 @@ const AppLockContext = createContext<AppLockContextType | undefined>(undefined);
 export function AppLockProvider({ children }: { children: React.ReactNode }) {
   const [lock, setLock] = useState<LockState>({ status: "loading" });
   const [biometricEnabled, setBiometricEnabledState] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState("Biometría");
+
+  const [biometricStatus, setBiometricStatus] = useState<BiometricStatus>(() =>
+    loadBiometrics() ? "checking" : "missing-module",
+  );
+
+  const biometricAvailable = biometricStatus === "ready";
   const pin = lock.status === "locked" || lock.status === "unlocked" ? lock.pin : null;
   const isEnabled = pin !== null;
   const isLocked = lock.status === "locked";
@@ -120,31 +126,22 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    let active = true;
+    const check = createBiometricCheck(module, setBiometricStatus, (types) => {
+      setBiometricLabel(biometricLabelFor(types));
+    });
 
-    void (async () => {
-      try {
-        const [hasHardware, enrolled, types] = await Promise.all([
-          module.hasHardwareAsync(),
-          module.isEnrolledAsync(),
-          module.supportedAuthenticationTypesAsync(),
-        ]);
+    void check.refresh();
 
-        if (!active) {
-          return;
-        }
-
-        setBiometricAvailable(hasHardware && enrolled);
-        setBiometricLabel(biometricLabelFor(types));
-      } catch {
-        if (active) {
-          setBiometricAvailable(false);
-        }
+    // Re-check on return to the app: the user may have just added a fingerprint in Settings.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void check.refresh();
       }
-    })();
+    });
 
     return () => {
-      active = false;
+      check.cancel();
+      subscription.remove();
     };
   }, []);
 
@@ -258,6 +255,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       isEnabled,
       biometricEnabled,
       biometricAvailable,
+      biometricStatus,
       biometricLabel,
       isLocked,
       hasLoaded,
@@ -273,6 +271,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       isEnabled,
       biometricEnabled,
       biometricAvailable,
+      biometricStatus,
       biometricLabel,
       isLocked,
       hasLoaded,

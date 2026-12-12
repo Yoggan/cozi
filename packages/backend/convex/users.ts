@@ -8,14 +8,14 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
   isVerifiedReceivingAccount,
-  listScopeAccounts,
-  setScopeDefault,
+  applyAccountChange,
   summarizeAccounts,
 } from "./lib/bankAccounts";
 import { isBusinessEmail } from "./lib/email";
 import { setUserHandle } from "./lib/handles";
 import { HANDLE_PATTERN, normalizeHandle } from "./lib/identifiers";
 import { sendMinimumCents } from "./lib/p2pAmount";
+import { consumeBankAccountCheck } from "./lib/securityPhone";
 import { BUSINESS_PROMPT_TRANSITIONS, canTransition } from "./lib/stateMachines";
 import { isStorageReferenced } from "./lib/storage";
 
@@ -59,20 +59,6 @@ async function readHandle(
 
 function normalizePhone(value: string): string {
   return value.replaceAll(/[\s()-]/g, "");
-}
-
-async function getReceivingAccounts(ctx: QueryCtx, userId: Id<"users">) {
-  const accounts = await ctx.db
-    .query("bankAccounts")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .collect();
-
-  return accounts.filter(
-    (account) =>
-      account.businessId === undefined &&
-      account.status === "verified" &&
-      Boolean(account.peyBankAccountId),
-  );
 }
 
 /**
@@ -145,21 +131,16 @@ export const getMe = query({
       return null;
     }
 
-    const [handle, receivingAccounts, avatarUrl, bankAccounts, business, refundAccess] =
-      await Promise.all([
-        readHandle(ctx, user._id),
-        getReceivingAccounts(ctx, user._id),
-        user.avatarStorageId ? ctx.storage.getUrl(user.avatarStorageId) : Promise.resolve(null),
-        ctx.db
-          .query("bankAccounts")
-          .withIndex("by_user", (q) => q.eq("userId", user._id))
-          .collect(),
-        ctx.db
-          .query("businesses")
-          .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-          .first(),
-        refundViewerAccess(ctx, identity),
-      ]);
+    const [handle, bankAccounts, avatarUrl, business, refundAccess] = await Promise.all([
+      readHandle(ctx, user._id),
+      summarizeAccounts(ctx.db, user._id),
+      user.avatarStorageId ? ctx.storage.getUrl(user.avatarStorageId) : Promise.resolve(null),
+      ctx.db
+        .query("businesses")
+        .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
+        .first(),
+      refundViewerAccess(ctx, identity),
+    ]);
 
     let businessHandle: string | null = null;
 
@@ -179,10 +160,8 @@ export const getMe = query({
       phone: user.phone ?? null,
       bio: user.bio ?? null,
       avatarUrl,
-      hasReceivingAccount: receivingAccounts.length > 0,
-      hasPendingBankAccount: bankAccounts.some(
-        (account) => account.businessId === undefined && account.status === "pending",
-      ),
+      hasReceivingAccount: bankAccounts.some((account) => account.isActive),
+      hasPendingBankAccount: bankAccounts.some((account) => account.status === "pending"),
       accountType: user.accountType ?? "personal",
       refundAccess,
       onboardingCompleted:
@@ -413,7 +392,7 @@ export const listBankAccounts = query({
       return [];
     }
 
-    return summarizeAccounts(await listScopeAccounts(ctx.db, user._id, undefined));
+    return await summarizeAccounts(ctx.db, user._id);
   },
 });
 
@@ -438,9 +417,9 @@ export const setActiveBankAccount = mutation({
       throw new ConvexError("Solo puedes activar una cuenta verificada");
     }
 
-    const accounts = await listScopeAccounts(ctx.db, user._id, account.businessId);
+    await consumeBankAccountCheck(ctx, user);
 
-    await setScopeDefault(ctx.db, accounts, account._id, business, Date.now());
+    await applyAccountChange(ctx.db, account._id, { kind: "activated" }, Date.now());
   },
 });
 
@@ -489,6 +468,11 @@ export const updateProfile = mutation({
 
       if (phone.length > 0 && !/^\+?\d{10,15}$/.test(phone)) {
         throw new ConvexError("Escribe un teléfono válido");
+      }
+
+      // A verified security phone only moves through the SMS code, never a plain profile save.
+      if (user.phoneVerified === true && phone !== user.phone) {
+        throw new ConvexError("Cambia tu teléfono de seguridad con el código SMS");
       }
 
       patch.phone = phone || undefined;

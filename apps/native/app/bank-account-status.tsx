@@ -16,6 +16,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { Container } from "@/components/container";
+import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
@@ -162,6 +163,7 @@ export default function BankAccountStatusScreen() {
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isActivating, setIsActivating] = useState(false);
+  const [showCodeSheet, setShowCodeSheet] = useState(false);
 
   const isLoading =
     personalAccounts === undefined || (businessId !== undefined && businessAccounts === undefined);
@@ -254,7 +256,7 @@ export default function BankAccountStatusScreen() {
   const bankAccountId = account._id;
   const accountNumberMasked = account.accountNumberMasked;
 
-  async function handleActivate() {
+  async function activateAccount() {
     setIsActivating(true);
 
     try {
@@ -262,11 +264,6 @@ export default function BankAccountStatusScreen() {
       toast.show({
         variant: "success",
         label: `Tus nuevos cobros llegarán a ${accountNumberMasked}`,
-      });
-    } catch (error) {
-      toast.show({
-        variant: "danger",
-        label: getErrorMessage(error, "No pudimos cambiar tu cuenta activa"),
       });
     } finally {
       setIsActivating(false);
@@ -467,7 +464,7 @@ export default function BankAccountStatusScreen() {
 
       <View className="mt-6 gap-3">
         {account.canActivate ? (
-          <Button onPress={handleActivate} isDisabled={isActivating}>
+          <Button onPress={() => setShowCodeSheet(true)} isDisabled={isActivating}>
             {isActivating ? (
               <Spinner size="sm" color="default" />
             ) : (
@@ -499,6 +496,13 @@ export default function BankAccountStatusScreen() {
       <Text className="mt-6 pb-4 text-center text-xs text-muted">
         Cozi nunca guarda tu CLABE completa. La validación la hace Pey con Banxico.
       </Text>
+
+      <SecurityCodeSheet
+        visible={showCodeSheet}
+        mode="confirm"
+        onClose={() => setShowCodeSheet(false)}
+        onVerified={activateAccount}
+      />
     </Container>
   );
 }
