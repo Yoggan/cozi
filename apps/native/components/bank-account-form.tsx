@@ -5,6 +5,7 @@ import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useProfile } from "@/contexts/profile-context";
 
 type AccountType = "clabe" | "card";
@@ -45,8 +46,9 @@ export function BankAccountForm({
   const [accountNumber, setAccountNumber] = useState("");
   const [holderName, setHolderName] = useState(profile.displayName);
   const [isLinking, setIsLinking] = useState(false);
+  const [showCodeSheet, setShowCodeSheet] = useState(false);
 
-  async function handleLink() {
+  function handleLink() {
     const digits = accountNumber.replaceAll(/[\s-]/g, "");
 
     if (!digits) {
@@ -54,6 +56,12 @@ export function BankAccountForm({
 
       return;
     }
+
+    setShowCodeSheet(true);
+  }
+
+  async function linkAccount() {
+    const digits = accountNumber.replaceAll(/[\s-]/g, "");
 
     setIsLinking(true);
 
@@ -67,11 +75,6 @@ export function BankAccountForm({
 
       setAccountNumber("");
       await onLinked(result);
-    } catch (error) {
-      toast.show({
-        variant: "danger",
-        label: error instanceof Error ? error.message : "No pudimos vincular la cuenta",
-      });
     } finally {
       setIsLinking(false);
     }
@@ -121,6 +124,13 @@ export function BankAccountForm({
           <Button.Label>Vincular cuenta</Button.Label>
         )}
       </Button>
+
+      <SecurityCodeSheet
+        visible={showCodeSheet}
+        mode="confirm"
+        onClose={() => setShowCodeSheet(false)}
+        onVerified={linkAccount}
+      />
     </>
   );
 }
