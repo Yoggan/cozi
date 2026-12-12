@@ -129,7 +129,13 @@ function parseWebhookBody(text: string): PeyWebhookResponseBody {
 /** Envía un webhook firmado al endpoint HTTP real `POST /webhooks/pey`. */
 export async function sendSignedPeyWebhook(
   t: BackendTest,
-  payload: PeyTestWebhookPayload,
+  payload:
+    | PeyTestWebhookPayload
+    | {
+        type: "bank.account.updated";
+        bankAccountId: string;
+        codiStatus: "ACTIVE";
+      },
   options: {
     webhookId?: string;
     timestamp?: number;
