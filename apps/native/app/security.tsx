@@ -24,7 +24,7 @@ import { PinEntryDots, PinKeypad } from "@/components/app-lock-screen";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
-import { biometricNote as noteFor } from "@/lib/biometric-status";
+import { biometricNote } from "@/lib/biometric-status";
 
 const PIN_LENGTH = 4;
 
@@ -88,7 +88,6 @@ export default function SecurityScreen() {
   const {
     isEnabled,
     hasLoaded,
-    biometricAvailable,
     biometricStatus,
     biometricEnabled,
     biometricLabel,
@@ -218,13 +217,8 @@ export default function SecurityScreen() {
     ]);
   }
 
-  const biometricNote = noteFor(biometricStatus, {
-    pinEnabled: isEnabled,
-    biometricEnabled,
-    label: biometricLabel,
-  });
-
-  const biometricNoteIsWarning = biometricStatus !== "ready" && biometricStatus !== "checking";
+  const biometricReady = biometricStatus === "ready";
+  const biometricNoteIsWarning = isEnabled && !biometricReady && biometricStatus !== "checking";
 
   return (
     <View style={[styles.root, { backgroundColor: baseColor }]}>
@@ -409,11 +403,11 @@ export default function SecurityScreen() {
               <Text
                 style={[styles.rowSubtitle, { color: biometricNoteIsWarning ? warning : muted }]}
               >
-                {biometricNote}
+                {biometricNote(biometricStatus, { pinEnabled: isEnabled, biometricEnabled })}
               </Text>
             </View>
             <GlassSwitch
-              disabled={!isEnabled || (!biometricAvailable && !biometricEnabled)}
+              disabled={!isEnabled || (!biometricReady && !biometricEnabled)}
               onChange={(next) => {
                 void impactAsync(ImpactFeedbackStyle.Light);
                 void setBiometricEnabled(next);

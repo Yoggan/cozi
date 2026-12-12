@@ -1,17 +1,13 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import type { BiometricStatus } from "./biometric-status";
 import { biometricNote, biometricStatusFor } from "./biometric-status";
 
-const ALL_STATUSES: Array<BiometricStatus> = [
-  "checking",
-  "missing-module",
-  "unavailable",
-  "not-enrolled",
-  "ready",
-];
+const REBUILD_COPY = /recompilar|cliente nativo/i;
 
 void describe("biometricStatusFor", () => {
   void it("is ready only with hardware and an enrolled biometric", () => {
@@ -29,44 +25,63 @@ void describe("biometricStatusFor", () => {
 });
 
 void describe("biometricNote", () => {
-  const base = { pinEnabled: true, biometricEnabled: false, label: "Huella" };
+  const withPin = { pinEnabled: true, biometricEnabled: false };
 
-  void it("tells a user with a PIN but no fingerprint to enroll, not to rebuild (reported bug)", () => {
-    const note = biometricNote("not-enrolled", base);
+  void it("gives each status its own note once a PIN is set", () => {
+    const expected: Record<BiometricStatus, string> = {
+      checking: "Comprobando...",
+      "missing-module": "Instala la versión más reciente de cozi.",
+      unavailable: "Biometría no disponible. Revisa los ajustes del teléfono.",
+      "not-enrolled": "Registra tu huella o tu rostro en los ajustes del teléfono.",
+      ready: "Entra sin escribir tu PIN.",
+    };
 
-    assert.match(note, /Registra tu huella/);
-    assert.doesNotMatch(note, /recompilar|cliente nativo/i);
-  });
+    const statuses: Array<BiometricStatus> = [
+      "checking",
+      "missing-module",
+      "unavailable",
+      "not-enrolled",
+      "ready",
+    ];
 
-  void it("never mentions rebuilding the native client, in any state", () => {
-    for (const status of ALL_STATUSES) {
-      for (const pinEnabled of [true, false]) {
-        for (const biometricEnabled of [true, false]) {
-          const note = biometricNote(status, { pinEnabled, biometricEnabled, label: "Huella" });
-
-          assert.doesNotMatch(note, /recompilar|cliente nativo/i);
-          assert.doesNotMatch(note, /\busted\b|\bsu (teléfono|cuenta)\b/i);
-        }
-      }
+    for (const status of statuses) {
+      assert.equal(biometricNote(status, withPin), expected[status]);
     }
   });
 
-  void it("asks old builds to install the latest version", () => {
-    assert.match(biometricNote("missing-module", base), /versión más reciente/);
+  void it("tells a user with a PIN but no fingerprint to enroll, not to rebuild (reported bug)", () => {
+    const note = biometricNote("not-enrolled", withPin);
+
+    assert.match(note, /Registra tu huella/);
+    assert.doesNotMatch(note, REBUILD_COPY);
   });
 
-  void it("asks for a PIN before offering biometrics", () => {
-    assert.equal(
-      biometricNote("ready", { ...base, pinEnabled: false }),
-      "Configura un PIN primero",
-    );
+  void it("asks for a PIN first, whatever the biometric status", () => {
+    for (const status of ["not-enrolled", "unavailable", "ready"] as const) {
+      assert.equal(
+        biometricNote(status, { pinEnabled: false, biometricEnabled: false }),
+        "Configura un PIN primero.",
+      );
+    }
   });
 
-  void it("names the biometric once ready", () => {
+  void it("says when biometric unlock is on", () => {
     assert.equal(
-      biometricNote("ready", { ...base, biometricEnabled: true, label: "Face ID" }),
-      "Desbloqueo con Face ID activado",
+      biometricNote("ready", { pinEnabled: true, biometricEnabled: true }),
+      "Activado. Entra sin escribir tu PIN.",
     );
-    assert.equal(biometricNote("ready", base), "Entra sin escribir tu PIN usando Huella");
+  });
+});
+
+void describe("native screens", () => {
+  // Guards the screen itself: the reported bug was copy hard-coded in app/security.tsx.
+  void it("never tell users to rebuild the native client", () => {
+    const appDir = join(import.meta.dirname, "..", "app");
+
+    for (const file of readdirSync(appDir, { recursive: true, encoding: "utf8" })) {
+      if (/\.tsx?$/.test(file)) {
+        assert.doesNotMatch(readFileSync(join(appDir, file), "utf8"), REBUILD_COPY, file);
+      }
+    }
   });
 });

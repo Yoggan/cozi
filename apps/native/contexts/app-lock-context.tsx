@@ -147,16 +147,10 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        const status = biometricStatusFor(hasHardware, enrolled);
-        setBiometricStatus(status);
+        // Status only drives the UI. It never clears the saved setting: Android reports a briefly
+        // unavailable sensor the same way as "nothing enrolled".
+        setBiometricStatus(biometricStatusFor(hasHardware, enrolled));
         setBiometricLabel(biometricLabelFor(types));
-
-        if (status !== "ready") {
-          // Fingerprints were removed or biometrics turned off: re-enabling must go through the PIN,
-          // so a fingerprint added later by someone else can't unlock cozi on its own.
-          setBiometricEnabledState(false);
-          void setItemAsync(BIOMETRIC_KEY, "0").catch(() => undefined);
-        }
       } catch {
         // An unknown error says nothing about the device: keep the last real answer.
         if (active && run === latest) {
