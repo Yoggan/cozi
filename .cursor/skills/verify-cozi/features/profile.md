@@ -12,7 +12,7 @@ From Inicio use Perfil on web or Perfil y cuentas on Android. Web also opens the
 
 ## Driving it with Playwright and the Android suite
 
-Run the Android suite’s `Perfil muestra` journey. Verify `profile-handle` shows `@ana_prueba`, `profile-edit` opens Ana Prueba, Cuentas selects Ana, and Apariencia y temas shows the seeded accent. In Agregar cuenta bancaria switch CLABE to Tarjeta and require Número de tarjeta de débito. In Chromium open the Perfil link and check Tu nombre. Follow both account links separately and require Cuenta bancaria at `/accounts`.
+Run the Android suite’s `Perfil muestra` journey. Verify `profile-handle` shows `@ana_prueba`, Editar perfil opens the editor with Ana Prueba, Cuentas selects Ana, and Apariencia y temas shows the seeded accent. In Agregar cuenta bancaria switch CLABE to Tarjeta and require Número de tarjeta de débito. In Chromium open the Perfil link and check Tu nombre. Follow both account links separately and require Cuenta bancaria at `/accounts`. For each, verify CLABE de 18 dígitos, choose Tarjeta de débito from Tipo de cuenta and require Número de tarjeta de débito. Leave both inputs empty.
 
 ## Gotchas
 
