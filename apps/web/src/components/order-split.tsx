@@ -15,7 +15,7 @@ import { toast } from "sonner";
 
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
 import { buyerOrderLabels } from "../../../shared/business-orders";
-import { receivingAccountGuidance, splitGuidance } from "../../../shared/transfer-guidance";
+import { receivingAccountGuidance, splitConstraints } from "../../../shared/transfer-guidance";
 import { centsFromInput, money } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
@@ -316,9 +316,8 @@ function SplitForm({ orderId }: { orderId: Id<"orders"> }) {
           />
         </label>
       )}
-      {/* shortcut: amounts are uncontrolled here, so the minimum stays visible; track them to show the ready text like native. */}
-      <p className="text-sm text-muted-foreground">
-        {splitGuidance(participants.length, false, money(MIN_SHARE_CENTS))}
+      <p className="text-sm tabular-nums text-muted-foreground">
+        {splitConstraints(money(MIN_SHARE_CENTS))}
       </p>
       {participants.map((participant, index) => (
         <div key={participant} className="stack rounded-md border p-3">

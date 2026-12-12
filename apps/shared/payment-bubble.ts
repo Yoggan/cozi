@@ -43,7 +43,7 @@ export function personalPaymentText(order: PersonalPayment) {
   }
 
   const settled = order.status === "paid" || order.status === "fulfilled";
-  const sign = settled ? (viewerReceives ? "+" : "−") : "";
+  const received = settled && viewerReceives;
 
-  return { title, status, received: settled && viewerReceives, sign };
+  return { title, status, received, sign: received ? "+" : "" };
 }

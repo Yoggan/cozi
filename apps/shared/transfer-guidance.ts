@@ -76,5 +76,9 @@ export function splitGuidance(people: number, amountsValid: boolean, minimum: st
 
   return amountsValid
     ? "Cada persona recibirá un cobro para pagar directo a tu cuenta."
-    : `Cada parte debe ser de al menos ${minimum} MXN. La suma no puede superar el total.`;
+    : splitConstraints(minimum);
+}
+
+export function splitConstraints(minimum: string) {
+  return `Cada parte debe ser de al menos ${minimum} MXN. La suma no puede superar el total.`;
 }

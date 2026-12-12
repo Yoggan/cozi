@@ -78,7 +78,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
   const open = payable(status);
   const qrString = open && !order.settlementException ? payment?.qrString : null;
   const generatedQr = useMemo(() => (qrString ? codiQrImage(qrString, qrcode) : null), [qrString]);
-  const qrImageUrl = generatedQr ?? payment?.qrImageUrl;
+  const qrImageUrl = generatedQr ?? payment?.qrImageUrl ?? null;
 
   const canRenew = orderExpired && order.direction === "in" && order.canRenew;
 
@@ -104,31 +104,12 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
       )}
       {open && payment ? (
         <>
-          {qrImageUrl && (
-            <figure className="space-y-2">
-              <img
-                src={qrImageUrl}
-                alt="Código QR de CoDi para este pago"
-                className="aspect-square w-full max-w-64 rounded-md bg-brand-foreground p-3"
-              />
-              <figcaption className="text-sm text-muted-foreground">
-                Escanea el código desde tu app bancaria.
-              </figcaption>
-            </figure>
-          )}
-          {payment.deepLink && (
-            <a href={payment.deepLink} className={buttonVariants({ variant: "secondary" })}>
-              Abrir CoDi
-            </a>
-          )}
-          {payment.method === "codi_push" && (
-            <p className="text-muted-foreground">
-              Confirma el cobro en la app bancaria de quien paga.
-            </p>
-          )}
-          {!(qrImageUrl || payment.deepLink) && payment.method !== "codi_push" && (
-            <p className="text-muted-foreground">Estamos preparando el pago.</p>
-          )}
+          <PaymentInstructions
+            processing={payment.status === "processing"}
+            method={payment.method}
+            deepLink={payment.deepLink}
+            qrImageUrl={qrImageUrl}
+          />
           <Form
             className="stack"
             submit="Actualizar estado"
@@ -193,5 +174,49 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
         </Form>
       )}
     </section>
+  );
+}
+
+export function PaymentInstructions({
+  processing,
+  method,
+  deepLink,
+  qrImageUrl,
+}: Pick<NonNullable<Order["payment"]>, "method" | "deepLink" | "qrImageUrl"> & {
+  processing: boolean;
+}) {
+  return (
+    <>
+      {processing && (
+        <p role="status">
+          Confirmando pago. Espera la confirmación del banco antes de volver a pagar.
+        </p>
+      )}
+      {qrImageUrl && (
+        <figure className="space-y-2">
+          <img
+            src={qrImageUrl}
+            alt="Código QR de CoDi para este pago"
+            className="aspect-square w-full max-w-64 rounded-md bg-brand-foreground p-3"
+          />
+          {!processing && (
+            <figcaption className="text-sm text-muted-foreground">
+              Escanea el código desde tu app bancaria.
+            </figcaption>
+          )}
+        </figure>
+      )}
+      {deepLink && (
+        <a href={deepLink} className={buttonVariants({ variant: "secondary" })}>
+          Abrir CoDi
+        </a>
+      )}
+      {!processing && method === "codi_push" && (
+        <p className="text-muted-foreground">Confirma el cobro en la app bancaria de quien paga.</p>
+      )}
+      {!processing && !(qrImageUrl || deepLink) && method !== "codi_push" && (
+        <p className="text-muted-foreground">Estamos preparando el pago.</p>
+      )}
+    </>
   );
 }

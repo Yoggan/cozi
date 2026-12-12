@@ -28,6 +28,6 @@ void it("only emphasizes confirmed incoming money and keeps closed requests neut
     assert.equal(received.received, true);
     assert.equal(received.sign, "+");
     assert.equal(sent.received, false);
-    assert.equal(sent.sign, "−");
+    assert.equal(sent.sign, "");
   }
 });

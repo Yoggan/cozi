@@ -121,7 +121,11 @@ function OrderDetail({
                 {settled ? "Pago original" : "Total del pedido"}
               </p>
               <p>
-                <Amount cents={order.totalCents} className="text-3xl" /> {order.currency}
+                <Amount
+                  cents={order.totalCents}
+                  className={incoming && settled && !refund ? "text-3xl text-success" : "text-3xl"}
+                />{" "}
+                {order.currency}
               </p>
               {order.paidAt && (
                 <p className="text-xs text-muted-foreground">
