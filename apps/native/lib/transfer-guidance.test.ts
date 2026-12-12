@@ -4,6 +4,7 @@ import { it } from "node:test";
 
 import {
   amountGuidance,
+  profileCodeHint,
   receivingAccountLabel,
   splitGuidance,
 } from "../../shared/transfer-guidance";
@@ -50,4 +51,11 @@ void it("distinguishes a missing person from an invalid split", () => {
   assert.match(splitGuidance(1, false, "$10.00"), /\$10\.00 MXN/);
   assert.match(splitGuidance(2, false, "$10.00"), /total/);
   assert.doesNotMatch(splitGuidance(1, true, "$10.00"), /Agrega|mínimo/);
+});
+
+void it("gives the payment code pending guidance while the account is in validation", () => {
+  assert.match(profileCodeHint(true, true), /Muéstralo/);
+  assert.match(profileCodeHint(false, true), /cuando se active/);
+  assert.doesNotMatch(profileCodeHint(false, true), /Vincula/);
+  assert.match(profileCodeHint(false, false), /Vincula/);
 });

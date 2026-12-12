@@ -14,7 +14,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
-import { splitAmountHint } from "../../../shared/transfer-guidance";
+import { receivingAccountGuidance, splitAmountHint } from "../../../shared/transfer-guidance";
 import { centsFromInput, money, orderLabels } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
@@ -36,6 +36,7 @@ export default function OrderSplit({
   totalCents: number;
 }) {
   const profile = useProfile();
+  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const displayNow = useDisplayTime();
   const [shareByLink, setShareByLink] = useState<boolean | null>(null);
 
@@ -193,7 +194,7 @@ export default function OrderSplit({
           </>
         ) : (
           <Link to="/accounts" className="underline underline-offset-4">
-            Activa tu cuenta bancaria para cobrar tu división.
+            {account.title}. {account.detail}
           </Link>
         )
       ) : (

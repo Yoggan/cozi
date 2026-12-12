@@ -338,7 +338,11 @@ export default function SplitScreen() {
                   opacity: pressed ? 0.82 : 1,
                 })}
               >
-                <Icon name="alert-circle" size={20} color={theme.warningText} />
+                <Icon
+                  name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
+                  size={20}
+                  color={theme.warningText}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
                     {accountGuidance.title}

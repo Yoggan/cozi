@@ -112,7 +112,11 @@ export default function ProfileScreen() {
 
       {profile.accountType === "personal" && profile.handle ? (
         <View className="mt-4">
-          <ProfileCodeCard handle={profile.handle} canReceive={profile.hasReceivingAccount} />
+          <ProfileCodeCard
+            handle={profile.handle}
+            canReceive={profile.hasReceivingAccount}
+            pending={profile.hasPendingBankAccount}
+          />
         </View>
       ) : null}
 

@@ -77,7 +77,12 @@ function OrderDetail({
 
   const payment =
     order.p2pKind &&
-    personalPaymentText({ kind: order.p2pKind, direction: order.direction, status });
+    personalPaymentText({
+      kind: order.p2pKind,
+      direction: order.direction,
+      status,
+      codi: order.codi?.kind,
+    });
 
   const settlementException = order.settlementException;
 

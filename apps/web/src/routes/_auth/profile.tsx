@@ -103,7 +103,11 @@ function ProfilePage() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="min-w-0 space-y-6">
           {personal && profile.handle && (
-            <ProfileCodeCard handle={profile.handle} canReceive={profile.hasReceivingAccount} />
+            <ProfileCodeCard
+              handle={profile.handle}
+              canReceive={profile.hasReceivingAccount}
+              pending={profile.hasPendingBankAccount}
+            />
           )}
           <nav aria-label="Opciones de cuenta" className="panel overflow-hidden p-0 sm:p-0">
             <ul className="divide-y">

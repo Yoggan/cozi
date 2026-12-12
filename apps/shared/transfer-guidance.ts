@@ -17,6 +17,16 @@ export function receivingAccountGuidance(pending: boolean | undefined) {
       };
 }
 
+export function profileCodeHint(canReceive: boolean, pending: boolean | undefined) {
+  if (canReceive) {
+    return "Muéstralo para que te paguen desde Cozi.";
+  }
+
+  return pending
+    ? "Podrás recibir pagos con este código cuando se active tu cuenta."
+    : "Vincula una cuenta para recibir pagos con este código.";
+}
+
 // Each platform supplies its own parsed value. This text never controls submission.
 export function amountGuidance(
   { kind, input, cents, minimumCents }: AmountEntry,

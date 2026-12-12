@@ -50,7 +50,8 @@ export default function Header() {
         <Link
           to={isAuthenticated ? "/dashboard" : "/"}
           aria-label="Cozi, inicio"
-          className="flex min-h-11 w-fit shrink-0 items-center text-[2rem] leading-none font-extrabold tracking-[-0.09em]"
+          // The 44px target is signed-in polish; public pages keep their original header.
+          className={`${isAuthenticated ? "flex min-h-11 items-center " : ""}w-fit shrink-0 text-[2rem] leading-none font-extrabold tracking-[-0.09em]`}
         >
           cozi
         </Link>

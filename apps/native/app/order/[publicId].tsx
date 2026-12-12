@@ -601,8 +601,9 @@ export default function OrderScreen() {
     ? `@${current.counterpartHandle}`
     : current.counterpartName;
 
-  const payment = personalPaymentText(current);
-  const closed = isExpired || current.status === "cancelled";
+  const payment = personalPaymentText({ ...current, codi: personalCodi.kind });
+  const settling = personalCodi.kind === "active" || personalCodi.kind === "confirming";
+  const closed = (isExpired || current.status === "cancelled") && !settling;
 
   async function handleSaveCounterpart() {
     if (!current.counterpartHandle || isCounterpartSaved || pendingAction !== null) {

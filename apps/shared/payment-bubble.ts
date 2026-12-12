@@ -1,6 +1,8 @@
 type PersonalPayment = {
   kind: "send" | "request";
   status: "draft" | "awaiting_payment" | "paid" | "fulfilled" | "cancelled" | "expired";
+  /** The order's CoDi presentation kind, so detail status matches the payment panel. */
+  codi?: "closed" | "confirming" | "charge" | "active";
 } & ({ fromViewer: boolean } | { direction: "in" | "out" });
 
 const titles = {
@@ -22,7 +24,11 @@ export function personalPaymentText(order: PersonalPayment) {
 
   let status: string;
 
-  if (order.status === "awaiting_payment") {
+  if (
+    order.status === "awaiting_payment" ||
+    order.codi === "active" ||
+    order.codi === "confirming"
+  ) {
     status = "Pago pendiente";
   } else if (order.status === "draft") {
     status = viewerReceives

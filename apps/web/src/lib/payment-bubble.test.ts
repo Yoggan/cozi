@@ -31,3 +31,20 @@ await it("never asks someone to pay again while an earlier payment can still set
     assert.equal(outgoing.received, false);
   }
 });
+
+await it("matches the CoDi panel while an attempt can still settle", () => {
+  for (const status of ["draft", "expired"] as const) {
+    for (const codi of ["active", "confirming"] as const) {
+      assert.equal(
+        personalPaymentText({ kind: "request", direction: "out", status, codi }).status,
+        "Pago pendiente",
+      );
+    }
+  }
+
+  assert.equal(
+    personalPaymentText({ kind: "request", direction: "out", status: "expired", codi: "charge" })
+      .status,
+    "Vencido",
+  );
+});

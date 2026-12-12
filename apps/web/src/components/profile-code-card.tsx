@@ -5,6 +5,8 @@ import { CopyIcon, ShareNetworkIcon } from "@phosphor-icons/react";
 
 import { copyText, shareText } from "@/components/cozi";
 
+import { profileCodeHint } from "../../../shared/transfer-guidance";
+
 // Same code as apps/native/components/profile-code-card.tsx so the app scans either one.
 const QUIET_ZONE = 4;
 
@@ -54,7 +56,15 @@ export function encodeProfileQr(url: string) {
   };
 }
 
-export function ProfileCodeCard({ handle, canReceive }: { handle: string; canReceive: boolean }) {
+export function ProfileCodeCard({
+  handle,
+  canReceive,
+  pending,
+}: {
+  handle: string;
+  canReceive: boolean;
+  pending?: boolean;
+}) {
   const url = `cozi://send?handle=${encodeURIComponent(handle)}`;
   const qr = useMemo(() => encodeProfileQr(url), [url]);
 
@@ -83,9 +93,7 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
         </g>
       </svg>
       <p className="text-center text-xs text-muted-foreground">
-        {canReceive
-          ? "Muéstralo para que te paguen desde Cozi."
-          : "Vincula una cuenta para recibir pagos con este código."}
+        {profileCodeHint(canReceive, pending)}
       </p>
       <div className="grid w-full grid-cols-2 gap-2 sm:gap-3">
         <Button
