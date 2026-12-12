@@ -1,3 +1,4 @@
+import { handleGuidance } from "../../../shared/identity";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
@@ -24,9 +25,9 @@ export function BusinessFields() {
         maxLength={21}
         autoCapitalize="none"
         autoCorrect="off"
-        hint="Puedes dejarlo vacío para generarlo con el nombre."
+        hint="Opcional. Si lo dejas vacío, usaremos el nombre del negocio."
       />
-      <Field name="category" label="Categoría" maxLength={40} />
+      <Field name="category" label="Categoría (opcional)" maxLength={40} />
     </>
   );
 }
@@ -74,6 +75,7 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
     profile?.handle ? "skip" : { now: openedAt },
   );
 
+  const [handleHint, setHandleHint] = useState(handleGuidance("", false));
   const loadingHandle = !profile?.handle && reservedHandle === undefined;
   const finishOnboarding = useMutation(api.users.finishOnboarding);
   const [accountType, setAccountType] = useState(profile?.accountType ?? "personal");
@@ -82,7 +84,7 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
   return (
     <Page
       title="Configura tu cuenta"
-      subtitle="Usa tu @handle para que te encuentren y te paguen en Cozi."
+      subtitle="Tu @handle sirve para encontrarte y pagarte. Una vez que lo guardes, será permanente."
     >
       <Form
         submit="Continuar"
@@ -149,11 +151,12 @@ function ProfileStep({ profile }: { profile: Profile | null }) {
             autoCapitalize="none"
             autoCorrect="off"
             pattern="@?[a-zA-Z0-9_]{3,20}"
-            hint={
-              profile?.handle
-                ? "Tu @handle es permanente."
-                : "Usa de 3 a 20 letras, números o guiones bajos. Tu elección es permanente."
-            }
+            announceHint
+            onChange={(event) => {
+              const input = event.currentTarget;
+              setHandleHint(handleGuidance(input.value.replace(/^@/, ""), input.validity.valid));
+            }}
+            hint={profile?.handle ? "Tu @handle es permanente." : handleHint}
           />
         )}
         {business && !profile?.business && <BusinessFields />}

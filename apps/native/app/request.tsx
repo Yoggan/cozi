@@ -1,3 +1,4 @@
+import { MIN_P2P_AMOUNT_CENTS } from "@cozi/backend/convex/lib/p2pAmount";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
@@ -23,6 +24,7 @@ import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
 import { parseAmountToCents } from "@/lib/money";
+import { receivingAccountGuidance } from "../../shared/transfer-guidance";
 import { firstParam } from "@/lib/search-params";
 
 const EXPIRY_OPTIONS = [
@@ -44,6 +46,7 @@ function formatExpiry(timestamp: number): string {
 
 export default function RequestScreen() {
   const profile = useProfile();
+  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const router = useRouter();
   const params = useLocalSearchParams<{ handle?: string }>();
   const initialHandle = firstParam(params.handle);
@@ -68,7 +71,10 @@ export default function RequestScreen() {
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const canSubmit =
-    profile.hasReceivingAccount && amountCents !== null && amountCents >= 1000 && !isSubmitting;
+    profile.hasReceivingAccount &&
+    amountCents !== null &&
+    amountCents >= MIN_P2P_AMOUNT_CENTS &&
+    !isSubmitting;
 
   function handlePayerChange(value: string) {
     setPayer(value);
@@ -143,6 +149,8 @@ export default function RequestScreen() {
             {!profile.hasReceivingAccount ? (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`${account.title}. ${account.detail}`}
+                accessibilityHint="Abre tu perfil"
                 onPress={() => router.replace("/profile")}
                 style={({ pressed }) => ({
                   flexDirection: "row",
@@ -157,10 +165,14 @@ export default function RequestScreen() {
                   opacity: pressed ? 0.82 : 1,
                 })}
               >
-                <Icon name="alert-circle" size={20} color={theme.warningText} />
+                <Icon
+                  name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
+                  size={20}
+                  color={theme.warningText}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
-                    Primero vincula tu cuenta
+                    {account.title}
                   </Text>
                   <Text
                     style={{
@@ -170,7 +182,7 @@ export default function RequestScreen() {
                       lineHeight: 17,
                     }}
                   >
-                    Necesitas una CLABE verificada para recibir pagos.
+                    {account.detail}
                   </Text>
                 </View>
                 <Icon name="chevron-forward" size={16} color={theme.icon} />
@@ -182,7 +194,7 @@ export default function RequestScreen() {
               autoCorrect={false}
               icon="at"
               label="Para (opcional)"
-              hint={showSuggestions ? undefined : "Déjalo vacío para compartir el link"}
+              hint={showSuggestions ? undefined : "Déjalo vacío para compartir un enlace."}
               onChangeText={handlePayerChange}
               onFocusChange={setHandleFocused}
               placeholder="ej. sergio"
@@ -196,7 +208,13 @@ export default function RequestScreen() {
               />
             ) : null}
 
-            <HeroAmount value={amountText} onChangeText={setAmountText} />
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              kind="request"
+              amountCents={amountCents}
+              minimumCents={MIN_P2P_AMOUNT_CENTS}
+            />
             <QuickAmountPicker
               amountCents={amountCents}
               onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}
@@ -230,6 +248,8 @@ export default function RequestScreen() {
                       }}
                       style={({ pressed }) => ({
                         paddingHorizontal: 14,
+                        minHeight: 48,
+                        justifyContent: "center",
                         paddingVertical: 9,
                         borderRadius: 999,
                         backgroundColor: selected ? theme.ctaFill : theme.pillFill,
@@ -277,7 +297,7 @@ export default function RequestScreen() {
                 lineHeight: 18,
               }}
             >
-              Comparte el link por WhatsApp o Instagram. El dinero llega directo a tu cuenta.
+              Comparte el enlace por WhatsApp o Instagram. El dinero llega directo a tu cuenta.
             </Text>
           </View>
         </View>

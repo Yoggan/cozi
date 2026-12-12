@@ -1,4 +1,4 @@
-﻿export const requestStatus = {
+export const requestStatus = {
   awaiting_seller: "Esperando respuesta del vendedor",
   awaiting_buyer: "Esperando respuesta del comprador",
   support_review: "En revisión por Soporte",
@@ -16,6 +16,20 @@ export const refundStatus = {
   sent: "Reembolso enviado",
   refunded: "Reembolsado",
 };
+
+export const customerRefundStatus = {
+  ...refundStatus,
+  sent: "Reembolso enviado · Recepción por confirmar",
+  refunded: "Recepción del reembolso confirmada",
+};
+
+export function refundOutcome(status: "unpaid" | "paid" | "refund_sent" | "refunded") {
+  if (status === "refund_sent") {
+    return customerRefundStatus.sent;
+  }
+
+  return status === "refunded" ? customerRefundStatus.refunded : null;
+}
 
 export function evidenceRejectionMessage(status: keyof typeof requestStatus | null) {
   return status

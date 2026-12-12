@@ -12,6 +12,7 @@ import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
 import { tabBarClearance } from "@/components/glass-tab-bar";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import { BUSINESS_SUMMARY_LIMIT, businessSummary } from "../../shared/business-orders";
 import { formatMxn } from "@/lib/money";
 
 export function BusinessModeHome() {
@@ -22,7 +23,7 @@ export function BusinessModeHome() {
 
   const orders = useQuery(
     api.orders.listBusinessOrders,
-    businessId ? { businessId, limit: 50 } : "skip",
+    businessId ? { businessId, limit: BUSINESS_SUMMARY_LIMIT } : "skip",
   );
 
   const { accent, isImmersive, cardColor, cardBorder } = useAppTheme();
@@ -34,16 +35,7 @@ export function BusinessModeHome() {
   const textPrimary = isImmersive ? { color: "#FFFFFF" } : undefined;
   const textSecondary = isImmersive ? { color: "rgba(255,255,255,0.70)" } : undefined;
 
-  const paidOrders = (orders ?? []).filter(
-    (order) => order.status === "paid" || order.status === "fulfilled",
-  );
-
-  const pendingOrders = (orders ?? []).filter(
-    (order) => order.status === "draft" || order.status === "awaiting_payment",
-  );
-
-  const paidTotal = paidOrders.reduce((sum, order) => sum + order.totalCents, 0);
-  const pendingTotal = pendingOrders.reduce((sum, order) => sum + order.totalCents, 0);
+  const summary = orders && businessSummary(orders);
 
   return (
     <Container
@@ -125,52 +117,74 @@ export function BusinessModeHome() {
               </View>
             </View>
 
-            {orders === undefined ? (
-              <View className="mt-4 items-center py-3">
+            {summary === undefined ? (
+              <View
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityState={{ busy: true }}
+                accessibilityLabel="Cargando totales"
+                className="mt-4 items-center py-3"
+              >
                 <Spinner size="sm" />
               </View>
             ) : (
-              <View className="mt-4 flex-row gap-3">
-                <View
-                  className="flex-1 rounded-2xl p-3"
-                  style={{
-                    backgroundColor: isImmersive
-                      ? "rgba(255, 255, 255, 0.06)"
-                      : "rgba(0, 0, 0, 0.04)",
-                  }}
-                >
-                  <Text className="text-xs font-medium text-muted" style={textSecondary}>
-                    Cobrado
-                  </Text>
-                  <Text className="mt-1 text-lg font-bold text-foreground" style={textPrimary}>
-                    {formatMxn(paidTotal)}
-                  </Text>
+              <>
+                <View className="mt-4 flex-row gap-3">
+                  <View
+                    className="flex-1 rounded-2xl p-3"
+                    style={{
+                      backgroundColor: isImmersive
+                        ? "rgba(255, 255, 255, 0.06)"
+                        : "rgba(0, 0, 0, 0.04)",
+                    }}
+                  >
+                    <Text className="text-xs font-medium text-muted" style={textSecondary}>
+                      Cobrado
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      className="mt-1 text-lg font-bold tabular-nums text-foreground"
+                      style={textPrimary}
+                    >
+                      {formatMxn(summary.collectedCents)}
+                    </Text>
+                  </View>
+                  <View
+                    className="flex-1 rounded-2xl p-3"
+                    style={{
+                      backgroundColor: isImmersive
+                        ? "rgba(255, 255, 255, 0.06)"
+                        : "rgba(0, 0, 0, 0.04)",
+                    }}
+                  >
+                    <Text className="text-xs font-medium text-muted" style={textSecondary}>
+                      Por cobrar
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      className="mt-1 text-lg font-bold tabular-nums text-foreground"
+                      style={textPrimary}
+                    >
+                      {formatMxn(summary.pendingCents)}
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
+                      {summary.pendingLabel}
+                    </Text>
+                  </View>
                 </View>
-                <View
-                  className="flex-1 rounded-2xl p-3"
-                  style={{
-                    backgroundColor: isImmersive
-                      ? "rgba(255, 255, 255, 0.06)"
-                      : "rgba(0, 0, 0, 0.04)",
-                  }}
-                >
-                  <Text className="text-xs font-medium text-muted" style={textSecondary}>
-                    Por cobrar
-                  </Text>
-                  <Text className="mt-1 text-lg font-bold text-foreground" style={textPrimary}>
-                    {formatMxn(pendingTotal)}
-                  </Text>
-                  <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-                    {pendingOrders.length} pedido{pendingOrders.length === 1 ? "" : "s"}
-                  </Text>
-                </View>
-              </View>
+                <Text className="mt-3 text-[13px] text-muted" style={textSecondary}>
+                  {summary.caption}
+                </Text>
+              </>
             )}
           </View>
 
           {profile.business ? <FirstPaymentChecklist business={profile.business} /> : null}
 
           <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/business-order")}
             className="flex-row items-center gap-3 rounded-2xl p-4"
             style={glass}

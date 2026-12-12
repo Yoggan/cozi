@@ -1,8 +1,7 @@
-type BubbleOrder = {
+type PersonalPayment = {
   kind: "send" | "request";
-  fromViewer: boolean;
   status: "draft" | "awaiting_payment" | "paid" | "fulfilled" | "cancelled" | "expired";
-};
+} & ({ fromViewer: boolean } | { direction: "in" | "out" });
 
 const titles = {
   send: { mine: "Tu envío", theirs: "Envío para ti" },
@@ -11,11 +10,15 @@ const titles = {
 
 const closedLabels = { fulfilled: "Completado", cancelled: "Cancelado", expired: "Vencido" };
 
-/** Chat bubble title and status for a payment, from the viewer's side. */
-export function paymentBubbleText(order: BubbleOrder) {
-  // A request is received by whoever started it; a send by the other side.
-  const viewerReceives = (order.kind === "request") === order.fromViewer;
-  const title = titles[order.kind][order.fromViewer ? "mine" : "theirs"];
+/** Activity, order details and chat all describe the payment from the viewer's side. */
+export function personalPaymentText(order: PersonalPayment) {
+  const fromViewer =
+    "fromViewer" in order
+      ? order.fromViewer
+      : (order.kind === "request") === (order.direction === "in");
+
+  const viewerReceives = (order.kind === "request") === fromViewer;
+  const title = titles[order.kind][fromViewer ? "mine" : "theirs"];
 
   let status: string;
 
@@ -31,5 +34,8 @@ export function paymentBubbleText(order: BubbleOrder) {
     status = closedLabels[order.status];
   }
 
-  return { title, status, viewerReceives };
+  const settled = order.status === "paid" || order.status === "fulfilled";
+  const sign = settled ? (viewerReceives ? "+" : "−") : "";
+
+  return { title, status, received: settled && viewerReceives, sign };
 }

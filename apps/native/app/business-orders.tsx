@@ -8,11 +8,13 @@ import { useState } from "react";
 import { FlatList, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
+import { FilterPill } from "@/components/filter-pill";
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { formatMxn } from "@/lib/money";
-import { refundStatus } from "../../shared/refund-order";
+import { businessOrderText } from "../../shared/business-orders";
+import { refundOutcome } from "../../shared/refund-order";
 
 type Filter = "all" | "refund_action" | OrderStatus;
 
@@ -22,28 +24,19 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: "all", label: "Todos" },
   { value: "refund_action", label: "Acción necesaria" },
   { value: "paid", label: "Pagados" },
-  { value: "fulfilled", label: "Completados" },
-  { value: "draft", label: "Pendientes" },
+  { value: "fulfilled", label: "Entregados" },
+  { value: "draft", label: "Por cobrar" },
   { value: "awaiting_payment", label: "Esperando pago" },
   { value: "cancelled", label: "Cancelados" },
-  { value: "expired", label: "Expirados" },
+  { value: "expired", label: "Vencidos" },
 ];
 
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  draft: "Pendiente",
-  awaiting_payment: "Esperando pago",
-  paid: "Pagado",
-  fulfilled: "Completado",
-  cancelled: "Cancelado",
-  expired: "Expirado",
-};
-
-const STATUS_COLORS: Record<OrderStatus, "success" | "warning" | "danger" | "default"> = {
+const STATUS_COLORS: Record<OrderStatus, "success" | "warning" | "default"> = {
   draft: "warning",
   awaiting_payment: "warning",
   paid: "success",
   fulfilled: "success",
-  cancelled: "danger",
+  cancelled: "default",
   expired: "default",
 };
 
@@ -70,7 +63,7 @@ export default function BusinessOrdersScreen() {
   const filter =
     selectedFilter === "refund_action" && !refundAccess?.enabled ? "all" : selectedFilter;
 
-  const { isImmersive, accent, cardColor, cardBorder } = useAppTheme();
+  const { isImmersive, cardColor, cardBorder } = useAppTheme();
   const muted = useThemeColor("muted");
 
   const {
@@ -120,25 +113,16 @@ export default function BusinessOrdersScreen() {
           const active = option.value === filter;
 
           return (
-            <Pressable
+            <FilterPill
               key={option.value}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
+              label={option.label}
+              selected={active}
               onPress={() => {
                 if (!active) {
                   setFilter({ filter: option.value, asOf: Date.now() });
                 }
               }}
-              className={cn("rounded-full px-4 py-2", !active && !isImmersive && "bg-surface")}
-              style={active ? { backgroundColor: accent.hex } : glass}
-            >
-              <Text
-                className={cn("text-xs font-semibold", !active && "text-muted")}
-                style={active ? { color: "#FFFFFF" } : textSecondary}
-              >
-                {option.label}
-              </Text>
-            </Pressable>
+            />
           );
         })}
       </View>
@@ -149,14 +133,25 @@ export default function BusinessOrdersScreen() {
     <View className={cn("rounded-2xl px-4", !isImmersive && "bg-surface")} style={glass}>
       {status === "LoadingFirstPage" ? (
         <View className="py-10">
-          <Text className="text-center text-sm text-muted">Cargando pedidos...</Text>
+          <Text
+            accessibilityRole="progressbar"
+            accessibilityState={{ busy: true }}
+            className="text-center text-sm text-muted"
+            style={textSecondary}
+          >
+            Cargando pedidos…
+          </Text>
         </View>
       ) : status === "Exhausted" ? (
         <View className="items-center py-14">
           <View className="h-14 w-14 items-center justify-center rounded-full bg-surface-secondary">
             <Icon name="receipt-outline" size={24} color={muted} />
           </View>
-          <Text className="mt-4 text-base font-medium text-foreground" style={textPrimary}>
+          <Text
+            accessibilityLiveRegion="polite"
+            className="mt-4 text-base font-medium text-foreground"
+            style={textPrimary}
+          >
             {filter === "all"
               ? "Aún no hay pedidos"
               : filter === "refund_action"
@@ -208,9 +203,10 @@ export default function BusinessOrdersScreen() {
           </View>
         }
         renderItem={({ item: order, index }) => {
-          const customer =
-            order.customerName ??
-            (order.customerHandle ? `@${order.customerHandle}` : "Sin cliente");
+          const display = businessOrderText(order);
+          const refund = refundOutcome(order.financialStatus);
+          const date = formatDate(order.createdAt);
+          const total = formatMxn(order.totalCents);
 
           return (
             <Animated.View
@@ -226,6 +222,17 @@ export default function BusinessOrdersScreen() {
             >
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={[
+                  display.customer,
+                  display.status,
+                  total,
+                  display.items,
+                  date,
+                  refund,
+                  order.refundActionNeeded && "Acción necesaria",
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
                 onPress={() =>
                   router.push({
                     pathname: "/order/[publicId]",
@@ -235,22 +242,30 @@ export default function BusinessOrdersScreen() {
                 className="flex-row items-center gap-3 py-3.5"
               >
                 <View className="flex-1">
-                  <View className="flex-row items-center gap-2">
+                  <View className="flex-row flex-wrap items-center gap-2">
                     <Text
-                      numberOfLines={1}
-                      className="flex-1 text-sm font-semibold text-foreground"
+                      numberOfLines={2}
+                      className="min-w-[40%] flex-1 text-sm font-semibold text-foreground"
                       style={textPrimary}
                     >
-                      {customer}
+                      {display.customer}
                     </Text>
-                    <Chip size="sm" variant="soft" color={STATUS_COLORS[order.status] ?? "default"}>
-                      <Chip.Label>{STATUS_LABELS[order.status] ?? order.status}</Chip.Label>
+                    <Chip
+                      size="sm"
+                      variant="soft"
+                      color={refund ? "default" : STATUS_COLORS[order.status]}
+                    >
+                      <Chip.Label>{display.status}</Chip.Label>
                     </Chip>
                   </View>
                   <Text className="mt-1 text-xs text-muted" style={textSecondary}>
-                    {order.itemCount} {order.itemCount === 1 ? "artículo" : "artículos"} ·{" "}
-                    {formatDate(order.createdAt)}
+                    {display.items} · {date}
                   </Text>
+                  {refund && (
+                    <Text className="mt-1 text-[13px] text-muted" style={textSecondary}>
+                      {refund}
+                    </Text>
+                  )}
                   {order.refundActionNeeded && (
                     <Text
                       className="mt-1 text-xs font-semibold text-foreground"
@@ -260,20 +275,15 @@ export default function BusinessOrdersScreen() {
                     </Text>
                   )}
                 </View>
-                <View className="items-end gap-1">
-                  <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
-                    {formatMxn(order.totalCents)}
+                <View className="max-w-[42%] items-end gap-1">
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    className="text-sm font-semibold tabular-nums text-foreground"
+                    style={textPrimary}
+                  >
+                    {total}
                   </Text>
-                  {order.financialStatus === "refund_sent" && (
-                    <Text className="text-xs text-muted" style={textSecondary}>
-                      {refundStatus.sent}
-                    </Text>
-                  )}
-                  {order.financialStatus === "refunded" && (
-                    <Text className="text-xs text-muted" style={textSecondary}>
-                      {refundStatus.refunded}
-                    </Text>
-                  )}
                   <Icon name="chevron-forward" size={16} color={muted} />
                 </View>
               </Pressable>

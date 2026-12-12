@@ -1,3 +1,4 @@
+import { MIN_P2P_AMOUNT_CENTS } from "@cozi/backend/convex/lib/p2pAmount";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { HANDLE_PATTERN, normalizeHandle } from "@cozi/backend/convex/lib/identifiers";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
@@ -7,13 +8,45 @@ import { ConvexError } from "convex/values";
 import { useState } from "react";
 
 import { Empty, Field, Form, Page, field } from "@/components/cozi";
-import { centsFromInput } from "@/lib/cozi";
+import { contactLabel } from "../../../shared/identity";
+import { amountGuidance, receivingAccountGuidance } from "../../../shared/transfer-guidance";
+import { centsFromInput, money } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 
 type PaymentSearch = { handle?: string };
 
 export function paymentSearch(search: { handle?: unknown }): PaymentSearch {
   return { handle: typeof search.handle === "string" ? normalizeHandle(search.handle) : undefined };
+}
+
+export function TransferAmountField({
+  kind,
+  minimumCents,
+}: {
+  kind: "request" | "send";
+  minimumCents?: number;
+}) {
+  const [input, setInput] = useState("");
+
+  const guidance =
+    minimumCents === undefined
+      ? null
+      : amountGuidance({ kind, input, cents: centsFromInput(input), minimumCents }, money);
+
+  return (
+    <Field
+      name="amount"
+      label="Monto en MXN"
+      inputMode="decimal"
+      placeholder="0.00"
+      className="h-16 text-3xl font-bold tabular-nums"
+      required
+      onChange={(event) => setInput(event.target.value)}
+      hint={guidance?.text}
+      announceHint
+      aria-invalid={guidance?.invalid}
+    />
+  );
 }
 
 export default function TransferForm({
@@ -24,6 +57,7 @@ export default function TransferForm({
   initialHandle?: string;
 }) {
   const profile = useProfile();
+  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const navigate = useNavigate();
   const createTransfer = useMutation(api.p2p.createTransfer);
   const createRequest = useMutation(api.p2p.createRequest);
@@ -63,7 +97,7 @@ export default function TransferForm({
 
   if (recipient && !recipient.isSelf) {
     recipientHint = recipient.canReceive
-      ? recipient.displayName
+      ? `Para ${recipient.displayName}`
       : `${recipient.displayName} aún no puede recibir pagos.`;
   }
 
@@ -74,7 +108,9 @@ export default function TransferForm({
     >
       {request && !profile.hasReceivingAccount ? (
         <>
-          <Empty>Vincula y activa tu cuenta bancaria para recibir pagos.</Empty>
+          <Empty>
+            <strong>{account.title}.</strong> {account.detail}
+          </Empty>
           <Link to="/accounts" className={buttonVariants()}>
             Ver cuenta bancaria
           </Link>
@@ -108,13 +144,15 @@ export default function TransferForm({
             });
           }}
         >
-          <Field
-            name="amount"
-            label="Monto en MXN"
-            inputMode="decimal"
-            placeholder="0.00"
-            className="h-16 text-3xl font-bold tabular-nums"
-            required
+          <TransferAmountField
+            kind={request ? "request" : "send"}
+            minimumCents={
+              request
+                ? MIN_P2P_AMOUNT_CENTS
+                : recipient?.canReceive && !recipient.isSelf
+                  ? recipient.sendMinimumCents
+                  : undefined
+            }
           />
           <Field
             name="handle"
@@ -125,6 +163,7 @@ export default function TransferForm({
             maxLength={21}
             autoCapitalize="none"
             autoCorrect="off"
+            announceHint
             hint={recipientHint}
             aria-invalid={
               recipient === null ||
@@ -141,6 +180,7 @@ export default function TransferForm({
                 <li key={contact.handle}>
                   <Button
                     type="button"
+                    aria-label={`Usar ${contactLabel(contact)}`}
                     variant="secondary"
                     size="sm"
                     onClick={() => setHandle(`@${contact.handle}`)}

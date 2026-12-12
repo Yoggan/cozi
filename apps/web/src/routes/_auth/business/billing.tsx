@@ -204,7 +204,10 @@ function Billing() {
               termine para generar un QR.
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <p role="status" className="empty:hidden text-sm text-muted-foreground">
+            {busy ? "Procesando la solicitud…" : ""}
+          </p>
+          <div className="flex flex-wrap gap-2" aria-busy={busy}>
             <Button
               disabled={busy || pushActive}
               onClick={() =>

@@ -7,10 +7,12 @@ import type { FunctionReturnType } from "convex/server";
 import { usePaginatedQuery } from "convex-helpers/react";
 
 import { Amount, Empty, Loading } from "@/components/cozi";
-import { dateTime, orderLabels, paid } from "@/lib/cozi";
-import { refundStatus } from "../../../shared/refund-order";
+import type { sellerOrderLabels } from "../../../shared/business-orders";
+import { businessOrderText } from "../../../shared/business-orders";
+import { dateTime, paid } from "@/lib/cozi";
+import { refundOutcome } from "../../../shared/refund-order";
 
-type Status = keyof typeof orderLabels;
+type Status = keyof typeof sellerOrderLabels;
 
 const PAGE_SIZE = 20;
 
@@ -92,43 +94,37 @@ function BusinessOrderRows({
 
   return (
     <ul className="panel divide-y py-0 sm:py-0">
-      {orders.map((order) => (
-        <li key={order.publicId}>
-          <Link
-            to="/order/$publicId"
-            params={{ publicId: order.publicId }}
-            className="list-row rounded-sm"
-          >
-            <div className="min-w-0">
-              <p className="truncate font-bold">
-                {order.customerHandle
-                  ? `@${order.customerHandle}`
-                  : (order.customerName ?? "Pedido de mostrador")}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {order.itemCount} {order.itemCount === 1 ? "artículo" : "artículos"}
-              </p>
-              <p className="text-xs text-muted-foreground">{dateTime(order.createdAt)}</p>
-              {order.refundActionNeeded && (
-                <p className="mt-1 text-xs font-semibold text-foreground">Acción necesaria</p>
-              )}
-            </div>
-            <div className="shrink-0 text-right">
-              <Amount
-                cents={order.totalCents}
-                className={paid(order.status) ? "text-success" : ""}
-              />
-              <p className="text-xs text-muted-foreground">{orderLabels[order.status]}</p>
-              {order.financialStatus === "refund_sent" && (
-                <p className="text-xs">{refundStatus.sent}</p>
-              )}
-              {order.financialStatus === "refunded" && (
-                <p className="text-xs">{refundStatus.refunded}</p>
-              )}
-            </div>
-          </Link>
-        </li>
-      ))}
+      {orders.map((order) => {
+        const display = businessOrderText(order);
+        const refund = refundOutcome(order.financialStatus);
+
+        return (
+          <li key={order.publicId}>
+            <Link
+              to="/order/$publicId"
+              params={{ publicId: order.publicId }}
+              className="list-row rounded-sm"
+            >
+              <div className="min-w-0">
+                <p className="line-clamp-2 break-words font-bold">{display.customer}</p>
+                <p className="text-sm text-muted-foreground">{display.items}</p>
+                <p className="text-xs text-muted-foreground">{dateTime(order.createdAt)}</p>
+                {order.refundActionNeeded && (
+                  <p className="mt-1 text-xs font-semibold text-foreground">Acción necesaria</p>
+                )}
+              </div>
+              <div className="max-w-[45%] shrink-0 text-right">
+                <Amount
+                  cents={order.totalCents}
+                  className={paid(order.status) && !refund ? "text-success" : ""}
+                />
+                <p className="text-xs text-muted-foreground">{display.status}</p>
+                {refund && <p className="mt-1 text-xs">{refund}</p>}
+              </div>
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }

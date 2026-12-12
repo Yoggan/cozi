@@ -1,5 +1,5 @@
+import { receivingAccountLabel } from "../../shared/transfer-guidance";
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { BankAccountStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -20,6 +20,8 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
+import { BankAccountFields, OptionButton } from "@/components/bank-account-fields";
+import type { AccountType } from "@/components/bank-account-fields";
 import { Container } from "@/components/container";
 import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useAppTheme } from "@/contexts/app-theme-context";
@@ -28,37 +30,7 @@ import { firstParam } from "@/lib/search-params";
 
 type Status = "active" | "paused";
 
-type AccountType = "clabe" | "card";
-
 type SaleToggle = "acceptingOrders" | "tipsEnabled";
-
-const STATUS_LABELS: Record<BankAccountStatus, string> = {
-  pending: "En revisión",
-  verified: "Verificada",
-  rejected: "Rechazada",
-  disabled: "Deshabilitada",
-};
-
-function OptionButton({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      className={`flex-1 items-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
-    >
-      <Text className={`text-sm font-medium ${active ? "text-foreground" : "text-muted"}`}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 export default function BusinessScreen() {
   const profile = useProfile();
@@ -226,12 +198,22 @@ export default function BusinessScreen() {
     >
       <TextField>
         <Label>Nombre del negocio</Label>
-        <Input value={name} onChangeText={setName} autoCapitalize="words" />
+        <Input
+          accessibilityLabel="Nombre del negocio"
+          value={name}
+          onChangeText={setName}
+          autoCapitalize="words"
+        />
       </TextField>
 
       <TextField>
         <Label>Categoría</Label>
-        <Input value={category} onChangeText={setCategory} placeholder="Ej. Cafetería" />
+        <Input
+          accessibilityLabel="Categoría"
+          value={category}
+          onChangeText={setCategory}
+          placeholder="Ej. Cafetería"
+        />
       </TextField>
 
       <View>
@@ -255,7 +237,12 @@ export default function BusinessScreen() {
         </Text>
       </View>
 
-      <Button isDisabled={isSaving} onPress={handleSave}>
+      <Button
+        accessibilityLabel={isSaving ? "Guardando cambios" : "Guardar cambios"}
+        accessibilityState={{ busy: isSaving }}
+        isDisabled={isSaving}
+        onPress={handleSave}
+      >
         {isSaving ? (
           <Spinner size="sm" color="default" />
         ) : (
@@ -318,10 +305,19 @@ export default function BusinessScreen() {
             Cuenta para recibir
           </Text>
           <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-            Solo guardamos la máscara; la CLABE completa se queda con Pey.
+            Cozi solo guarda los últimos dígitos. Pey conserva el número completo.
           </Text>
         </View>
-        <Button size="sm" variant="secondary" onPress={() => setShowAccountForm((value) => !value)}>
+        <Button
+          className="min-h-12"
+          accessibilityLabel={
+            showAccountForm ? "Cerrar formulario de cuenta bancaria" : "Vincular cuenta bancaria"
+          }
+          accessibilityState={{ expanded: showAccountForm }}
+          size="sm"
+          variant="secondary"
+          onPress={() => setShowAccountForm((value) => !value)}
+        >
           <Button.Label>{showAccountForm ? "Cerrar" : "Vincular"}</Button.Label>
         </Button>
       </Animated.View>
@@ -332,36 +328,23 @@ export default function BusinessScreen() {
           className={cn("mt-3 gap-3 rounded-2xl p-4", !isImmersive && "bg-surface")}
           style={glass}
         >
-          <View className="flex-row rounded-xl bg-surface-secondary p-1">
-            <OptionButton
-              active={accountType === "clabe"}
-              label="CLABE"
-              onPress={() => setAccountType("clabe")}
-            />
-            <OptionButton
-              active={accountType === "card"}
-              label="Tarjeta"
-              onPress={() => setAccountType("card")}
-            />
-          </View>
+          <BankAccountFields
+            accountType={accountType}
+            setAccountType={setAccountType}
+            accountNumber={accountNumber}
+            setAccountNumber={setAccountNumber}
+            holderName={holderName}
+            setHolderName={setHolderName}
+          />
 
-          <TextField>
-            <Label>{accountType === "clabe" ? "CLABE (18 dígitos)" : "Número de tarjeta"}</Label>
-            <Input
-              value={accountNumber}
-              onChangeText={setAccountNumber}
-              placeholder={accountType === "clabe" ? "012180000000000000" : "4111 1111 1111 1111"}
-              keyboardType="number-pad"
-              autoCapitalize="none"
-            />
-          </TextField>
-
-          <TextField>
-            <Label>Nombre del titular</Label>
-            <Input value={holderName} onChangeText={setHolderName} autoCapitalize="words" />
-          </TextField>
-
-          <Button onPress={handleLinkAccount} isDisabled={isLinking}>
+          <Button
+            accessibilityLabel={
+              isLinking ? "Vinculando cuenta del negocio" : "Vincular cuenta del negocio"
+            }
+            accessibilityState={{ busy: isLinking }}
+            onPress={handleLinkAccount}
+            isDisabled={isLinking}
+          >
             {isLinking ? (
               <Spinner size="sm" color="default" />
             ) : (
@@ -377,9 +360,15 @@ export default function BusinessScreen() {
         style={glass}
       >
         {accounts === undefined ? (
-          <View className="py-6">
+          <View
+            className="py-6"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Cargando cuentas"
+            accessibilityState={{ busy: true }}
+          >
             <Text className="text-center text-sm text-muted" style={textSecondary}>
-              Cargando cuentas...
+              Cargando cuentas…
             </Text>
           </View>
         ) : accounts.length === 0 ? (
@@ -389,13 +378,14 @@ export default function BusinessScreen() {
               Sin cuenta de negocio
             </Text>
             <Text className="mt-1 text-center text-xs text-muted" style={textSecondary}>
-              Vincula una CLABE para que tus clientes puedan pagarte.
+              Vincula una CLABE o tarjeta de débito para que tus clientes puedan pagarte.
             </Text>
           </View>
         ) : (
           accounts.map((account, index) => (
             <View key={account._id} className={index > 0 ? "border-t border-border" : undefined}>
               <Pressable
+                accessibilityRole="button"
                 onPress={() =>
                   router.push({
                     pathname: "/bank-account-status",
@@ -434,15 +424,14 @@ export default function BusinessScreen() {
                           : "default"
                   }
                 >
-                  <Chip.Label>
-                    {account.isActive ? "Activa" : STATUS_LABELS[account.status]}
-                  </Chip.Label>
+                  <Chip.Label>{receivingAccountLabel(account)}</Chip.Label>
                 </Chip>
                 <Icon name="chevron-forward" size={16} color={iconMuted} />
               </Pressable>
 
               {account.status === "pending" ? (
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() =>
                     router.push({
                       pathname: "/bank-account-status",
@@ -537,6 +526,7 @@ export default function BusinessScreen() {
       {billing?.enabled ? (
         <Animated.View entering={FadeInDown.duration(220).delay(120)}>
           <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/business-billing")}
             className={cn(
               "mt-4 flex-row items-center gap-3 rounded-2xl p-4",
@@ -571,6 +561,7 @@ export default function BusinessScreen() {
 
       <Animated.View entering={FadeInDown.duration(220).delay(120)}>
         <Pressable
+          accessibilityRole="button"
           onPress={() => router.push("/business-catalog")}
           className={cn(
             "mt-4 flex-row items-center gap-3 rounded-2xl p-4",

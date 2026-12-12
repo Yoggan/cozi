@@ -59,13 +59,16 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
   const qr = useMemo(() => encodeProfileQr(url), [url]);
 
   return (
-    <section aria-label="Tu código de pago" className="panel grid justify-items-center gap-4">
+    <section
+      aria-label="Tu código de pago"
+      className="panel grid grid-cols-1 justify-items-center gap-4"
+    >
       {/* Always dark on cream, like native, so cameras read it in either mode. */}
       <svg
         role="img"
         aria-label={`Código QR de pago para @${handle}`}
         viewBox={qr.viewBox}
-        className="size-56 rounded-md bg-[#fbf8f2]"
+        className="aspect-square w-56 max-w-full rounded-md bg-[#fbf8f2]"
       >
         <path d={qr.path} fill="#0b0f0d" />
         <g transform={qr.logoTransform}>
@@ -84,11 +87,19 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
           ? "Muéstralo para que te paguen desde Cozi."
           : "Vincula una cuenta para recibir pagos con este código."}
       </p>
-      <div className="grid w-full grid-cols-2 gap-3">
-        <Button variant="secondary" onClick={() => void shareText("Págame en Cozi", url)}>
+      <div className="grid w-full grid-cols-2 gap-2 sm:gap-3">
+        <Button
+          className="h-auto min-h-11 gap-1 px-2 py-2 text-sm sm:gap-2 sm:px-5"
+          variant="secondary"
+          onClick={() => void shareText("Págame en Cozi", url)}
+        >
           <ShareNetworkIcon /> Compartir
         </Button>
-        <Button variant="secondary" onClick={() => void copyText(url, "Enlace copiado")}>
+        <Button
+          className="h-auto min-h-11 gap-1 px-2 py-2 text-sm sm:gap-2 sm:px-5"
+          variant="secondary"
+          onClick={() => void copyText(url, "Enlace copiado")}
+        >
           <CopyIcon /> Copiar enlace
         </Button>
       </div>

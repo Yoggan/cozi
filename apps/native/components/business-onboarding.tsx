@@ -115,6 +115,7 @@ export function BusinessOnboarding({ businessAccount = false }: { businessAccoun
             <TextField>
               <Label>Nombre del negocio</Label>
               <Input
+                accessibilityLabel="Nombre del negocio"
                 value={name}
                 onChangeText={handleNameChange}
                 placeholder="Ej. Café Central"
@@ -125,6 +126,7 @@ export function BusinessOnboarding({ businessAccount = false }: { businessAccoun
             <TextField>
               <Label>@handle</Label>
               <Input
+                accessibilityLabel="@handle"
                 value={handle}
                 onChangeText={(value) => {
                   setHandleEdited(true);
@@ -143,10 +145,20 @@ export function BusinessOnboarding({ businessAccount = false }: { businessAccoun
 
             <TextField>
               <Label>Categoría (opcional)</Label>
-              <Input value={category} onChangeText={setCategory} placeholder="Ej. Cafetería" />
+              <Input
+                accessibilityLabel="Categoría (opcional)"
+                value={category}
+                onChangeText={setCategory}
+                placeholder="Ej. Cafetería"
+              />
             </TextField>
 
-            <Button isDisabled={isCreating} onPress={handleCreate}>
+            <Button
+              accessibilityLabel={isCreating ? "Creando negocio" : "Crear negocio"}
+              accessibilityState={{ busy: isCreating }}
+              isDisabled={isCreating}
+              onPress={handleCreate}
+            >
               {isCreating ? (
                 <Spinner size="sm" color="default" />
               ) : (

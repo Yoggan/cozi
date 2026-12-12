@@ -20,7 +20,8 @@ import { RecentActivity } from "@/components/activity-list";
 import { Amount, Avatar, Loading, copyText, shareText } from "@/components/cozi";
 import { RecentBusinessOrders } from "@/components/business-order-list";
 import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
-import { paid, payable } from "@/lib/cozi";
+import { contactLabel } from "../../../../shared/identity";
+import { BUSINESS_SUMMARY_LIMIT, businessSummary } from "../../../../shared/business-orders";
 import { useProfile } from "@/lib/profile";
 
 type DashboardSearch = { negocio?: string };
@@ -223,36 +224,36 @@ function Card({
 }
 
 function BusinessTotals({ businessId }: { businessId: Id<"businesses"> }) {
-  const orders = useQuery(api.orders.listBusinessOrders, { businessId, limit: 50 });
+  const orders = useQuery(api.orders.listBusinessOrders, {
+    businessId,
+    limit: BUSINESS_SUMMARY_LIMIT,
+  });
 
   if (!orders) {
     return <Loading />;
   }
 
-  const pending = orders.filter((order) => payable(order.status));
-
-  const collected = orders
-    .filter((order) => paid(order.status))
-    .reduce((sum, order) => sum + order.totalCents, 0);
+  const summary = businessSummary(orders);
 
   return (
-    <dl className="grid grid-cols-2 gap-4">
-      <div className="panel">
-        <dt className="text-sm text-muted-foreground">Cobrado</dt>
-        <dd className="mt-1 text-xl text-success">
-          <Amount cents={collected} />
-        </dd>
-      </div>
-      <div className="panel">
-        <dt className="text-sm text-muted-foreground">Por cobrar</dt>
-        <dd className="mt-1 text-xl">
-          <Amount cents={pending.reduce((sum, order) => sum + order.totalCents, 0)} />
-        </dd>
-        <dd className="text-xs text-muted-foreground">
-          {pending.length} pedido{pending.length === 1 ? "" : "s"}
-        </dd>
-      </div>
-    </dl>
+    <div className="space-y-2">
+      <dl className="grid grid-cols-2 gap-4">
+        <div className="panel">
+          <dt className="text-sm text-muted-foreground">Cobrado</dt>
+          <dd className="mt-1 text-xl text-success">
+            <Amount cents={summary.collectedCents} />
+          </dd>
+        </div>
+        <div className="panel">
+          <dt className="text-sm text-muted-foreground">Por cobrar</dt>
+          <dd className="mt-1 text-xl">
+            <Amount cents={summary.pendingCents} />
+          </dd>
+          <dd className="text-xs text-muted-foreground">{summary.pendingLabel}</dd>
+        </div>
+      </dl>
+      <p className="text-sm text-muted-foreground">{summary.caption}</p>
+    </div>
   );
 }
 
@@ -273,15 +274,19 @@ function ContactsStrip() {
               <Link
                 to={contact.canSend ? "/send" : "/request"}
                 search={{ handle: contact.handle }}
-                className="grid justify-items-center gap-1.5 rounded-md px-1 py-3 hover:bg-foreground/5"
+                aria-label={`${contact.canSend ? "Enviar a" : "Cobrar a"} ${contactLabel(contact)}`}
+                className="grid min-w-0 grid-cols-1 justify-items-center gap-1.5 rounded-md px-1 py-3 hover:bg-foreground/5"
               >
                 <Avatar name={contact.nickname ?? contact.displayName} />
                 <span className="max-w-full truncate text-sm font-semibold">
                   {contact.nickname ?? contact.displayName}
                 </span>
-                <span className="max-w-full truncate text-xs text-muted-foreground">
+                <span className="max-w-full text-center text-xs wrap-anywhere text-muted-foreground">
                   @{contact.handle}
                 </span>
+                {contact.source === "recent" && (
+                  <span className="text-xs font-medium text-muted-foreground">Reciente</span>
+                )}
               </Link>
             </li>
           ))}

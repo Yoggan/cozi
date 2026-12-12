@@ -57,6 +57,9 @@ export default function ThemeBackdropScreen() {
       <View className="flex-row items-center justify-between px-4 pb-3">
         <View className="flex-row items-center gap-3">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar"
+            hitSlop={6}
             onPress={() => router.back()}
             style={{
               width: 38,
@@ -75,6 +78,9 @@ export default function ThemeBackdropScreen() {
         </View>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: !backdrop }}
+          className="min-h-12 justify-center"
           onPress={() => {
             handleSelect(null);
             router.back();
@@ -99,12 +105,16 @@ export default function ThemeBackdropScreen() {
 
           return (
             <Pressable
+              accessibilityRole="button"
               key={cat.id}
+              accessibilityState={{ selected: active }}
               onPress={() => {
                 void selectionAsync();
                 setCategory(cat.id);
               }}
               style={{
+                minHeight: 48,
+                justifyContent: "center",
                 paddingHorizontal: 16,
                 paddingVertical: 8,
                 borderRadius: 999,
@@ -191,6 +201,9 @@ function WallpaperTile({
         ]}
       >
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={item.name}
+          accessibilityState={{ selected }}
           onPress={onPress}
           onPressIn={() => {
             scale.value = withTiming(0.95, PRESS_TIMING);
@@ -209,7 +222,7 @@ function WallpaperTile({
               bottom: 0,
               paddingHorizontal: 8,
               paddingVertical: 7,
-              backgroundColor: "rgba(0,0,0,0.34)",
+              backgroundColor: "rgba(0,0,0,0.64)",
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
@@ -217,8 +230,8 @@ function WallpaperTile({
           >
             <Text
               style={{ color: "#FFFFFF" }}
-              className="text-[11px] font-medium"
-              numberOfLines={1}
+              className="flex-1 text-xs font-medium"
+              numberOfLines={2}
             >
               {item.name}
             </Text>

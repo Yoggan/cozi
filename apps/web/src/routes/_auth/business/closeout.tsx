@@ -151,6 +151,7 @@ function Closeout() {
             </Button>
             <Button
               variant="secondary"
+              aria-busy={loadingSummary}
               disabled={loadingSummary || savingZone}
               onClick={() => setRefreshNonce((current) => current + 1)}
             >
@@ -159,6 +160,7 @@ function Closeout() {
             </Button>
             <Button
               className="sm:ml-auto"
+              aria-busy={exporting}
               disabled={!summary || loadingSummary || exporting || savingZone}
               onClick={() => void downloadCsv()}
             >
@@ -173,6 +175,7 @@ function Closeout() {
                 <select
                   className="field-control"
                   value={summary.timeZone}
+                  aria-busy={savingZone}
                   disabled={savingZone}
                   onChange={(event) => void saveTimeZone(event.target.value)}
                 >
@@ -220,7 +223,7 @@ function Closeout() {
                             className="list-row rounded-sm"
                           >
                             <div className="min-w-0">
-                              <p className="truncate font-bold">
+                              <p className="line-clamp-2 break-words font-bold">
                                 {order.customerName ?? "Pedido de mostrador"}
                               </p>
                               <p className="text-xs text-muted-foreground">
@@ -248,7 +251,9 @@ function Closeout() {
             </>
           ) : summaryError ? (
             <div className="panel stack">
-              <p className="text-sm text-destructive">{summaryError}</p>
+              <p role="alert" className="text-sm text-destructive">
+                {summaryError}
+              </p>
               <Button
                 variant="secondary"
                 className="w-fit"

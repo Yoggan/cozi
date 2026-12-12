@@ -83,7 +83,7 @@ export default function BusinessBillingScreen() {
     return (
       <Container className="px-4 pt-4">
         <View className="items-center py-10">
-          <Spinner color="default" />
+          <Spinner accessibilityLabel="Cargando el cobro mensual" color="default" />
         </View>
       </Container>
     );
@@ -178,7 +178,10 @@ export default function BusinessBillingScreen() {
             <Text className="text-xs text-muted" style={textSecondary}>
               Pedidos cobrados
             </Text>
-            <Text className="text-xl font-semibold text-foreground" style={textPrimary}>
+            <Text
+              className="text-xl font-semibold tabular-nums text-foreground"
+              style={textPrimary}
+            >
               {usage.paidOrderCount}
               {usage.capped ? "+" : ""}
             </Text>
@@ -187,7 +190,10 @@ export default function BusinessBillingScreen() {
             <Text className="text-xs text-muted" style={textSecondary}>
               Incluidos sin costo
             </Text>
-            <Text className="text-xl font-semibold text-foreground" style={textPrimary}>
+            <Text
+              className="text-xl font-semibold tabular-nums text-foreground"
+              style={textPrimary}
+            >
               {usage.freeOrderCount}
             </Text>
           </View>
@@ -195,7 +201,10 @@ export default function BusinessBillingScreen() {
             <Text className="text-xs text-muted" style={textSecondary}>
               Con costo
             </Text>
-            <Text className="text-xl font-semibold text-foreground" style={textPrimary}>
+            <Text
+              className="text-xl font-semibold tabular-nums text-foreground"
+              style={textPrimary}
+            >
               {usage.billableOrderCount}
             </Text>
           </View>
@@ -246,6 +255,7 @@ export default function BusinessBillingScreen() {
             </Text>
           ) : null}
           <Button
+            accessibilityState={{ busy: pending === "qr" }}
             isDisabled={pending !== null || pushActive}
             onPress={() =>
               run(
@@ -274,6 +284,7 @@ export default function BusinessBillingScreen() {
           </Button>
           <Button
             variant="secondary"
+            accessibilityState={{ busy: pending === "push" }}
             isDisabled={pending !== null || qrActive}
             onPress={() =>
               run(
@@ -303,6 +314,7 @@ export default function BusinessBillingScreen() {
           {charge ? (
             <Button
               variant="ghost"
+              accessibilityState={{ busy: pending === "refresh" }}
               isDisabled={pending !== null}
               onPress={() =>
                 run(
@@ -360,7 +372,7 @@ export default function BusinessBillingScreen() {
                 </Text>
               </View>
               <View className="flex-row items-center justify-between gap-3">
-                <Text className="text-xs text-muted" style={textSecondary}>
+                <Text className="flex-1 text-xs text-muted tabular-nums" style={textSecondary}>
                   {invoice.billableOrderCount} con costo · {invoice.number}
                 </Text>
                 <Chip size="sm" variant="soft" color={STATUS_CHIP[invoice.status]}>

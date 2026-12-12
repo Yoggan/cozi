@@ -1,5 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { OrderChannel, OrderStatus, PaymentMethod } from "@cozi/backend/convex/schema";
+import type { OrderChannel, PaymentMethod } from "@cozi/backend/convex/schema";
 import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -19,16 +19,9 @@ import { getErrorMessage } from "@/lib/errors";
 import { orderCodi } from "@/lib/order-codi";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
-import { refundStatus } from "../../../shared/refund-order";
-
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  draft: "Pendiente",
-  awaiting_payment: "Esperando pago",
-  paid: "Pagado",
-  fulfilled: "Completado",
-  cancelled: "Cancelado",
-  expired: "Expirado",
-};
+import { personalPaymentText } from "../../../shared/payment-bubble";
+import { sellerOrderLabels, orderCustomerName } from "../../../shared/business-orders";
+import { refundOutcome } from "../../../shared/refund-order";
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   codi_qr: "CoDi QR",
@@ -44,18 +37,6 @@ const CHANNEL_LABELS: Record<OrderChannel, string> = {
 };
 
 type PendingAction = "saveContact" | "fulfill" | "cancel" | "openThread";
-
-function statusChipColor(status: OrderStatus): "success" | "warning" | "danger" | "default" {
-  if (status === "paid" || status === "fulfilled") {
-    return "success";
-  }
-
-  if (status === "cancelled" || status === "expired") {
-    return "danger";
-  }
-
-  return "warning";
-}
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString("es-MX", {
@@ -235,13 +216,14 @@ export default function OrderScreen() {
 
     const businessCodi = orderCodi(businessOrder, isBusinessSeller);
 
-    const customer =
-      [
-        businessOrder.customer.name,
-        businessOrder.customer.handle ? `@${businessOrder.customer.handle}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "Sin cliente";
+    const customer = orderCustomerName(businessOrder.customer, businessOrder.channel);
+    const refund = refundOutcome(businessOrder.financialStatus);
+    const received = isBusinessSeller && businessPaid && !refund;
+
+    const statusLabel =
+      !isBusinessSeller && businessOrder.status === "draft"
+        ? "Por pagar"
+        : sellerOrderLabels[businessOrder.status];
 
     return (
       <Container className="px-5">
@@ -249,13 +231,13 @@ export default function OrderScreen() {
         <View className="items-center pb-8 pt-6">
           <View
             className={`h-16 w-16 items-center justify-center rounded-full ${
-              businessPaid ? "bg-success-soft" : "bg-surface-secondary"
+              received ? "bg-success-soft" : "bg-surface-secondary"
             }`}
           >
             <Icon
               name={businessPaid ? "checkmark" : "storefront-outline"}
               size={30}
-              color={businessPaid ? success : muted}
+              color={received ? success : muted}
             />
           </View>
           <Text className="mt-4 text-sm text-muted">
@@ -270,23 +252,28 @@ export default function OrderScreen() {
           <Text className="mt-2 text-sm text-muted">
             {businessPaid ? "Pago original" : "Total del pedido"}
           </Text>
-          <Text className="mt-1 text-5xl font-bold tracking-tight text-foreground">
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            className="mt-1 text-5xl font-bold tracking-tight tabular-nums text-foreground"
+          >
             {formatMxn(businessOrder.totalCents)}
           </Text>
           <Chip
             size="sm"
             variant="soft"
-            color={statusChipColor(businessOrder.status)}
-            className="mt-3"
+            color={
+              received
+                ? "success"
+                : businessPaid || businessCancelled || businessExpired
+                  ? "default"
+                  : "warning"
+            }
+            className="mt-3 self-center"
           >
-            <Chip.Label>{STATUS_LABELS[businessOrder.status] ?? businessOrder.status}</Chip.Label>
+            <Chip.Label>{statusLabel}</Chip.Label>
           </Chip>
-          {businessOrder.financialStatus === "refund_sent" && (
-            <Text className="mt-2 text-sm">{refundStatus.sent}</Text>
-          )}
-          {businessOrder.financialStatus === "refunded" && (
-            <Text className="mt-2 text-sm">{refundStatus.refunded}</Text>
-          )}
+          {refund && <Text className="mt-2 text-center text-sm text-foreground">{refund}</Text>}
         </View>
 
         <View className="gap-3 rounded-2xl bg-surface p-4" style={immersiveCard}>
@@ -614,15 +601,8 @@ export default function OrderScreen() {
     ? `@${current.counterpartHandle}`
     : current.counterpartName;
 
-  const relationship = isRequest
-    ? isIncoming
-      ? "Cobro de"
-      : "Pago a"
-    : isIncoming
-      ? isPaid
-        ? "Te envió"
-        : "Te quiere enviar"
-      : "Enviaste a";
+  const payment = personalPaymentText(current);
+  const closed = isExpired || current.status === "cancelled";
 
   async function handleSaveCounterpart() {
     if (!current.counterpartHandle || isCounterpartSaved || pendingAction !== null) {
@@ -666,28 +646,32 @@ export default function OrderScreen() {
       <View className="items-center pb-8 pt-6">
         <View
           className={`h-16 w-16 items-center justify-center rounded-full ${
-            isPaid ? "bg-success-soft" : "bg-surface-secondary"
+            payment.received ? "bg-success-soft" : "bg-surface-secondary"
           }`}
         >
           <Icon
-            name={isPaid ? "checkmark" : "time-outline"}
+            name={isPaid ? "checkmark" : closed ? "close" : "time-outline"}
             size={30}
-            color={isPaid ? success : muted}
+            color={payment.received ? success : muted}
           />
         </View>
-        <Text className="mt-4 text-sm text-muted">
-          {relationship} {counterpart}
+        <Text className="mt-4 text-center text-sm text-muted">
+          {payment.title} · {counterpart}
         </Text>
-        <Text className="mt-1 text-5xl font-bold tracking-tight text-foreground">
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          className={`mt-1 text-5xl font-bold tracking-tight tabular-nums ${payment.received ? "text-success-soft-foreground" : "text-foreground"}`}
+        >
           {formatMxn(order.amountCents)}
         </Text>
         <Chip
           size="sm"
           variant="soft"
-          color={isExpired ? "danger" : isPaid ? "success" : "warning"}
-          className="mt-3"
+          color={payment.received ? "success" : closed || isPaid ? "default" : "warning"}
+          className="mt-3 self-center"
         >
-          <Chip.Label>{STATUS_LABELS[order.status] ?? order.status}</Chip.Label>
+          <Chip.Label>{payment.status}</Chip.Label>
         </Chip>
       </View>
 
@@ -716,9 +700,9 @@ export default function OrderScreen() {
           <Text className="text-sm text-muted">Creado</Text>
           <Text className="text-sm font-medium text-foreground">{formatDate(order.createdAt)}</Text>
         </View>
-        {!isPaid ? (
+        {!isPaid && current.status !== "cancelled" ? (
           <View className="flex-row justify-between">
-            <Text className="text-sm text-muted">{isExpired ? "Expiró" : "Vence"}</Text>
+            <Text className="text-sm text-muted">{isExpired ? "Venció" : "Vence"}</Text>
             <Text className="text-sm font-medium text-foreground">
               {order.expiresAt ? formatDate(order.expiresAt) : "Sin vencimiento"}
             </Text>
@@ -743,9 +727,15 @@ export default function OrderScreen() {
       {businessOrder ? <RequestSharing order={businessOrder} cardStyle={immersiveCard} /> : null}
 
       {isPaid ? (
-        <View className="mt-6 items-center rounded-2xl bg-success-soft p-4">
-          <Text className="text-center text-sm font-medium text-success-soft-foreground">
-            {isIncoming ? "El dinero va en camino a tu cuenta." : "Tu pago se completó."}
+        <View
+          className={`mt-6 items-center rounded-2xl p-4 ${isIncoming ? "bg-success-soft" : "bg-surface"}`}
+        >
+          <Text
+            className={`text-center text-sm font-medium ${isIncoming ? "text-success-soft-foreground" : "text-foreground"}`}
+          >
+            {isIncoming
+              ? "Pago confirmado. Revisa el depósito en tu cuenta."
+              : "Tu pago se completó."}
           </Text>
         </View>
       ) : (
@@ -757,10 +747,10 @@ export default function OrderScreen() {
               <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
                 <Text className="text-center text-sm text-muted">
                   {personalCodi.kind === "charge"
-                    ? "Este cobro expiró. Renueva el cobro para seguir cobrando."
+                    ? "Este cobro venció. Renueva el cobro para seguir cobrando."
                     : isIncoming
-                      ? "Este cobro expiró. Crea un cobro nuevo para volver a cobrar."
-                      : "Este cobro expiró. Pide a quien te cobró que lo renueve."}
+                      ? "Este cobro venció. Crea un cobro nuevo para volver a cobrar."
+                      : "Este cobro venció. Pide a quien te cobró que lo renueve."}
                 </Text>
               </View>
               {personalCodi.kind === "charge" ? (
@@ -773,7 +763,7 @@ export default function OrderScreen() {
           ) : isIncoming && !isRequest && current.status !== "cancelled" ? (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>
               <Text className="text-center text-sm text-muted">
-                Te están enviando dinero. El pago se confirmará automáticamente.
+                El envío está pendiente. Verás la confirmación aquí cuando se complete.
               </Text>
             </View>
           ) : null}

@@ -142,6 +142,8 @@ function GlassAction({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}
@@ -392,6 +394,8 @@ function ImmersivePersonalHome({
                 </View>
 
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: receivingAccountDisabled }}
                   disabled={receivingAccountDisabled}
                   onPress={onOpenReceivingAccount}
                   style={{
@@ -425,7 +429,12 @@ function ImmersivePersonalHome({
                 <Text style={{ color: "#FFFFFF" }} className="text-base font-semibold">
                   Actividad reciente
                 </Text>
-                <Pressable onPress={() => router.push("/activity")}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver toda la actividad"
+                  hitSlop={12}
+                  onPress={() => router.push("/activity")}
+                >
                   <Text style={{ color: accent.hex }} className="text-xs font-semibold">
                     Ver todo
                   </Text>
@@ -433,9 +442,15 @@ function ImmersivePersonalHome({
               </View>
 
               {activity === undefined ? (
-                <View className="py-6">
+                <View
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Cargando movimientos"
+                  accessibilityState={{ busy: true }}
+                  className="py-6"
+                >
                   <Text style={{ color: "rgba(255,255,255,0.65)" }} className="text-center text-sm">
-                    Cargando movimientos...
+                    Cargando movimientos…
                   </Text>
                 </View>
               ) : activity.length === 0 ? (
@@ -543,7 +558,8 @@ function ImmersivePersonalHome({
 
             <Pressable
               onPress={() => setIsHandleSheetOpen(false)}
-              className="mt-4 items-center py-2"
+              accessibilityRole="button"
+              className="mt-4 min-h-12 items-center justify-center py-2"
             >
               <Text className="text-sm font-medium text-muted">Cancelar</Text>
             </Pressable>
@@ -653,11 +669,20 @@ function PersonalHome() {
               <Text className="text-xs font-medium uppercase tracking-widest text-success-foreground opacity-70">
                 Tu @handle
               </Text>
-              <Pressable onPress={shareHandle} hitSlop={10}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Compartir mi @handle"
+                onPress={shareHandle}
+                hitSlop={15}
+              >
                 <Icon name="share-outline" size={18} color={successForeground} />
               </Pressable>
             </View>
-            <Pressable accessibilityLabel="Copiar handle" onPress={copyHandle}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copiar mi @handle"
+              onPress={copyHandle}
+            >
               <Text className="mt-1 text-3xl font-bold tracking-tight text-success-foreground">
                 @{profile.handle ?? "cozi"}
               </Text>
@@ -668,14 +693,16 @@ function PersonalHome() {
 
             <View className="mt-5 flex-row gap-3">
               <Pressable
+                accessibilityRole="button"
                 onPress={() => router.push("/send")}
-                className="flex-1 items-center rounded-2xl bg-foreground py-3"
+                className="min-h-12 flex-1 items-center justify-center rounded-2xl bg-foreground py-3"
               >
                 <Text className="font-semibold text-background">Enviar</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 onPress={() => router.push("/request")}
-                className="flex-1 items-center rounded-2xl bg-black/10 py-3"
+                className="min-h-12 flex-1 items-center justify-center rounded-2xl bg-black/10 py-3"
               >
                 <Text className="font-semibold text-success-foreground">Cobrar</Text>
               </Pressable>
@@ -688,6 +715,8 @@ function PersonalHome() {
         <View className="px-4">
           {!profile.hasReceivingAccount ? (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: receivingAccountDisabled }}
               disabled={receivingAccountDisabled}
               onPress={openReceivingAccount}
               className="mt-4 flex-row items-center gap-3 rounded-2xl bg-surface-secondary p-4"
@@ -713,7 +742,12 @@ function PersonalHome() {
 
           <View className="mt-7 flex-row items-center justify-between">
             <Text className="text-lg font-semibold text-foreground">Actividad reciente</Text>
-            <Pressable onPress={() => router.push("/activity")}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ver toda la actividad"
+              hitSlop={12}
+              onPress={() => router.push("/activity")}
+            >
               <Text className="text-sm font-medium text-success-soft-foreground">Ver todo</Text>
             </Pressable>
           </View>
@@ -721,7 +755,7 @@ function PersonalHome() {
           <View className="mt-1 rounded-2xl bg-surface px-4">
             {activity === undefined ? (
               <View className="py-8">
-                <Text className="text-center text-sm text-muted">Cargando movimientos...</Text>
+                <Text className="text-center text-sm text-muted">Cargando movimientos…</Text>
               </View>
             ) : activity.length === 0 ? (
               <View className="items-center py-10">

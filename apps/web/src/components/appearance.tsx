@@ -38,7 +38,7 @@ export default function Appearance() {
           {Object.entries(modes).map(([value, label]) => (
             <label
               key={value}
-              className={`flex min-h-10 cursor-pointer items-center justify-center rounded-full text-sm font-semibold has-focus-visible:outline-2 has-focus-visible:outline-ring ${mode === value ? "bg-card shadow-sm" : "text-muted-foreground"}`}
+              className={`flex min-h-11 cursor-pointer items-center justify-center rounded-full text-sm font-semibold has-focus-visible:outline-2 has-focus-visible:outline-ring ${mode === value ? "bg-card shadow-sm" : "text-muted-foreground"}`}
             >
               <input
                 type="radio"

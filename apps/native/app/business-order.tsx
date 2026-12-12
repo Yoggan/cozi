@@ -6,7 +6,7 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useToast, useThemeColor } from "heroui-native";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,51 +16,16 @@ import {
   PrimaryPillButton,
   usePaymentTheme,
 } from "@/components/payment-controls";
+import { ProductQuantity } from "@/components/product-quantity";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn, parseAmountToCents } from "@/lib/money";
 
+import { counterOrderGuidance } from "../../shared/business-orders";
+
 function cleanHandle(value: string): string {
   return value.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
-}
-
-function QuantityButton({
-  disabled,
-  icon,
-  label,
-  onPress,
-}: {
-  disabled: boolean;
-  icon: "add" | "remove";
-  label: string;
-  onPress: () => void;
-}) {
-  const theme = usePaymentTheme();
-
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      hitSlop={6}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: 30,
-        height: 30,
-        borderRadius: 15,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: theme.pillFill,
-        borderWidth: 1,
-        borderColor: theme.pillBorder,
-        opacity: disabled ? 0.35 : pressed ? 0.6 : 1,
-      })}
-    >
-      <Icon name={icon} size={16} color={theme.text} />
-    </Pressable>
-  );
 }
 
 export default function BusinessOrderScreen() {
@@ -246,14 +211,18 @@ export default function BusinessOrderScreen() {
                     Catálogo
                   </Text>
                   <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                    {products === undefined ? "Cargando..." : `${products.length} productos`}
+                    {products === undefined
+                      ? "Cargando…"
+                      : products.length === 1
+                        ? "1 producto"
+                        : `${products.length} productos`}
                   </Text>
                 </View>
 
                 {products === undefined ? (
                   <View style={{ padding: 16 }}>
                     <Text style={{ color: theme.textMuted, fontSize: 13 }}>
-                      Cargando productos...
+                      Cargando productos…
                     </Text>
                   </View>
                 ) : products.length === 0 ? (
@@ -289,41 +258,31 @@ export default function BusinessOrderScreen() {
                           >
                             {product.name}
                           </Text>
-                          <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
+                          <Text
+                            style={{
+                              color: theme.textMuted,
+                              fontSize: 12,
+                              marginTop: 2,
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
                             {formatMxn(product.priceCents)}
                             {product.stock !== null
                               ? soldOut
                                 ? " · Agotado"
-                                : ` · ${product.stock} disponibles`
+                                : product.stock === 1
+                                  ? " · 1 disponible"
+                                  : ` · ${product.stock} disponibles`
                               : ""}
                           </Text>
                         </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                          <QuantityButton
-                            disabled={quantity === 0}
-                            icon="remove"
-                            label={`Quitar uno de ${product.name}`}
-                            onPress={() => changeQuantity(product._id, -1, product.stock)}
-                          />
-                          <Text
-                            style={{
-                              minWidth: 20,
-                              textAlign: "center",
-                              color: theme.text,
-                              fontSize: 15,
-                              fontWeight: "600",
-                              fontVariant: ["tabular-nums"],
-                            }}
-                          >
-                            {quantity}
-                          </Text>
-                          <QuantityButton
-                            disabled={soldOut || atLimit}
-                            icon="add"
-                            label={`Agregar uno de ${product.name}`}
-                            onPress={() => changeQuantity(product._id, 1, product.stock)}
-                          />
-                        </View>
+                        <ProductQuantity
+                          name={product.name}
+                          quantity={quantity}
+                          disableRemove={quantity === 0}
+                          disableAdd={soldOut || atLimit}
+                          onStep={(delta) => changeQuantity(product._id, delta, product.stock)}
+                        />
                       </View>
                     );
                   })
@@ -366,14 +325,28 @@ export default function BusinessOrderScreen() {
               <View style={[cardStyle, { padding: 16, gap: 8 }]}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                   <Text style={{ color: theme.textMuted, fontSize: 13 }}>Subtotal</Text>
-                  <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: 13,
+                      fontWeight: "600",
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
                     {formatMxn(subtotalCents)}
                   </Text>
                 </View>
                 {(tipCents ?? 0) > 0 ? (
                   <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                     <Text style={{ color: theme.textMuted, fontSize: 13 }}>Propina</Text>
-                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>
+                    <Text
+                      style={{
+                        color: theme.text,
+                        fontSize: 13,
+                        fontWeight: "600",
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
                       {formatMxn(tipCents ?? 0)}
                     </Text>
                   </View>
@@ -389,7 +362,14 @@ export default function BusinessOrderScreen() {
                   }}
                 >
                   <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>Total</Text>
-                  <Text style={{ color: theme.text, fontSize: 24, fontWeight: "700" }}>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: 24,
+                      fontWeight: "700",
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
                     {formatMxn(totalCents)}
                   </Text>
                 </View>
@@ -403,6 +383,7 @@ export default function BusinessOrderScreen() {
                   onPress={handleSubmit}
                 />
                 <Text
+                  accessibilityLiveRegion="polite"
                   style={{
                     marginTop: 14,
                     textAlign: "center",
@@ -411,7 +392,8 @@ export default function BusinessOrderScreen() {
                     lineHeight: 18,
                   }}
                 >
-                  Después cobras con un QR de CoDi o enviando el cobro al celular del cliente.
+                  {counterOrderGuidance(selected.length, subtotalCents, tipCents) ??
+                    "Después cobras con un QR de CoDi o envías el cobro al celular del cliente."}
                 </Text>
               </View>
             </View>

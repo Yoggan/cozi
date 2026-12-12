@@ -1,3 +1,4 @@
+import { stockLabel } from "../../shared/business-orders";
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
@@ -71,6 +72,7 @@ export default function BusinessCatalogScreen() {
       >
         <View className="flex-1">
           <Text
+            accessibilityRole="header"
             className="text-2xl font-semibold tracking-tight text-foreground"
             style={textPrimary}
           >
@@ -80,7 +82,13 @@ export default function BusinessCatalogScreen() {
             Lo que tus clientes pueden pedir.
           </Text>
         </View>
-        <Button size="sm" variant="secondary" onPress={() => setSelectedProduct(null)}>
+        <Button
+          className="min-h-12"
+          accessibilityLabel="Agregar producto"
+          size="sm"
+          variant="secondary"
+          onPress={() => setSelectedProduct(null)}
+        >
           <Button.Label>Agregar</Button.Label>
         </Button>
       </Animated.View>
@@ -99,9 +107,15 @@ export default function BusinessCatalogScreen() {
         style={glass}
       >
         {products === undefined ? (
-          <View className="py-6">
+          <View
+            className="py-6"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityState={{ busy: true }}
+            accessibilityLabel="Cargando productos"
+          >
             <Text className="text-center text-sm text-muted" style={textSecondary}>
-              Cargando productos...
+              Cargando productos…
             </Text>
           </View>
         ) : products.length === 0 ? (
@@ -123,7 +137,12 @@ export default function BusinessCatalogScreen() {
                 index > 0 && "border-t border-border",
               )}
             >
-              <Pressable onPress={() => setSelectedProduct(product)} className="flex-1">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Editar ${product.name}, ${formatMxn(product.priceCents)}, ${product.category ?? "Sin categoría"}, ${stockLabel(product.stock)}, ${product.active ? "visible" : "oculto"}`}
+                onPress={() => setSelectedProduct(product)}
+                className="min-h-12 flex-1 justify-center"
+              >
                 <View className="flex-row items-center gap-2">
                   <Text
                     className="flex-shrink text-sm font-medium text-foreground"
@@ -137,22 +156,26 @@ export default function BusinessCatalogScreen() {
                     </Chip>
                   ) : null}
                 </View>
-                <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
+                <Text className="mt-0.5 text-[13px] tabular-nums text-muted" style={textSecondary}>
                   {formatMxn(product.priceCents)} · {product.category ?? "Sin categoría"}
                 </Text>
-                <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-                  {product.stock === null
-                    ? "Sin control de inventario"
-                    : `Inventario: ${product.stock}`}
+                <Text className="mt-0.5 text-[13px] tabular-nums text-muted" style={textSecondary}>
+                  {stockLabel(product.stock)}
                 </Text>
               </Pressable>
               <Switch
                 accessibilityLabel={`Disponibilidad de ${product.name}`}
+                accessibilityState={{ busy: togglingId === product._id }}
                 isSelected={product.active}
                 isDisabled={togglingId === product._id}
                 onSelectedChange={() => handleToggle(product)}
               />
-              <Pressable onPress={() => setSelectedProduct(product)} hitSlop={8}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Editar ${product.name}`}
+                onPress={() => setSelectedProduct(product)}
+                className="size-12 items-center justify-center"
+              >
                 <Icon name="create-outline" size={18} color={iconMuted} />
               </Pressable>
             </View>
@@ -170,7 +193,7 @@ export default function BusinessCatalogScreen() {
         <Icon name="information-circle-outline" size={16} color={muted} />
         <Text className="flex-1 text-xs leading-5 text-muted" style={textSecondary}>
           Los productos inactivos no aparecen en tu perfil público. El inventario se descuenta al
-          pagar; si lo dejas vacío, no se controla.
+          pagar. Si dejas el campo vacío, puedes vender sin límite de inventario.
         </Text>
       </View>
 

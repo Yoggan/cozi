@@ -56,17 +56,29 @@ function AuthScreen() {
 function ProfileGate() {
   const profile = useQuery(api.users.getMe);
 
+  const staffPage = useLocation({
+    select: ({ pathname }) => /^\/(?:support|refund-support)(?:\/|$)/.test(pathname),
+  });
+
   if (profile === undefined) {
     return <Loader />;
   }
 
-  if (!profile || needsOnboarding(profile)) {
-    return <Onboarding profile={profile} />;
-  }
+  const setup = !profile || needsOnboarding(profile);
 
-  return (
+  const content = setup ? (
+    <Onboarding profile={profile} />
+  ) : (
     <ProfileContext.Provider value={profile}>
       <Outlet />
     </ProfileContext.Provider>
+  );
+
+  return staffPage && !setup ? (
+    content
+  ) : (
+    <div className="contents" data-customer>
+      {content}
+    </div>
   );
 }

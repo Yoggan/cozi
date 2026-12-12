@@ -12,6 +12,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { amountGuidance } from "../../shared/transfer-guidance";
+import { formatMxn } from "@/lib/money";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { COZI_DARK_COLORS, COZI_LIGHT_COLORS } from "@/lib/themes";
 
@@ -42,7 +44,7 @@ export function usePaymentTheme() {
     textMuted: dark ? "rgba(255, 255, 255, 0.72)" : muted,
     caption: dark ? "rgba(255, 255, 255, 0.66)" : muted,
     icon: dark ? "rgba(255, 255, 255, 0.75)" : muted,
-    placeholder: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(9, 9, 11, 0.50)",
+    placeholder: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(9, 9, 11, 0.65)",
     fieldFill,
     fieldBorder: dark ? "rgba(255, 255, 255, 0.22)" : "rgba(9, 9, 11, 0.12)",
     fieldFocusFill,
@@ -164,6 +166,7 @@ export function GlassField({
         <TextInput
           {...props}
           accessibilityLabel={label}
+          accessibilityHint={hint}
           multiline={multiline}
           onBlur={() => {
             setFocused(false);
@@ -188,11 +191,23 @@ export function GlassField({
 export function HeroAmount({
   value,
   onChangeText,
+  amountCents,
+  kind,
+  minimumCents,
 }: {
   value: string;
   onChangeText: (value: string) => void;
+  amountCents: number | null;
+  kind: "send" | "request";
+  minimumCents?: number;
 }) {
   const theme = usePaymentTheme();
+
+  const guidance =
+    minimumCents === undefined
+      ? null
+      : amountGuidance({ kind, input: value, cents: amountCents, minimumCents }, formatMxn);
+
   const [valueWidth, setValueWidth] = useState(0);
 
   return (
@@ -201,6 +216,8 @@ export function HeroAmount({
         <Text style={[styles.amountPrefix, { color: theme.text }]}>$</Text>
         <TextInput
           accessibilityLabel="Monto en pesos"
+          accessibilityHint={guidance?.text}
+          testID="transfer-amount"
           value={value}
           onChangeText={(next) => onChangeText(next.replaceAll(/[^\d.,]/g, ""))}
           placeholder="0.00"
@@ -226,6 +243,17 @@ export function HeroAmount({
       >
         <Text style={[styles.mxnLabel, { color: theme.textMuted }]}>MXN</Text>
       </View>
+      {guidance && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.amountHint,
+            { color: guidance.invalid ? theme.dangerText : theme.caption },
+          ]}
+        >
+          {guidance.text}
+        </Text>
+      )}
     </View>
   );
 }
@@ -311,7 +339,7 @@ export function PrimaryPillButton({
       onPressOut={() => {
         scale.value = withTiming(1, PRESS_TIMING);
       }}
-      style={{ opacity: isDisabled && !isSubmitting ? 0.45 : 1 }}
+      style={{ opacity: isDisabled && !isSubmitting ? 0.6 : 1 }}
       testID={testID}
     >
       <Animated.View style={[styles.cta, { backgroundColor: theme.ctaFill }, pressStyle]}>
@@ -353,13 +381,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   label: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "500",
     letterSpacing: 0.1,
   },
   hint: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     paddingHorizontal: 4,
   },
   photoTextShadow: {
@@ -375,7 +403,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   inputField: {
-    height: 52,
+    minHeight: 52,
     alignItems: "center",
   },
   noteField: {
@@ -413,7 +441,14 @@ const styles = StyleSheet.create({
     marginRight: 6,
     includeFontPadding: false,
   },
+  amountHint: {
+    marginTop: 8,
+    textAlign: "center",
+    fontSize: 13,
+    lineHeight: 18,
+  },
   amountInput: {
+    flexShrink: 1,
     fontSize: 54,
     fontWeight: "700",
     letterSpacing: -1.5,
@@ -452,8 +487,8 @@ const styles = StyleSheet.create({
   },
   quickPill: {
     flex: 1,
-    height: 40,
-    borderRadius: 20,
+    minHeight: 48,
+    borderRadius: 24,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -464,7 +499,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   cta: {
-    height: 54,
+    minHeight: 54,
     borderRadius: 27,
     alignItems: "center",
     justifyContent: "center",

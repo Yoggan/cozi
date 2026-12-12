@@ -259,7 +259,7 @@ export function SecurityCodeDialog({
             >
               <Field
                 name="phone"
-                label="Celular a 10 dígitos"
+                label="Celular (10 dígitos)"
                 type="tel"
                 inputMode="numeric"
                 autoComplete="tel-national"
@@ -303,7 +303,7 @@ export function SecurityCodeDialog({
                 autoComplete="one-time-code"
                 pattern="[0-9]{6}"
                 maxLength={6}
-                hint="Viene en el SMS que te acabamos de mandar."
+                aria-describedby={bodyId}
                 required
               />
             </Form>
@@ -311,6 +311,7 @@ export function SecurityCodeDialog({
               type="button"
               variant="ghost"
               size="sm"
+              aria-busy={sending}
               disabled={sending}
               onClick={() => resend(current)}
             >

@@ -192,7 +192,7 @@ export default function ActivityScreen() {
             accessibilityLabel={searchOpen ? "Cerrar búsqueda" : "Buscar movimientos"}
             accessibilityState={{ expanded: searchOpen }}
             onPress={toggleSearch}
-            className="size-11 items-center justify-center rounded-full border"
+            className="size-12 items-center justify-center rounded-full border"
             style={palette.glassStyle}
           >
             {searchOpen ? (
@@ -242,7 +242,7 @@ export default function ActivityScreen() {
                   <Pressable
                     accessibilityLabel="Borrar búsqueda"
                     accessibilityRole="button"
-                    className="size-11 items-center justify-center"
+                    className="size-12 items-center justify-center"
                     onPress={() => {
                       setSearch("");
                       setDebouncedSearch("");
@@ -407,10 +407,6 @@ export default function ActivityScreen() {
             >
               <ActivityRow
                 item={item}
-                iconPalette={{
-                  backgroundColor: palette.accent.softHex,
-                  color: palette.selectedText,
-                }}
                 onPress={() =>
                   router.push({
                     pathname: "/order/[publicId]",

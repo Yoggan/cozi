@@ -2,6 +2,7 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 
+import { conversationPreview, unreadLabel } from "../../../../../shared/conversation";
 import { Avatar, Empty, Loading, Page } from "@/components/cozi";
 import { dateTime } from "@/lib/cozi";
 
@@ -29,16 +30,20 @@ function Messages() {
                   <Avatar name={thread.counterpartName} />
                   <div className="min-w-0">
                     <p className="truncate font-bold">{thread.counterpartName}</p>
-                    <p className="truncate text-sm text-muted-foreground">
-                      {thread.lastMessage?.text ?? thread.business?.name ?? "Conversación de pago"}
+                    {thread.counterpartHandle && (
+                      <p className="text-sm text-muted-foreground">@{thread.counterpartHandle}</p>
+                    )}
+                    <p className="line-clamp-2 text-sm text-muted-foreground">
+                      {conversationPreview(thread)}
                     </p>
                   </div>
                 </div>
-                <div className="shrink-0 text-right text-xs text-muted-foreground">
+                <div className="max-w-[34%] shrink-0 text-right text-xs text-muted-foreground">
                   <p>{dateTime(thread.lastMessageAt)}</p>
                   {thread.unreadCount > 0 && (
                     <p className="mt-1 ml-auto w-fit rounded-full bg-highlight px-2 py-0.5 font-semibold text-highlight-foreground">
-                      {thread.unreadCount} sin leer
+                      <span aria-hidden="true">{thread.unreadCount} sin leer</span>
+                      <span className="sr-only">{unreadLabel(thread.unreadCount)}</span>
                     </p>
                   )}
                 </div>

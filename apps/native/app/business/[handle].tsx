@@ -10,6 +10,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PaymentHeader, PrimaryPillButton, usePaymentTheme } from "@/components/payment-controls";
+import { ProductQuantity } from "@/components/product-quantity";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
@@ -48,11 +49,13 @@ function Badge({ label, tone }: { label: string; tone: BadgeTone }) {
 }
 
 function QuantityControl({
+  name,
   quantity,
   max,
   disabled,
   onChange,
 }: {
+  name: string;
   quantity: number;
   max: number;
   disabled: boolean;
@@ -60,27 +63,24 @@ function QuantityControl({
 }) {
   const theme = usePaymentTheme();
 
-  const pill = {
-    backgroundColor: theme.pillFill,
-    borderColor: theme.pillBorder,
-    borderWidth: 1,
-  };
-
   if (quantity === 0) {
     return (
       <Pressable
-        accessibilityLabel="Agregar producto"
+        accessibilityLabel={`Agregar ${name}`}
+        accessibilityState={{ disabled: disabled || max === 0 }}
         accessibilityRole="button"
         disabled={disabled || max === 0}
         onPress={() => onChange(1)}
         style={({ pressed }) => ({
-          ...pill,
+          backgroundColor: theme.pillFill,
+          borderColor: theme.pillBorder,
+          borderWidth: 1,
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
           paddingHorizontal: 12,
-          height: 34,
-          borderRadius: 17,
+          minHeight: 48,
+          borderRadius: 24,
           opacity: disabled || max === 0 ? 0.4 : pressed ? 0.7 : 1,
         })}
       >
@@ -91,56 +91,13 @@ function QuantityControl({
   }
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-      <Pressable
-        accessibilityLabel="Quitar uno"
-        accessibilityRole="button"
-        disabled={disabled}
-        hitSlop={6}
-        onPress={() => onChange(quantity - 1)}
-        style={({ pressed }) => ({
-          ...pill,
-          width: 32,
-          height: 32,
-          borderRadius: 16,
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
-        })}
-      >
-        <Icon name="remove" size={16} color={theme.text} />
-      </Pressable>
-      <Text
-        style={{
-          minWidth: 26,
-          textAlign: "center",
-          color: theme.text,
-          fontSize: 14,
-          fontWeight: "600",
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {quantity}
-      </Text>
-      <Pressable
-        accessibilityLabel="Agregar uno"
-        accessibilityRole="button"
-        disabled={disabled || quantity >= max}
-        hitSlop={6}
-        onPress={() => onChange(quantity + 1)}
-        style={({ pressed }) => ({
-          ...pill,
-          width: 32,
-          height: 32,
-          borderRadius: 16,
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: disabled || quantity >= max ? 0.4 : pressed ? 0.7 : 1,
-        })}
-      >
-        <Icon name="add" size={16} color={theme.text} />
-      </Pressable>
-    </View>
+    <ProductQuantity
+      name={name}
+      quantity={quantity}
+      disableRemove={disabled}
+      disableAdd={disabled || quantity >= max}
+      onStep={(delta) => onChange(quantity + delta)}
+    />
   );
 }
 
@@ -181,6 +138,8 @@ export default function BusinessProfileScreen() {
           </View>
         </View>
         <Text
+          accessibilityRole="progressbar"
+          accessibilityState={{ busy: true }}
           style={{
             marginTop: 40,
             textAlign: "center",
@@ -188,7 +147,7 @@ export default function BusinessProfileScreen() {
             fontSize: 13,
           }}
         >
-          Cargando negocio...
+          Cargando negocio…
         </Text>
       </View>
     );
@@ -365,6 +324,7 @@ export default function BusinessProfileScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Enviar mensaje al negocio"
+                accessibilityState={{ busy: isOpeningThread, disabled: isOpeningThread }}
                 disabled={isOpeningThread}
                 onPress={handleOpenThread}
                 style={({ pressed }) => ({
@@ -516,6 +476,7 @@ export default function BusinessProfileScreen() {
                         ) : null}
                       </View>
                       <QuantityControl
+                        name={product.name}
                         disabled={!canOrder || soldOut}
                         max={max}
                         onChange={(next) =>
@@ -551,8 +512,8 @@ export default function BusinessProfileScreen() {
                       onPress={() => setTipPercent(percent)}
                       style={({ pressed }) => ({
                         flex: 1,
-                        height: 40,
-                        borderRadius: 20,
+                        minHeight: 48,
+                        borderRadius: 24,
                         borderWidth: 1,
                         alignItems: "center",
                         justifyContent: "center",

@@ -1,3 +1,4 @@
+import { contactLabel } from "../../shared/identity";
 import { Icon } from "@/components/icon";
 import { Pressable, Text, View } from "react-native";
 
@@ -49,8 +50,8 @@ export function ContactSuggestions({
     >
       {matches.map((contact, index) => (
         <Pressable
-          key={contact.contactId}
-          accessibilityLabel={`Usar ${contact.nickname ?? contact.displayName}, @${contact.handle}`}
+          key={contact.handle}
+          accessibilityLabel={`Usar ${contactLabel(contact)}${contact.canReceive ? "" : ", aún no recibe pagos"}`}
           accessibilityRole="button"
           onPress={() => onSelect(contact)}
           style={({ pressed }) => ({
@@ -84,7 +85,7 @@ export function ContactSuggestions({
             <Text numberOfLines={1} style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
               {contact.nickname ?? contact.displayName}
             </Text>
-            <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: 12 }}>
+            <Text numberOfLines={2} style={{ color: theme.textMuted, fontSize: 13 }}>
               @{contact.handle}
               {contact.canReceive ? "" : " · aún no recibe pagos"}
             </Text>

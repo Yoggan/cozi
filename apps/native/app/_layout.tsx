@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { ScopedTheme } from "uniwind";
 
 import { AccountOnboarding } from "@/components/account-onboarding";
 import { ChooseHandle } from "@/components/choose-handle";
@@ -206,14 +207,16 @@ function RootNavigator() {
       <StatusBar style={isLight && !isImmersive ? "dark" : "light"} />
       <AppLockProvider>
         {isAuthenticated && !isRecoveryScreen ? (
-          <AccountsProvider>
-            <AppLockGate>
-              <AccountOnboardingGate>
-                <MobileNotificationRouter />
-                {navigator}
-              </AccountOnboardingGate>
-            </AppLockGate>
-          </AccountsProvider>
+          <ScopedTheme theme={isLight && !isImmersive ? "light" : "dark"}>
+            <AccountsProvider>
+              <AppLockGate>
+                <AccountOnboardingGate>
+                  <MobileNotificationRouter />
+                  {navigator}
+                </AccountOnboardingGate>
+              </AppLockGate>
+            </AccountsProvider>
+          </ScopedTheme>
         ) : (
           navigator
         )}

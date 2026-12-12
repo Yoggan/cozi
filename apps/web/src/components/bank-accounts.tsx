@@ -9,12 +9,7 @@ import { Empty, Field, Form, Loading, field } from "@/components/cozi";
 import { SecurityCodeDialog } from "@/components/security-code-dialog";
 import { dateTime } from "@/lib/cozi";
 
-const bankStatus = {
-  pending: "En validación",
-  verified: "Verificada",
-  rejected: "Rechazada",
-  disabled: "Desactivada",
-};
+import { bankStatus, receivingAccountLabel } from "../../../shared/transfer-guidance";
 
 type Pending =
   | { kind: "link"; accountNumber: string; holderName: string }
@@ -55,7 +50,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
               className={`panel space-y-3 ${account.isActive ? "ring-2 ring-success" : ""}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0 break-words">
                   <p className="font-bold tabular-nums">
                     {account.institution ?? (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
                     {account.accountNumberMasked}
@@ -67,7 +62,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                     account.isActive ? "font-semibold text-success" : "text-muted-foreground"
                   }
                 >
-                  {account.isActive ? "Activa" : bankStatus[account.status]}
+                  {receivingAccountLabel(account)}
                 </p>
               </div>
               {account.isActive && (
@@ -152,6 +147,12 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
           name="accountNumber"
           required
           label={clabe ? "CLABE de 18 dígitos" : "Número de tarjeta de débito"}
+          announceHint
+          hint={
+            clabe
+              ? "Escribe los 18 dígitos seguidos, sin espacios."
+              : "Escribe de 15 a 19 dígitos, sin espacios."
+          }
           inputMode="numeric"
           autoComplete="off"
           pattern={clabe ? "[0-9]{18}" : "[0-9]{15,19}"}

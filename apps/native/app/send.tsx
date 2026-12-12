@@ -1,3 +1,4 @@
+import { MIN_P2P_AMOUNT_CENTS } from "@cozi/backend/convex/lib/p2pAmount";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
@@ -21,7 +22,7 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
+import { parseAmountToCents } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 
 type RecipientLookup = {
@@ -96,7 +97,16 @@ function RecipientBadge({ status }: { status: RecipientStatus }) {
       }}
     >
       <Icon name={status.icon} size={13} color={palette.text} />
-      <Text style={{ color: palette.text, fontSize: 12, fontWeight: "600", letterSpacing: 0.1 }}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={{
+          flexShrink: 1,
+          color: palette.text,
+          fontSize: 13,
+          fontWeight: "600",
+          letterSpacing: 0.1,
+        }}
+      >
         {status.label}
       </Text>
     </View>
@@ -136,15 +146,8 @@ export default function SendScreen() {
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const recipientEligible = recipientLookup?.canReceive === true && !recipientLookup.isSelf;
-  const minimumCents = recipientLookup?.sendMinimumCents ?? 1000;
+  const minimumCents = recipientLookup?.sendMinimumCents ?? MIN_P2P_AMOUNT_CENTS;
   const amountBelowMinimum = amountCents !== null && amountCents < minimumCents;
-  const invalidAmount = amountText.trim() !== "" && amountCents === null;
-
-  const amountHint = invalidAmount
-    ? "Ingresa un monto válido, por ejemplo 10.50."
-    : amountBelowMinimum
-      ? `Ingresa al menos ${formatMxn(minimumCents)} MXN para continuar.`
-      : `Envío mínimo: ${formatMxn(minimumCents)} MXN`;
 
   const canSubmit =
     recipientEligible && amountCents !== null && !amountBelowMinimum && !isSubmitting;
@@ -283,8 +286,9 @@ export default function SendScreen() {
                     </View>
                   ) : recipientLookup && !recipientLookup.isSelf ? (
                     <Pressable
-                      accessibilityLabel="Guardar contacto"
                       accessibilityRole="button"
+                      accessibilityState={{ busy: isSavingContact, disabled: isSavingContact }}
+                      accessibilityLabel="Guardar contacto"
                       disabled={isSavingContact}
                       onPress={handleSaveContact}
                       style={({ pressed }) => ({
@@ -302,7 +306,7 @@ export default function SendScreen() {
                     >
                       <Icon name="bookmark-outline" size={13} color={theme.textMuted} />
                       <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>
-                        {isSavingContact ? "Guardando..." : "Guardar"}
+                        {isSavingContact ? "Guardando…" : "Guardar"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -310,19 +314,13 @@ export default function SendScreen() {
               ) : null}
             </View>
 
-            <HeroAmount value={amountText} onChangeText={setAmountText} />
-            {recipientEligible ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={{
-                  color: invalidAmount || amountBelowMinimum ? theme.dangerText : theme.caption,
-                  textAlign: "center",
-                  fontSize: 13,
-                }}
-              >
-                {amountHint}
-              </Text>
-            ) : null}
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              kind="send"
+              amountCents={amountCents}
+              minimumCents={recipientEligible ? minimumCents : undefined}
+            />
             <QuickAmountPicker
               amountCents={amountCents}
               onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}

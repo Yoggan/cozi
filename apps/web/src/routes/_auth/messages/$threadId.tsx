@@ -10,8 +10,8 @@ import { BellSimpleIcon, BellSimpleSlashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 import { Empty, Form, Loading, Page, field } from "@/components/cozi";
-import { dateTime, errorMessage, money, paid } from "@/lib/cozi";
-import { paymentBubbleText } from "../../../../../shared/payment-bubble";
+import { dateTime, errorMessage, money } from "@/lib/cozi";
+import { personalPaymentText } from "../../../../../shared/payment-bubble";
 
 export const Route = createFileRoute("/_auth/messages/$threadId")({ component: Thread });
 
@@ -187,7 +187,7 @@ function Thread() {
           }}
           aria-label="Conversación"
           tabIndex={0}
-          className="grid max-h-[55svh] gap-2 overflow-y-auto p-1"
+          className="grid max-h-[55svh] min-w-0 grid-cols-1 gap-2 overflow-y-auto p-1"
         >
           {thread.timeline.length === 0 && (
             <li className="py-8 text-center text-sm text-muted-foreground">Aún no hay mensajes.</li>
@@ -243,6 +243,7 @@ function Thread() {
             <label className="field">
               Mensaje
               <textarea
+                placeholder="Escribe un mensaje"
                 name="message"
                 className="field-control"
                 rows={2}
@@ -268,7 +269,7 @@ type ThreadOrder = NonNullable<
 >;
 
 function PaymentBubble({ order }: { order: ThreadOrder }) {
-  const bubble = paymentBubbleText(order);
+  const bubble = personalPaymentText(order);
 
   return (
     <li className={order.fromViewer ? "justify-self-end" : "justify-self-start"}>
@@ -276,20 +277,20 @@ function PaymentBubble({ order }: { order: ThreadOrder }) {
         to="/order/$publicId"
         params={{ publicId: order.publicId }}
         aria-label={`${bubble.title} de ${money(order.amountCents)}, ${order.concept}, ${bubble.status}. Ver detalle`}
-        className="grid w-64 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
+        className="grid w-64 max-w-full grid-cols-1 gap-3 rounded-3xl border bg-muted px-5 py-4 text-center"
       >
         <span className="text-left text-xs font-semibold text-muted-foreground">
           {bubble.title}
         </span>
         <span
           className={`text-4xl font-bold tabular-nums tracking-tight ${
-            paid(order.status) && bubble.viewerReceives ? "text-success" : ""
+            bubble.received ? "text-success" : ""
           }`}
         >
           {money(order.amountCents)}
         </span>
         <span className="grid">
-          <span className="truncate text-sm">{order.concept}</span>
+          <span className="line-clamp-2 break-words text-sm">{order.concept}</span>
           <span className="text-xs text-muted-foreground">
             {bubble.status} · {dateTime(order.createdAt)}
           </span>

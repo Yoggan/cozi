@@ -7,7 +7,7 @@ sharing ports, data, or a device.
 ```sh
 pnpm install
 pnpm dev:apk      # once per machine, and again when native deps or app.config.ts change
-pnpm dev:wt       # flags: --no-emulator, --headless, --no-launch, --seed
+pnpm dev:wt       # flags: --no-emulator, --headless, --no-launch, --seed, --seed-ux
 ```
 
 Use a locally installed Convex backend. The launcher uses the binary in Convex's cache or the one
@@ -72,3 +72,26 @@ Metro. On a 32 GB machine plan on two emulators at a time. Pass `--headless` (or
 
 Pass `--no-launch` to install the APK and set up the port forwards, then open the printed
 app link from a device manager.
+
+## Signed-in Android tests
+
+Use a dedicated worktree emulator with a fresh or unchanged mock account. The tests sign out the
+current dev client session and switch between test users. Start the local stack with
+`pnpm dev:wt --seed-ux` and wait for its emulator and Metro to finish loading.
+
+This flag keeps Ana's pending $250 request to Beto available and adds
+`negocio@cozi.test` with the same password, Café de la Plaza, and a two-item $90 counter
+order. It reuses matching drafts on later runs. Regular launches keep the original seed.
+
+Use the emulator serial printed by that worktree. For example, in a second PowerShell terminal
+for slot 1, run
+
+```powershell
+$env:COZI_UX_DEVICE="emulator-5556"
+pnpm exec e2e run --config e2e.ux.config.ts --action-timeout 12000 --assertion-timeout 7000 --video off --trace off
+```
+
+The default package is `com.anonymous.cozi`. Set `COZI_UX_PACKAGE` only for a custom development
+build. The runner checks the worktree device and mock configuration before interacting with the
+app. The four journeys check Enviar and Cobrar, activity and conversations, profile and settings,
+and Business orders. They stop before submitting payments, messages or bank details.

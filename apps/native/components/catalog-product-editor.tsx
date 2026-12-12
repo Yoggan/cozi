@@ -287,6 +287,7 @@ export function CatalogProductEditor({
             <TextField>
               <Label>Nombre del producto</Label>
               <Input
+                accessibilityLabel="Nombre del producto"
                 value={name}
                 onChangeText={setName}
                 placeholder="Ej. Café americano"
@@ -297,6 +298,7 @@ export function CatalogProductEditor({
             <TextField>
               <Label>Precio (MXN)</Label>
               <Input
+                accessibilityLabel="Precio (MXN)"
                 value={price}
                 onChangeText={setPrice}
                 placeholder="45.00"
@@ -306,12 +308,18 @@ export function CatalogProductEditor({
 
             <TextField>
               <Label>Categoría</Label>
-              <Input value={category} onChangeText={setCategory} placeholder="Ej. Bebidas" />
+              <Input
+                accessibilityLabel="Categoría"
+                value={category}
+                onChangeText={setCategory}
+                placeholder="Ej. Bebidas"
+              />
             </TextField>
 
             <TextField>
               <Label>Descripción</Label>
               <Input
+                accessibilityLabel="Descripción"
                 value={description}
                 onChangeText={setDescription}
                 placeholder="Opcional"
@@ -322,9 +330,11 @@ export function CatalogProductEditor({
             <TextField>
               <Label>Inventario</Label>
               <Input
+                accessibilityLabel="Inventario"
                 value={stock}
                 onChangeText={setStock}
-                placeholder="Opcional; déjalo vacío para no controlarlo"
+                placeholder="Sin límite"
+                accessibilityHint="Déjalo vacío para vender sin límite de inventario."
                 keyboardType="number-pad"
               />
             </TextField>
@@ -386,7 +396,14 @@ export function CatalogProductEditor({
               {formError}
             </Text>
           ) : null}
-          <Button isDisabled={formBusy} onPress={handleSave}>
+          <Button
+            accessibilityLabel={
+              isSaving ? "Guardando producto" : editingId ? "Guardar producto" : "Agregar producto"
+            }
+            accessibilityState={{ busy: isSaving }}
+            isDisabled={formBusy}
+            onPress={handleSave}
+          >
             {isSaving ? (
               <Spinner size="sm" color="default" />
             ) : (

@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
+import { conversationPreview, unreadLabel } from "../../../shared/conversation";
 import { formatMxn } from "@/lib/money";
 
 const FILTERS = [
@@ -56,6 +57,7 @@ export default function MessagesScreen() {
     >
       <View className="pb-4 pt-4">
         <Text
+          accessibilityRole="header"
           className="text-2xl font-semibold tracking-tight text-foreground"
           style={isImmersive ? { color: "#FFFFFF" } : undefined}
         >
@@ -93,7 +95,13 @@ export default function MessagesScreen() {
       >
         {threads === undefined ? (
           <View className="py-10">
-            <Text className="text-center text-sm text-muted">Cargando conversaciones...</Text>
+            <Text
+              accessibilityRole="progressbar"
+              accessibilityState={{ busy: true }}
+              className="text-center text-sm text-muted"
+            >
+              Cargando conversaciones…
+            </Text>
           </View>
         ) : threads.length === 0 ? (
           <View className="items-center py-14">
@@ -119,13 +127,13 @@ export default function MessagesScreen() {
           visibleThreads.map((thread, index) => {
             const context = thread.order?.isBusinessOrder
               ? `${thread.order.concept} · ${formatMxn(thread.order.amountCents)}`
-              : thread.business
-                ? thread.business.name
-                : "Conversación";
+              : null;
 
-            const counterpart = thread.counterpartHandle
-              ? `@${thread.counterpartHandle}`
-              : thread.counterpartName;
+            const handle = thread.counterpartHandle ? `@${thread.counterpartHandle}` : null;
+            const detail = [handle, context].filter(Boolean).join(" · ");
+            const preview = conversationPreview(thread);
+            const date = formatThreadDate(thread.lastMessageAt);
+            const unread = thread.unreadCount > 0 ? unreadLabel(thread.unreadCount) : null;
 
             return (
               <Animated.View
@@ -136,6 +144,9 @@ export default function MessagesScreen() {
               >
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel={[thread.counterpartName, detail, unread, preview, date]
+                    .filter(Boolean)
+                    .join(", ")}
                   onPress={() =>
                     router.push({
                       pathname: "/messages/[threadId]",
@@ -160,29 +171,32 @@ export default function MessagesScreen() {
                       >
                         {thread.counterpartName}
                       </Text>
-                      <Text className="text-xs text-muted">
-                        {formatThreadDate(thread.lastMessageAt)}
-                      </Text>
+                      <Text className="text-xs text-muted">{date}</Text>
                     </View>
-                    <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-                      {counterpart} · {context}
-                    </Text>
+                    {detail ? (
+                      <Text
+                        className="mt-0.5 text-[13px] text-muted tabular-nums"
+                        numberOfLines={2}
+                      >
+                        {detail}
+                      </Text>
+                    ) : null}
                     <Text
-                      className={`mt-0.5 text-xs ${
+                      className={`mt-0.5 text-sm ${
                         thread.unreadCount > 0 ? "font-semibold text-foreground" : "text-muted"
                       }`}
                       numberOfLines={1}
                     >
-                      {thread.lastMessage?.text ?? "Sin mensajes aún"}
+                      {preview}
                     </Text>
                   </View>
 
                   {thread.unreadCount > 0 ? (
                     <View
-                      className="h-5 items-center justify-center rounded-full bg-success px-1.5"
+                      className="h-5 items-center justify-center rounded-full bg-accent px-1.5"
                       style={{ minWidth: 20 }}
                     >
-                      <Text className="text-xs font-bold text-success-foreground">
+                      <Text className="text-xs font-bold text-accent-foreground tabular-nums">
                         {thread.unreadCount > 9 ? "9+" : thread.unreadCount}
                       </Text>
                     </View>

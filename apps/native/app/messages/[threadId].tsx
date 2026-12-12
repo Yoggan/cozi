@@ -17,7 +17,7 @@ import { authClient } from "@/lib/auth-client";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 
-import { paymentBubbleText } from "../../../shared/payment-bubble";
+import { personalPaymentText } from "../../../shared/payment-bubble";
 
 function formatMessageTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString("es-MX", {
@@ -256,7 +256,7 @@ export default function ConversationScreen() {
               <Pressable
                 accessibilityRole="button"
                 disabled={isSavingMute}
-                className="min-h-11 justify-center"
+                className="min-h-12 justify-center"
                 onPress={() => void toggleMute()}
               >
                 <Text className="text-sm font-medium text-foreground">
@@ -270,7 +270,7 @@ export default function ConversationScreen() {
                   accessibilityRole="button"
                   disabled={isModerating}
                   onPress={confirmBlock}
-                  className="min-h-11 justify-center"
+                  className="min-h-12 justify-center"
                 >
                   <Text className="text-sm font-medium text-foreground">{blockLabel}</Text>
                 </Pressable>
@@ -289,7 +289,7 @@ export default function ConversationScreen() {
                     accessibilityRole="button"
                     disabled={isModerating}
                     onPress={confirmReport}
-                    className="min-h-11 justify-center"
+                    className="min-h-12 justify-center"
                   >
                     <Text className="text-sm font-medium text-foreground">
                       Reportar conversación
@@ -402,7 +402,7 @@ export default function ConversationScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={jumpToLatest}
-          className="min-h-11 self-center justify-center px-4"
+          className="min-h-12 self-center justify-center px-4"
         >
           <Text className="text-sm font-semibold text-foreground">Ver lo nuevo</Text>
         </Pressable>
@@ -415,6 +415,7 @@ export default function ConversationScreen() {
         >
           <TextInput
             accessibilityLabel="Mensaje"
+            accessibilityHint="Escribe hasta 1,000 caracteres."
             value={draft}
             onChangeText={setDraft}
             placeholder="Escribe un mensaje"
@@ -424,16 +425,16 @@ export default function ConversationScreen() {
             underlineColorAndroid="transparent"
             multiline
             maxLength={1000}
-            className="min-h-11 flex-1 rounded-3xl bg-surface px-4 py-3 text-sm text-foreground"
+            className="min-h-12 flex-1 rounded-3xl bg-surface px-4 py-3 text-base text-foreground"
             style={{ maxHeight: 112, color: isImmersive ? "#FFFFFF" : undefined }}
           />
           <Pressable
-            accessibilityLabel="Enviar mensaje"
+            accessibilityLabel={isSending ? "Enviando mensaje…" : "Enviar mensaje"}
             accessibilityRole="button"
             accessibilityState={{ disabled: !canSend, busy: isSending }}
             disabled={!canSend}
             onPress={handleSend}
-            className={`h-11 w-11 items-center justify-center rounded-full ${
+            className={`h-12 w-12 items-center justify-center rounded-full ${
               canSend ? "bg-success" : "bg-surface-secondary"
             }`}
           >
@@ -469,7 +470,7 @@ function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => 
   const success = useThemeColor("success");
   const foreground = useThemeColor("foreground");
   const isPaid = order.status === "paid" || order.status === "fulfilled";
-  const { title, status: statusLabel, viewerReceives } = paymentBubbleText(order);
+  const { title, status: statusLabel, received } = personalPaymentText(order);
 
   return (
     <View className={order.fromViewer ? "items-end" : "items-start"}>
@@ -492,7 +493,7 @@ function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => 
         <Text
           className="text-center text-4xl font-bold"
           style={{
-            color: isPaid && viewerReceives ? success : foreground,
+            color: received ? success : foreground,
             fontVariant: ["tabular-nums"],
             letterSpacing: -1,
           }}
@@ -506,7 +507,9 @@ function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => 
             {order.concept}
           </Text>
           <View className="flex-row items-center gap-1">
-            {isPaid ? <Icon name="checkmark-circle" size={12} color={success} /> : null}
+            {isPaid ? (
+              <Icon name="checkmark-circle" size={12} color={received ? success : muted} />
+            ) : null}
             <Text className="text-xs text-muted">{statusLabel}</Text>
           </View>
         </View>

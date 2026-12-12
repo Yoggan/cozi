@@ -1,5 +1,5 @@
+import { receivingAccountLabel } from "../../shared/transfer-guidance";
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { BankAccountStatus } from "@cozi/backend/convex/schema";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { Button, Chip, cn, Text, useThemeColor, useToast } from "heroui-native";
@@ -21,13 +21,6 @@ import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useMobileNotifications } from "@/contexts/mobile-notifications-context";
 import { useProfile } from "@/contexts/profile-context";
-
-const STATUS_LABELS: Record<BankAccountStatus, string> = {
-  pending: "En revisión",
-  verified: "Verificada",
-  rejected: "Rechazada",
-  disabled: "Deshabilitada",
-};
 
 export default function ProfileScreen() {
   const { signOut: handleSignOut } = useMobileNotifications();
@@ -58,6 +51,8 @@ export default function ProfileScreen() {
       <View className="flex-row items-center justify-between pb-6 pt-4">
         <View className="flex-row items-center gap-3">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
             onPress={() => router.back()}
             hitSlop={10}
             className="h-10 w-10 items-center justify-center rounded-full bg-surface"
@@ -105,6 +100,8 @@ export default function ProfileScreen() {
         </View>
         <Button
           size="sm"
+          className="min-h-12"
+          accessibilityLabel="Editar perfil"
           testID="profile-edit"
           variant="secondary"
           onPress={() => router.push("/edit-profile")}
@@ -123,6 +120,8 @@ export default function ProfileScreen() {
 
       <Animated.View entering={FadeInDown.duration(220).delay(30)}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cuentas, Cambiar de cuenta"
           onPress={() => router.push("/accounts")}
           className={cn(
             "mt-4 flex-row items-center gap-3 rounded-2xl p-4",
@@ -145,6 +144,7 @@ export default function ProfileScreen() {
 
       <Animated.View entering={FadeInDown.duration(220).delay(40)}>
         <Pressable
+          accessibilityRole="button"
           onPress={() => router.push("/theme-preview")}
           className={cn(
             "mt-4 flex-row items-center gap-3 rounded-2xl p-4",
@@ -169,7 +169,9 @@ export default function ProfileScreen() {
               Apariencia y temas
             </Text>
             <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-              {backdrop ? `${preset.name} · ${backdrop.name}` : preset.name}
+              {backdrop && backdrop.name !== preset.name
+                ? `${preset.name} · ${backdrop.name}`
+                : preset.name}
             </Text>
           </View>
           <View
@@ -186,6 +188,7 @@ export default function ProfileScreen() {
 
       <Animated.View entering={FadeInDown.duration(220).delay(60)}>
         <Pressable
+          accessibilityRole="button"
           onPress={() => router.push("/security")}
           className={cn(
             "mt-3 flex-row items-center gap-3 rounded-2xl p-4",
@@ -219,6 +222,7 @@ export default function ProfileScreen() {
 
       <Animated.View entering={FadeInDown.duration(220).delay(65)}>
         <Pressable
+          accessibilityRole="button"
           onPress={() => setShowSecuritySheet(true)}
           className={cn(
             "mt-3 flex-row items-center gap-3 rounded-2xl p-4",
@@ -244,7 +248,9 @@ export default function ProfileScreen() {
               Teléfono de seguridad
             </Text>
             <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-              {securityPhone?.maskedPhone ?? "Agrégalo para proteger tus cobros"}
+              {securityPhone === undefined
+                ? "Consultando teléfono…"
+                : (securityPhone?.maskedPhone ?? "Agrégalo para proteger tus cobros")}
             </Text>
           </View>
           <Icon name="chevron-forward" size={18} color={iconMuted} />
@@ -254,6 +260,7 @@ export default function ProfileScreen() {
       {profile.accountType === "personal" ? (
         <Animated.View entering={FadeInDown.duration(220).delay(70)}>
           <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/contacts")}
             className={cn(
               "mt-3 flex-row items-center gap-3 rounded-2xl p-4",
@@ -289,6 +296,7 @@ export default function ProfileScreen() {
       {profile.business ? (
         <Animated.View entering={FadeInDown.duration(220).delay(75)}>
           <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/business")}
             className={cn(
               "mt-3 flex-row items-center gap-3 rounded-2xl p-4",
@@ -328,7 +336,7 @@ export default function ProfileScreen() {
           entering={FadeInDown.duration(220).delay(80)}
           className="mt-6 flex-row items-center justify-between"
         >
-          <View>
+          <View className="flex-1 pe-2">
             <Text className="text-lg font-semibold text-foreground" style={textPrimary}>
               Cuentas para recibir
             </Text>
@@ -336,7 +344,16 @@ export default function ProfileScreen() {
               Tu CLABE solo se comparte con Pey.
             </Text>
           </View>
-          <Button size="sm" variant="secondary" onPress={() => setShowForm((value) => !value)}>
+          <Button
+            className="min-h-12"
+            accessibilityLabel={
+              showForm ? "Cerrar formulario de cuenta bancaria" : "Agregar cuenta bancaria"
+            }
+            accessibilityState={{ expanded: showForm }}
+            size="sm"
+            variant="secondary"
+            onPress={() => setShowForm((value) => !value)}
+          >
             <Button.Label>{showForm ? "Cerrar" : "Agregar"}</Button.Label>
           </Button>
         </Animated.View>
@@ -375,9 +392,15 @@ export default function ProfileScreen() {
           style={glass}
         >
           {accounts === undefined ? (
-            <View className="py-6">
+            <View
+              className="py-6"
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Cargando cuentas"
+              accessibilityState={{ busy: true }}
+            >
               <Text className="text-center text-sm text-muted" style={textSecondary}>
-                Cargando cuentas...
+                Cargando cuentas…
               </Text>
             </View>
           ) : accounts.length === 0 ? (
@@ -387,13 +410,14 @@ export default function ProfileScreen() {
                 Sin cuentas todavía
               </Text>
               <Text className="mt-1 text-center text-xs text-muted" style={textSecondary}>
-                Agrega una CLABE para recibir pagos.
+                Agrega una CLABE o tarjeta de débito para recibir pagos.
               </Text>
             </View>
           ) : (
             accounts.map((account, index) => (
               <View key={account._id} className={index > 0 ? "border-t border-border" : undefined}>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() =>
                     router.push({
                       pathname: "/bank-account-status",
@@ -433,15 +457,14 @@ export default function ProfileScreen() {
                             : "default"
                     }
                   >
-                    <Chip.Label>
-                      {account.isActive ? "Activa" : STATUS_LABELS[account.status]}
-                    </Chip.Label>
+                    <Chip.Label>{receivingAccountLabel(account)}</Chip.Label>
                   </Chip>
                   <Icon name="chevron-forward" size={16} color={iconMuted} />
                 </Pressable>
 
                 {account.status === "pending" ? (
                   <Pressable
+                    accessibilityRole="button"
                     onPress={() =>
                       router.push({
                         pathname: "/bank-account-status",
@@ -463,9 +486,10 @@ export default function ProfileScreen() {
       ) : null}
 
       <Pressable
+        accessibilityRole="button"
         onPress={handleSignOut}
         className={cn(
-          "mt-6 flex-row items-center justify-center gap-2 rounded-2xl py-3",
+          "mt-6 min-h-12 flex-row items-center justify-center gap-2 rounded-2xl py-3",
           !isImmersive && "bg-surface",
         )}
         style={glass}

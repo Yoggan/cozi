@@ -179,14 +179,27 @@ export default function EditProfileScreen() {
             />
 
             <View style={{ flexDirection: "row", alignItems: "center", gap: 20 }}>
-              <Pressable disabled={isUploadingPhoto} hitSlop={8} onPress={handlePickPhoto}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ busy: isUploadingPhoto, disabled: isUploadingPhoto }}
+                disabled={isUploadingPhoto}
+                style={{ minHeight: 48, justifyContent: "center" }}
+                onPress={handlePickPhoto}
+              >
                 <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
                   {isUploadingPhoto ? "Subiendo…" : avatarUrl ? "Cambiar foto" : "Subir foto"}
                 </Text>
               </Pressable>
 
               {avatarUrl ? (
-                <Pressable disabled={isUploadingPhoto} hitSlop={8} onPress={handleRemovePhoto}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: isUploadingPhoto, disabled: isUploadingPhoto }}
+                  disabled={isUploadingPhoto}
+                  style={{ minHeight: 48, justifyContent: "center" }}
+                  accessibilityLabel="Quitar foto de perfil"
+                  onPress={handleRemovePhoto}
+                >
                   <Text style={{ color: theme.caption, fontSize: 14 }}>Quitar</Text>
                 </Pressable>
               ) : null}

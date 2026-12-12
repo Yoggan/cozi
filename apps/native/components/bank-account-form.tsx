@@ -1,35 +1,13 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
+import { Button, Spinner, useToast } from "heroui-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
 
+import { BankAccountFields } from "@/components/bank-account-fields";
+import type { AccountType } from "@/components/bank-account-fields";
 import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useProfile } from "@/contexts/profile-context";
-
-type AccountType = "clabe" | "card";
-
-function TypeButton({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      className={`flex-1 items-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
-    >
-      <Text className={`text-sm font-medium ${active ? "text-foreground" : "text-muted"}`}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 /** Vincula una CLABE o tarjeta personal en Pey. */
 export function BankAccountForm({
@@ -82,42 +60,22 @@ export function BankAccountForm({
 
   return (
     <>
-      <View className="flex-row rounded-xl bg-surface-secondary p-1">
-        <TypeButton
-          active={accountType === "clabe"}
-          label="CLABE"
-          onPress={() => setAccountType("clabe")}
-        />
-        <TypeButton
-          active={accountType === "card"}
-          label="Tarjeta"
-          onPress={() => setAccountType("card")}
-        />
-      </View>
+      <BankAccountFields
+        accountType={accountType}
+        setAccountType={setAccountType}
+        accountNumber={accountNumber}
+        setAccountNumber={setAccountNumber}
+        holderName={holderName}
+        setHolderName={setHolderName}
+      />
 
-      <TextField>
-        <Label>{accountType === "clabe" ? "CLABE (18 dígitos)" : "Número de tarjeta"}</Label>
-        <Input
-          value={accountNumber}
-          onChangeText={setAccountNumber}
-          placeholder={accountType === "clabe" ? "012180000000000000" : "4111 1111 1111 1111"}
-          keyboardType="number-pad"
-          autoCapitalize="none"
-          testID="bank-account-number"
-        />
-      </TextField>
-
-      <TextField>
-        <Label>Nombre del titular</Label>
-        <Input
-          value={holderName}
-          onChangeText={setHolderName}
-          autoCapitalize="words"
-          testID="bank-account-holder"
-        />
-      </TextField>
-
-      <Button onPress={handleLink} isDisabled={isLinking} testID="bank-account-submit">
+      <Button
+        accessibilityLabel={isLinking ? "Vinculando cuenta" : "Vincular cuenta"}
+        accessibilityState={{ busy: isLinking }}
+        onPress={handleLink}
+        isDisabled={isLinking}
+        testID="bank-account-submit"
+      >
         {isLinking ? (
           <Spinner size="sm" color="default" />
         ) : (

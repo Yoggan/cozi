@@ -15,7 +15,9 @@ import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
 import { centsFromInput, dateTime, orderLabels, paid, payable } from "@/lib/cozi";
-import { orderActivity, refundStatus } from "../../../../../shared/refund-order";
+import { personalPaymentText } from "../../../../../shared/payment-bubble";
+import { sellerOrderLabels, orderCustomerName } from "../../../../../shared/business-orders";
+import { orderActivity, refundOutcome } from "../../../../../shared/refund-order";
 
 export const Route = createFileRoute("/_auth/order/$publicId")({ component: OrderPage });
 
@@ -71,6 +73,12 @@ function OrderDetail({
   const settled = paid(status);
   const incoming = order.direction === "in";
   const business = order.business;
+  const refund = refundOutcome(order.financialStatus);
+
+  const payment =
+    order.p2pKind &&
+    personalPaymentText({ kind: order.p2pKind, direction: order.direction, status });
+
   const settlementException = order.settlementException;
 
   const counterpartLabel = order.counterpart.handle
@@ -91,15 +99,13 @@ function OrderDetail({
             <div className="min-w-0 space-y-1">
               <h2 className="break-words text-xl font-semibold">Pedido {order.publicId}</h2>
               <p className="text-sm text-muted-foreground">
-                {business.name} · {counterpartLabel}
+                {business.name} ·{" "}
+                {incoming ? orderCustomerName(order.customer, order.channel) : counterpartLabel}
               </p>
-              <p className="text-sm">{orderLabels[status]}</p>
-              {order.financialStatus === "refund_sent" && (
-                <p className="text-sm">{refundStatus.sent}</p>
-              )}
-              {order.financialStatus === "refunded" && (
-                <p className="text-sm">{refundStatus.refunded}</p>
-              )}
+              <p className="text-sm">
+                {incoming ? sellerOrderLabels[status] : orderLabels[status]}
+              </p>
+              {refund && <p className="text-sm">{refund}</p>}
             </div>
             <div>
               <p className="text-sm text-muted-foreground">
@@ -127,16 +133,16 @@ function OrderDetail({
         </article>
       ) : (
         <div className="panel space-y-2 text-center">
-          <p className="text-sm font-semibold text-muted-foreground">{orderLabels[status]}</p>
+          <p className="text-sm font-semibold text-muted-foreground">
+            {payment ? `${payment.title} · ${payment.status}` : orderLabels[status]}
+          </p>
           <Amount
             cents={order.totalCents}
-            className={`block text-5xl ${settled && incoming ? "text-success" : ""}`}
+            className={`block text-[clamp(1.75rem,8.5vw,3rem)] ${settled && incoming ? "text-success" : ""}`}
           />
           <p className="text-sm text-muted-foreground">MXN</p>
           <p className="break-words">{order.note ?? order.items[0]?.name ?? "Pago Cozi"}</p>
-          <p className="text-sm text-muted-foreground">
-            {order.counterpart.handle ? `@${order.counterpart.handle}` : order.counterpart.name}
-          </p>
+          <p className="text-sm text-muted-foreground">{counterpartLabel}</p>
           <p className="text-sm text-muted-foreground">
             {dateTime(order.paidAt ?? order.createdAt)}
           </p>

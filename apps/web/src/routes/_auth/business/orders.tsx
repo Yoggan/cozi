@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { BusinessOrderList } from "@/components/business-order-list";
 import { Empty, Page } from "@/components/cozi";
-import { orderLabels } from "@/lib/cozi";
+import { sellerOrderLabels } from "../../../../../shared/business-orders";
 import { useProfile } from "@/lib/profile";
 
 export const Route = createFileRoute("/_auth/business/orders")({ component: Orders });
@@ -36,7 +36,7 @@ function Orders() {
               >
                 <option value="">Todos</option>
                 {refundAccess?.enabled && <option value="refund_action">Acción necesaria</option>}
-                {Object.entries(orderLabels).map(([value, label]) => (
+                {Object.entries(sellerOrderLabels).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
@@ -61,6 +61,6 @@ function Orders() {
   );
 }
 
-function isOrderStatus(value: string): value is keyof typeof orderLabels {
-  return Object.hasOwn(orderLabels, value);
+function isOrderStatus(value: string): value is keyof typeof sellerOrderLabels {
+  return Object.hasOwn(sellerOrderLabels, value);
 }

@@ -38,7 +38,7 @@ function GlassSwitch({
   disabled?: boolean;
   onChange: (next: boolean) => void;
 }) {
-  const { accent, isLight } = useAppTheme();
+  const { accent, isLight, isImmersive } = useAppTheme();
   const progress = useSharedValue(value ? 1 : 0);
 
   useEffect(() => {
@@ -52,6 +52,7 @@ function GlassSwitch({
   return (
     <Pressable
       accessibilityRole="switch"
+      accessibilityLabel="Desbloqueo biométrico"
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
       hitSlop={8}
@@ -62,8 +63,9 @@ function GlassSwitch({
         value
           ? { backgroundColor: accent.hex, borderColor: "transparent" }
           : {
-              backgroundColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)",
-              borderColor: isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.18)",
+              backgroundColor:
+                isLight && !isImmersive ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)",
+              borderColor: isLight && !isImmersive ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.18)",
             },
       ]}
     >
@@ -217,7 +219,7 @@ export default function SecurityScreen() {
   }
 
   const biometricNote = !biometricAvailable
-    ? "Requiere recompilar el cliente nativo con biometría"
+    ? "La biometría no está disponible en este dispositivo."
     : !isEnabled
       ? "Configura un PIN primero"
       : biometricEnabled

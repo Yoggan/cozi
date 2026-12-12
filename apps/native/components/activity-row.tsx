@@ -1,30 +1,16 @@
+import type { api } from "@cozi/backend/convex/_generated/api";
+import { effectiveOrderStatus } from "@cozi/backend/convex/lib/expiry";
+import type { FunctionReturnType } from "convex/server";
 import { Icon } from "@/components/icon";
 import { Text, useThemeColor } from "heroui-native";
 import { Pressable, View } from "react-native";
 
 import { formatMxn } from "@/lib/money";
 
-export type ActivityItem = {
-  publicId: string;
-  amountCents: number;
-  note: string;
-  status: string;
-  kind: "send" | "request";
-  direction: "in" | "out";
-  counterpartName: string;
-  counterpartHandle: string | null;
-  createdAt: number;
-  expiresAt: number | null;
-};
+import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
+import { personalPaymentText } from "../../shared/payment-bubble";
 
-const STATUS_LABELS = new Map([
-  ["draft", "Pendiente"],
-  ["awaiting_payment", "Esperando pago"],
-  ["paid", "Pagado"],
-  ["fulfilled", "Completado"],
-  ["cancelled", "Cancelado"],
-  ["expired", "Expirado"],
-]);
+export type ActivityItem = FunctionReturnType<typeof api.p2p.listActivity>[number];
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString("es-MX", {
@@ -42,86 +28,68 @@ function formatDateTime(timestamp: number): string {
   });
 }
 
-function effectiveStatus(item: ActivityItem): string {
-  if (
-    (item.status === "draft" || item.status === "awaiting_payment") &&
-    item.expiresAt !== null &&
-    item.expiresAt > 0 &&
-    item.expiresAt <= Date.now()
-  ) {
-    return "expired";
-  }
-
-  return item.status;
-}
-
-function activityVerb(item: ActivityItem, status: string): string {
+function activityDisplay(item: ActivityItem, now = Date.now()) {
+  const status = effectiveOrderStatus(item.status, item.expiresAt, now);
+  const payment = personalPaymentText({ kind: item.kind, direction: item.direction, status });
   const pending = status === "draft" || status === "awaiting_payment";
-
-  if (item.kind === "request") {
-    return item.direction === "in" ? "Cobro" : "Pago";
-  }
-
-  if (item.direction === "in") {
-    return pending ? "Te quiere enviar" : "Te envió";
-  }
-
-  return "Enviaste";
-}
-
-export function ActivityRow({
-  item,
-  onPress,
-  iconPalette,
-}: {
-  item: ActivityItem;
-  onPress?: () => void;
-  iconPalette?: { backgroundColor: string; color: string };
-}) {
-  const success = useThemeColor("success");
-  const muted = useThemeColor("muted");
-  const incoming = item.direction === "in";
-  const counterpart = item.counterpartHandle ? `@${item.counterpartHandle}` : item.counterpartName;
-  const status = effectiveStatus(item);
-  const pending = status === "draft" || status === "awaiting_payment";
-  const verb = activityVerb(item, status);
 
   const dateLabel =
     pending || status === "expired"
-      ? item.expiresAt !== null && item.expiresAt > 0
+      ? item.expiresAt > 0
         ? `${status === "expired" ? "Venció" : "Vence"} ${formatDateTime(item.expiresAt)}`
         : "Sin vencimiento"
       : formatDate(item.createdAt);
 
+  return { payment, dateLabel };
+}
+
+export function ActivityRow({ item, onPress }: { item: ActivityItem; onPress: () => void }) {
+  const palette = useCoziGlassPalette();
+  const success = useThemeColor("success-soft-foreground");
+  const counterpart = item.counterpartHandle ? `@${item.counterpartHandle}` : item.counterpartName;
+  const { payment, dateLabel } = activityDisplay(item);
+  const amount = formatMxn(item.amountCents);
+  const title = counterpart ? `${payment.title} · ${counterpart}` : payment.title;
+  const detail = [payment.status, item.note, dateLabel].filter(Boolean).join(" · ");
+
   return (
-    <Pressable onPress={onPress} className="flex-row items-center gap-3 py-3">
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${amount}, ${detail}`}
+      onPress={onPress}
+      className="min-h-12 flex-row items-center gap-3 py-3"
+    >
       <View
-        className={`h-10 w-10 items-center justify-center rounded-full ${
-          incoming ? "bg-success-soft" : "bg-surface-secondary"
+        className={`size-10 items-center justify-center rounded-full ${
+          payment.received ? "bg-success-soft" : "bg-surface-secondary"
         }`}
-        style={iconPalette ? { backgroundColor: iconPalette.backgroundColor } : undefined}
       >
         <Icon
-          name={incoming ? "arrow-down" : "arrow-up"}
+          name={item.direction === "in" ? "arrow-down" : "arrow-up"}
           size={18}
-          color={iconPalette?.color ?? (incoming ? success : muted)}
+          color={payment.received ? success : palette.muted}
         />
       </View>
-
       <View className="flex-1">
-        <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
-          {verb} {counterpart ? `· ${counterpart}` : ""}
+        <Text className="text-sm font-semibold" style={{ color: palette.text }} numberOfLines={2}>
+          {title}
         </Text>
-        <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-          {item.note} · {STATUS_LABELS.get(status) ?? status} · {dateLabel}
+        <Text
+          className="mt-0.5 text-[13px] leading-[18px]"
+          style={{ color: palette.muted }}
+          numberOfLines={2}
+        >
+          {detail}
         </Text>
       </View>
-
       <Text
-        className={`text-sm font-semibold ${incoming ? "text-success-soft-foreground" : "text-foreground"}`}
+        className="max-w-[42%] text-sm font-semibold tabular-nums"
+        style={{ color: payment.received ? success : palette.text }}
+        numberOfLines={1}
+        adjustsFontSizeToFit
       >
-        {incoming ? "+" : "-"}
-        {formatMxn(item.amountCents)}
+        {payment.sign}
+        {amount}
       </Text>
     </Pressable>
   );

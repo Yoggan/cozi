@@ -1,3 +1,4 @@
+import { contactLabel } from "../../../../shared/identity";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -47,13 +48,14 @@ function Contacts() {
                     <p className="font-bold break-words">
                       {contact.nickname ?? contact.displayName}
                     </p>
-                    <p className="text-sm text-muted-foreground">@{contact.handle}</p>
+                    <p className="text-sm wrap-anywhere text-muted-foreground">@{contact.handle}</p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {contact.kind === "business" ? (
                     <Link
                       to="/b/$handle"
+                      aria-label={`Ver negocio ${contactLabel(contact)}`}
                       params={{ handle: contact.handle }}
                       className={buttonVariants({ variant: "secondary", size: "sm" })}
                     >
@@ -64,6 +66,7 @@ function Contacts() {
                       {contact.canSend && (
                         <Link
                           to="/send"
+                          aria-label={`Enviar a ${contactLabel(contact)}`}
                           search={{ handle: contact.handle }}
                           className={buttonVariants({ variant: "secondary", size: "sm" })}
                         >
@@ -73,6 +76,7 @@ function Contacts() {
                       {contact.canRequest && (
                         <Link
                           to="/request"
+                          aria-label={`Cobrar a ${contactLabel(contact)}`}
                           search={{ handle: contact.handle }}
                           className={buttonVariants({ variant: "secondary", size: "sm" })}
                         >
@@ -84,7 +88,7 @@ function Contacts() {
                 </div>
                 <details>
                   <summary className="cursor-pointer py-2 text-sm font-semibold">
-                    Editar contacto
+                    Editar contacto<span className="sr-only"> {contactLabel(contact)}</span>
                   </summary>
                   <Form
                     className="mt-2"

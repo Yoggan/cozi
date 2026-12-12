@@ -1,5 +1,5 @@
 // `pnpm dev:wt`: this worktree's own Convex backend, web, Metro and Android emulator, on a port slot
-// no other worktree uses. See docs/worktree-dev.md. Flags: --no-emulator, --headless, --no-launch, --seed.
+// no other worktree uses. See docs/worktree-dev.md. Flags: --no-emulator, --headless, --no-launch, --seed, --seed-ux.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -19,6 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { localBackendBin } from "./convex-local-backend.mjs";
+import { devClientUrl, readSlot, slotPorts } from "./worktree-ports.ts";
 
 const repo = dirname(import.meta.dirname);
 const state = join(repo, ".dev-wt");
@@ -40,17 +41,6 @@ const exe = process.platform === "win32" ? ".exe" : "";
 const adbBin = join(sdk, "platform-tools", "adb" + exe);
 const apkDir = join(process.env.LOCALAPPDATA ?? join(homedir(), ".cache"), "cozi");
 const apk = join(apkDir, "cozi-dev.apk");
-
-const devClientUrl = (port) =>
-  `cozi://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${port}`)}`;
-
-export const slotPorts = (slot) => ({
-  web: 3001 + slot,
-  metro: 8081 + slot,
-  cloud: 3220 + 2 * slot,
-  site: 3221 + 2 * slot,
-  emulator: 5554 + 2 * slot,
-});
 
 // Native inputs of the shared dev APK; tools/build-dev-apk.mjs stamps the APK with the same key.
 export function apkKey(root) {
@@ -85,16 +75,6 @@ const portBusy = (port) =>
   ).catch(() => false);
 
 const git = (...gitArgs) => execFileSync("git", gitArgs, { cwd: repo, encoding: "utf8" });
-
-function readSlot(file) {
-  const value = readFileSync(file, "utf8").trim();
-
-  if (!/^(?:[0-9]|1[0-9])$/.test(value)) {
-    throw new Error("Invalid slot in " + file + ". Delete it to pick a new slot.");
-  }
-
-  return Number(value);
-}
 
 async function withLock(lock, fn) {
   let lockFd;
@@ -418,11 +398,18 @@ async function main() {
 
   const seededFile = join(state, "seeded.json");
 
-  if (!existsSync(seededFile) || args.has("--seed")) {
-    writeFileSync(seededFile, JSON.stringify(await seed(convex, site, web), null, 2));
+  const addExamples = !existsSync(seededFile) || args.has("--seed");
+
+  if (addExamples || args.has("--seed-ux")) {
+    const accounts = await seed(convex, site, web, addExamples);
+    writeFileSync(seededFile, JSON.stringify(accounts, null, 2));
   }
 
   const seeded = JSON.parse(readFileSync(seededFile, "utf8"));
+
+  if (args.has("--seed-ux")) {
+    seeded.users.push(await seedShop(convex, site, web, seeded.password));
+  }
 
   // Boot the emulator after the initial Convex bundle so esbuild and QEMU do not spike RAM together.
   let emulatorAvd = avd;
@@ -537,7 +524,83 @@ async function main() {
   );
 }
 
-async function seed(convex, site, web) {
+async function seedIdentity(site, web, { email, name }, password) {
+  const authenticate = (path, data) =>
+    fetch(`${site}/api/auth/${path}/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: web },
+      body: JSON.stringify({ email, password, ...data }),
+    });
+
+  let response = await authenticate("sign-up", { name });
+  let body = await response.json();
+
+  if (body.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") {
+    response = await authenticate("sign-in");
+    body = await response.json();
+  }
+
+  if (!response.ok) {
+    throw new Error(`Could not seed ${email}: ${body.code ?? response.status}`);
+  }
+
+  return JSON.stringify({ subject: body.user.id, issuer: site, email });
+}
+
+async function seedShop(convex, site, web, password) {
+  const shop = { email: "negocio@cozi.test", name: "Luz Prueba", handle: "luz_prueba" };
+  const identity = await seedIdentity(site, web, shop, password);
+  const run = (fn, data) => convex("run", "--identity", identity, fn, JSON.stringify(data));
+
+  run("users:finishOnboarding", {
+    accountType: "business",
+    displayName: shop.name,
+    handle: shop.handle,
+    business: { name: "Café de la Plaza", handle: "cafe_plaza", category: "Cafetería" },
+  });
+
+  const businessId = JSON.parse(run("users:getMe", {})).business._id;
+  const drafts = JSON.parse(run("orders:listBusinessOrders", { businessId, status: "draft" }));
+
+  const hasCounterOrder = drafts.some(
+    (order) =>
+      order.channel === "pos" &&
+      !order.customerName &&
+      !order.customerHandle &&
+      order.totalCents === 9000 &&
+      order.itemCount === 2,
+  );
+
+  if (!hasCounterOrder) {
+    run("businesses:update", { businessId, acceptingOrders: true });
+    const products = JSON.parse(run("products:listByBusiness", { businessId }));
+
+    const product = products.find(
+      (item) => item.name === "Café de olla" && item.priceCents === 4500,
+    );
+
+    const productId =
+      product?._id ??
+      JSON.parse(
+        run("products:create", {
+          businessId,
+          name: "Café de olla",
+          priceCents: 4500,
+          category: "Bebidas",
+        }),
+      ).productId;
+
+    run("orders:createBusinessOrder", {
+      businessId,
+      items: [{ productId, quantity: 2 }],
+      note: "Mesa de prueba",
+    });
+  }
+
+  return { email: shop.email, handle: shop.handle };
+}
+
+async function seed(convex, site, web, addExamples) {
   const password = "cozi-dev-1234";
 
   const users = [
@@ -549,26 +612,12 @@ async function seed(convex, site, web) {
     JSON.parse(convex("run", "--identity", user.identity, fn, JSON.stringify(fnArgs)));
 
   for (const user of users) {
-    const authenticate = (path, data) =>
-      fetch(`${site}/api/auth/${path}/email`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Origin: web },
-        body: JSON.stringify({ email: user.email, password, ...data }),
-      });
+    user.identity = await seedIdentity(site, web, user, password);
 
-    let response = await authenticate("sign-up", { name: user.name });
-    let body = await response.json();
-
-    if (body.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") {
-      response = await authenticate("sign-in");
-      body = await response.json();
+    if (!addExamples) {
+      continue;
     }
 
-    if (!response.ok) {
-      throw new Error(`Could not seed ${user.email}: ${body.code ?? response.status}`);
-    }
-
-    user.identity = JSON.stringify({ subject: body.user.id, issuer: site, email: user.email });
     convex(
       "run",
       "--identity",
@@ -601,20 +650,37 @@ async function seed(convex, site, web) {
 
   const [ana, beto] = users;
 
-  const request = run(ana, "p2p:createRequest", {
-    payerHandle: beto.handle,
-    amountCents: 25_000,
-    note: "Cena de prueba",
-  });
+  // A pending request can expire between test runs. Reuse it while it is still open.
+  const pending =
+    !addExamples &&
+    run(ana, "p2p:listActivity", {}).find(
+      (order) =>
+        order.kind === "request" &&
+        order.direction === "in" &&
+        order.counterpartHandle === beto.handle &&
+        order.amountCents === 25_000 &&
+        order.status === "draft",
+    );
 
-  const transfer = run(beto, "p2p:createTransfer", {
-    recipientHandle: ana.handle,
-    amountCents: 12_000,
-    note: "Tacos",
-  });
+  const request =
+    pending ||
+    run(ana, "p2p:createRequest", {
+      payerHandle: beto.handle,
+      amountCents: 25_000,
+      note: "Cena de prueba",
+    });
 
   run(ana, "messages:getOrCreateOrderThread", { orderPublicId: request.publicId });
-  run(beto, "messages:getOrCreateOrderThread", { orderPublicId: transfer.publicId });
+
+  if (addExamples) {
+    const transfer = run(beto, "p2p:createTransfer", {
+      recipientHandle: ana.handle,
+      amountCents: 12_000,
+      note: "Tacos",
+    });
+
+    run(beto, "messages:getOrCreateOrderThread", { orderPublicId: transfer.publicId });
+  }
 
   return { password, users: users.map(({ email, handle }) => ({ email, handle })) };
 }

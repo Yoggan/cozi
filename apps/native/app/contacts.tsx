@@ -26,6 +26,8 @@ import { initials } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 import { searchIcon, searchLightIcon } from "@/lib/svg-xml";
 
+import { contactLabel } from "../../shared/identity";
+
 type ManagedContact = Contact & {
   contactId: Id<"contacts">;
   source: "saved";
@@ -192,7 +194,7 @@ export default function ContactsScreen() {
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
                     Editando @{editingHandle}
                   </Text>
-                  <Pressable onPress={resetForm} hitSlop={8}>
+                  <Pressable accessibilityRole="button" onPress={resetForm} hitSlop={14}>
                     <Text style={{ color: theme.textMuted, fontSize: 12 }}>Cancelar</Text>
                   </Pressable>
                 </View>
@@ -362,9 +364,10 @@ export default function ContactsScreen() {
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 12,
-                          paddingHorizontal: 14,
-                          paddingVertical: 12,
+                          gap: 4,
+                          paddingLeft: 14,
+                          paddingRight: 4,
+                          paddingVertical: 8,
                           borderTopWidth: index > 0 ? 1 : 0,
                           borderTopColor: theme.fieldBorder,
                         }}
@@ -372,8 +375,8 @@ export default function ContactsScreen() {
                         <Pressable
                           accessibilityLabel={
                             isBusiness
-                              ? `Abrir ${managed.nickname ?? managed.displayName}`
-                              : `Editar apodo de ${managed.nickname ?? managed.displayName}`
+                              ? `Abrir ${contactLabel(managed)}`
+                              : `Editar apodo de ${contactLabel(managed)}`
                           }
                           accessibilityRole="button"
                           onPress={() => handleContactPress(managed)}
@@ -404,8 +407,13 @@ export default function ContactsScreen() {
                           <View style={{ flex: 1 }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                               <Text
-                                numberOfLines={1}
-                                style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}
+                                numberOfLines={2}
+                                style={{
+                                  flexShrink: 1,
+                                  color: theme.text,
+                                  fontSize: 14,
+                                  fontWeight: "600",
+                                }}
                               >
                                 {managed.nickname ?? managed.displayName}
                               </Text>
@@ -413,7 +421,7 @@ export default function ContactsScreen() {
                                 <Text
                                   style={{
                                     color: theme.textMuted,
-                                    fontSize: 9,
+                                    fontSize: 10,
                                     fontWeight: "700",
                                     letterSpacing: 0.6,
                                     textTransform: "uppercase",
@@ -423,35 +431,38 @@ export default function ContactsScreen() {
                                 </Text>
                               ) : null}
                             </View>
-                            <Text
-                              numberOfLines={1}
-                              style={{ color: theme.textMuted, fontSize: 12, marginTop: 1 }}
-                            >
+                            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 1 }}>
                               {subtitle}
                             </Text>
                           </View>
                         </Pressable>
                         {isBusiness ? (
                           <Pressable
-                            accessibilityLabel={`Editar apodo de ${
-                              managed.nickname ?? managed.displayName
-                            }`}
+                            accessibilityLabel={`Editar apodo de ${contactLabel(managed)}`}
                             accessibilityRole="button"
-                            hitSlop={10}
                             onPress={() => startEdit(managed)}
-                            style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+                            style={({ pressed }) => ({
+                              width: 48,
+                              height: 48,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              opacity: pressed ? 0.55 : 1,
+                            })}
                           >
                             <Icon name="pricetag-outline" size={18} color={theme.icon} />
                           </Pressable>
                         ) : null}
                         <Pressable
-                          accessibilityLabel={`Quitar ${
-                            managed.nickname ?? managed.displayName
-                          } de contactos`}
+                          accessibilityLabel={`Quitar ${contactLabel(managed)} de contactos`}
                           accessibilityRole="button"
-                          hitSlop={10}
                           onPress={() => confirmRemove(managed)}
-                          style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+                          style={({ pressed }) => ({
+                            width: 48,
+                            height: 48,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            opacity: pressed ? 0.55 : 1,
+                          })}
                         >
                           <Icon name="trash-outline" size={18} color={theme.icon} />
                         </Pressable>

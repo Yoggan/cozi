@@ -94,14 +94,14 @@ function ProfilePage() {
           <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight break-words">
             {profile.displayName}
           </h2>
-          <p className="text-muted-foreground">
+          <p className="break-words text-muted-foreground">
             @{profile.handle} · {personal ? "Personal" : "Negocio"}
           </p>
           {profile.bio && <p className="mt-1 text-sm">{profile.bio}</p>}
         </div>
       </section>
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div className="min-w-0 space-y-6">
           {personal && profile.handle && (
             <ProfileCodeCard handle={profile.handle} canReceive={profile.hasReceivingAccount} />
           )}
@@ -115,7 +115,9 @@ function ProfilePage() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold">{title}</span>
-                      <span className="block truncate text-sm text-muted-foreground">{detail}</span>
+                      <span className="block break-words text-sm text-muted-foreground">
+                        {detail}
+                      </span>
                     </span>
                     <CaretRightIcon aria-hidden className="size-5 text-muted-foreground" />
                   </Link>
@@ -128,8 +130,10 @@ function ProfilePage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold">Teléfono de seguridad</span>
-                    <span className="block truncate text-sm text-muted-foreground">
-                      {securityPhone?.maskedPhone ?? "Agrégalo para proteger tus cobros"}
+                    <span className="block break-words text-sm text-muted-foreground">
+                      {securityPhone === undefined
+                        ? "Consultando teléfono…"
+                        : (securityPhone?.maskedPhone ?? "Agrégalo para proteger tus cobros")}
                     </span>
                   </span>
                   <CaretRightIcon aria-hidden className="size-5 text-muted-foreground" />
@@ -139,7 +143,7 @@ function ProfilePage() {
           </nav>
           <AccountSwitcher />
         </div>
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Form
             submit="Guardar perfil"
             onSubmit={async (data) => {
@@ -159,7 +163,12 @@ function ProfilePage() {
               maxLength={50}
               required
             />
-            <Field name="bio" label="Bio" defaultValue={profile.bio ?? ""} maxLength={160} />
+            <Field
+              name="bio"
+              label="Biografía (opcional)"
+              defaultValue={profile.bio ?? ""}
+              maxLength={160}
+            />
           </Form>
           <section className="panel stack">
             <Form

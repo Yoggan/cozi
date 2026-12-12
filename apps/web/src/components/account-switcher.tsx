@@ -66,19 +66,23 @@ export function AccountSwitcher() {
       {!sessions ? (
         <Loading />
       ) : (
-        <ul className="divide-y">
+        <ul aria-busy={switching} className="divide-y">
           {sessions.map((item) => {
             const active = item.session.id === current?.session.id;
             const summary = summaries?.find((entry) => entry.authUserId === item.user.id);
             const name = summary?.displayName ?? item.user.name;
 
             return (
-              <li key={item.session.id} className="flex min-h-16 items-center gap-3 py-2">
+              <li
+                aria-current={active ? "true" : undefined}
+                key={item.session.id}
+                className="flex min-h-16 items-center gap-3 py-2"
+              >
                 <Avatar name={name} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{name}</p>
-                  <p className="truncate text-sm text-muted-foreground">
-                    {summary?.accountType === "business" ? "Negocio" : "Personal"} ·{" "}
+                  <p className="wrap-anywhere font-semibold">{name}</p>
+                  <p className="wrap-anywhere text-sm text-muted-foreground">
+                    {summary && `${summary.accountType === "business" ? "Negocio" : "Personal"} · `}
                     {item.user.email}
                   </p>
                 </div>
@@ -90,6 +94,7 @@ export function AccountSwitcher() {
                   <Button
                     size="sm"
                     variant="secondary"
+                    aria-label={`Cambiar a ${name}, ${item.user.email}`}
                     disabled={switching}
                     onClick={() => void switchTo(item.session.token)}
                   >
@@ -100,6 +105,11 @@ export function AccountSwitcher() {
             );
           })}
         </ul>
+      )}
+      {switching && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Cambiando de cuenta…
+        </p>
       )}
       {adding ? (
         <Form
@@ -129,8 +139,9 @@ export function AccountSwitcher() {
             enterApp();
           }}
         >
-          <div className="flex gap-2" role="group" aria-label="Agregar cuenta">
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Agregar cuenta">
             <Button
+              className="h-auto px-2 py-2"
               type="button"
               size="sm"
               variant={adding === "signin" ? "default" : "secondary"}
@@ -140,6 +151,7 @@ export function AccountSwitcher() {
               Ya tengo cuenta
             </Button>
             <Button
+              className="h-auto px-2 py-2"
               type="button"
               size="sm"
               variant={adding === "signup" ? "default" : "secondary"}

@@ -36,9 +36,16 @@ const PRESS_TIMING = { duration: 100, easing: Easing.out(Easing.quad) };
 
 function PressScale({
   children,
+  label,
+  expanded,
   onPress,
   className,
-}: PropsWithChildren<{ onPress: () => void; className?: string }>) {
+}: PropsWithChildren<{
+  label: string;
+  expanded?: boolean;
+  onPress: () => void;
+  className?: string;
+}>) {
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -48,6 +55,9 @@ function PressScale({
   return (
     <Animated.View style={animatedStyle} className={className}>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded }}
         onPress={onPress}
         onPressIn={() => {
           scale.value = withTiming(0.9, PRESS_TIMING);
@@ -115,6 +125,9 @@ function ThemePreviewCard({
   return (
     <Animated.View style={animatedStyle}>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Tema ${item.name}`}
+        accessibilityState={{ selected: isActive }}
         onPress={onSelect}
         style={{
           width: CARD_WIDTH,
@@ -151,6 +164,9 @@ function ThemePreviewCard({
             </Text>
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Elegir fondo para ${item.name}`}
+              hitSlop={4}
               onPress={(e) => {
                 e.stopPropagation();
                 void selectionAsync();
@@ -299,6 +315,9 @@ export default function ThemePreviewScreen() {
       {/* Header */}
       <View className="flex-row items-center justify-between px-5 pb-4">
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+          hitSlop={6}
           onPress={() => router.back()}
           style={{
             width: 40,
@@ -317,6 +336,9 @@ export default function ThemePreviewScreen() {
         </Text>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Restablecer tema"
+          hitSlop={6}
           onPress={handleReset}
           style={{
             width: 40,
@@ -385,14 +407,18 @@ export default function ThemePreviewScreen() {
         <Animated.View
           entering={FadeInDown.duration(220)}
           exiting={FadeOutDown.duration(160)}
-          className="mb-5 flex-row items-center justify-center gap-3 px-6"
+          className="mb-5 flex-row flex-wrap items-center justify-center gap-3 px-4 py-2"
         >
           {ACCENT_OPTIONS.map((swatch) => {
             const selected = swatch.id === accent.id;
 
             return (
               <Pressable
+                accessibilityRole="button"
                 key={swatch.id}
+                accessibilityLabel={swatch.label}
+                accessibilityState={{ selected }}
+                hitSlop={6}
                 onPress={() => {
                   void selectionAsync();
                   selectAccent(swatch.id);
@@ -411,9 +437,20 @@ export default function ThemePreviewScreen() {
         </Animated.View>
       ) : null}
 
-      {/* Bottom circular controls: Tema + Color + Fondo */}
+      {!isDark && backdrop ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          className="mb-4 px-8 text-center text-sm"
+          style={{ color: "#E4E4E7" }}
+        >
+          Los fondos se mantienen oscuros. Elige Sin fondo para ver el modo claro.
+        </Text>
+      ) : null}
       <View className="flex-row items-center justify-center gap-10 pb-3">
-        <PressScale onPress={handleToggleMode}>
+        <PressScale
+          label={isDark ? "Modo oscuro, cambiar a claro" : "Modo claro, cambiar a oscuro"}
+          onPress={handleToggleMode}
+        >
           <View
             style={{
               width: 50,
@@ -432,6 +469,8 @@ export default function ThemePreviewScreen() {
         </PressScale>
 
         <PressScale
+          label={`Color de acento, ${accent.label}`}
+          expanded={showColors}
           onPress={() => {
             void selectionAsync();
             setShowColors((v) => !v);
@@ -459,6 +498,7 @@ export default function ThemePreviewScreen() {
         </PressScale>
 
         <PressScale
+          label={`Fondo, ${backdrop?.name ?? "Sin fondo"}`}
           onPress={() => {
             void selectionAsync();
             router.push("/theme-backdrop");
