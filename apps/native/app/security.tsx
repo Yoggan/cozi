@@ -22,9 +22,9 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { PinEntryDots, PinKeypad } from "@/components/app-lock-screen";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
-import type { BiometricStatus } from "@/contexts/app-lock-context";
 import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
+import { BIOMETRIC_UNAVAILABLE_NOTES } from "@/lib/biometric-status";
 
 const PIN_LENGTH = 4;
 
@@ -72,14 +72,6 @@ function GlassSwitch({
     </Pressable>
   );
 }
-
-const BIOMETRIC_UNAVAILABLE_NOTES: Record<BiometricStatus, string> = {
-  checking: "Revisando tu teléfono…",
-  "missing-module": "Actualiza cozi para usar biometría",
-  "no-hardware": "Tu teléfono no tiene biometría disponible",
-  "not-enrolled": "Registra una huella o tu rostro en los ajustes del teléfono",
-  ready: "",
-};
 
 export default function SecurityScreen() {
   const router = useRouter();
@@ -226,13 +218,14 @@ export default function SecurityScreen() {
     ]);
   }
 
-  const biometricNote = !biometricAvailable
-    ? BIOMETRIC_UNAVAILABLE_NOTES[biometricStatus]
-    : !isEnabled
-      ? "Configura un PIN primero"
-      : biometricEnabled
-        ? `${biometricLabel} activado`
-        : `Entra sin escribir tu PIN usando ${biometricLabel}`;
+  const biometricNote =
+    biometricStatus !== "ready"
+      ? BIOMETRIC_UNAVAILABLE_NOTES[biometricStatus]
+      : !isEnabled
+        ? "Configura un PIN primero"
+        : biometricEnabled
+          ? `${biometricLabel} activado`
+          : `Entra sin escribir tu PIN usando ${biometricLabel}`;
 
   return (
     <View style={[styles.root, { backgroundColor: baseColor }]}>

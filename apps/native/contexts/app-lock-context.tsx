@@ -3,6 +3,9 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
 
+import type { BiometricStatus } from "@/lib/biometric-status";
+import { biometricStatusFor } from "@/lib/biometric-status";
+
 const PIN_KEY = "cozi.lock.pin.v1";
 const BIOMETRIC_KEY = "cozi.lock.biometric.v1";
 const RELOCK_AFTER_MS = 15_000;
@@ -40,14 +43,6 @@ function biometricLabelFor(types: Array<number>): string {
 
   return "Biometría";
 }
-
-/** Why biometrics can or cannot be used, so the UI can say what to fix. */
-export type BiometricStatus =
-  | "checking"
-  | "missing-module"
-  | "no-hardware"
-  | "not-enrolled"
-  | "ready";
 
 type AppLockContextType = {
   isEnabled: boolean;
@@ -148,7 +143,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        setBiometricStatus(!hasHardware ? "no-hardware" : !enrolled ? "not-enrolled" : "ready");
+        setBiometricStatus(biometricStatusFor(hasHardware, enrolled));
         setBiometricLabel(biometricLabelFor(types));
       } catch {
         if (active) {
