@@ -130,8 +130,11 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     }
 
     let active = true;
+    let latest = 0;
 
     const check = async () => {
+      const run = ++latest;
+
       try {
         const [hasHardware, enrolled, types] = await Promise.all([
           module.hasHardwareAsync(),
@@ -139,15 +142,25 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
           module.supportedAuthenticationTypesAsync(),
         ]);
 
-        if (!active) {
+        // Drop results from an older check that resolved after a newer one.
+        if (!active || run !== latest) {
           return;
         }
 
-        setBiometricStatus(biometricStatusFor(hasHardware, enrolled));
+        const status = biometricStatusFor(hasHardware, enrolled);
+        setBiometricStatus(status);
         setBiometricLabel(biometricLabelFor(types));
+
+        if (status !== "ready") {
+          // Fingerprints were removed or biometrics turned off: re-enabling must go through the PIN,
+          // so a fingerprint added later by someone else can't unlock cozi on its own.
+          setBiometricEnabledState(false);
+          void setItemAsync(BIOMETRIC_KEY, "0").catch(() => undefined);
+        }
       } catch {
-        if (active) {
-          setBiometricStatus("no-hardware");
+        // An unknown error says nothing about the device: keep the last real answer.
+        if (active && run === latest) {
+          setBiometricStatus((current) => (current === "checking" ? "unavailable" : current));
         }
       }
     };

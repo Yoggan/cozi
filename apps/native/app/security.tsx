@@ -24,7 +24,7 @@ import { PinEntryDots, PinKeypad } from "@/components/app-lock-screen";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
-import { BIOMETRIC_UNAVAILABLE_NOTES } from "@/lib/biometric-status";
+import { biometricNote as noteFor } from "@/lib/biometric-status";
 
 const PIN_LENGTH = 4;
 
@@ -218,14 +218,13 @@ export default function SecurityScreen() {
     ]);
   }
 
-  const biometricNote =
-    biometricStatus !== "ready"
-      ? BIOMETRIC_UNAVAILABLE_NOTES[biometricStatus]
-      : !isEnabled
-        ? "Configura un PIN primero"
-        : biometricEnabled
-          ? `${biometricLabel} activado`
-          : `Entra sin escribir tu PIN usando ${biometricLabel}`;
+  const biometricNote = noteFor(biometricStatus, {
+    pinEnabled: isEnabled,
+    biometricEnabled,
+    label: biometricLabel,
+  });
+
+  const biometricNoteIsWarning = biometricStatus !== "ready" && biometricStatus !== "checking";
 
   return (
     <View style={[styles.root, { backgroundColor: baseColor }]}>
@@ -407,12 +406,14 @@ export default function SecurityScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={[styles.rowTitle, { color: foreground }]}>Desbloqueo biométrico</Text>
-              <Text style={[styles.rowSubtitle, { color: biometricAvailable ? muted : warning }]}>
+              <Text
+                style={[styles.rowSubtitle, { color: biometricNoteIsWarning ? warning : muted }]}
+              >
                 {biometricNote}
               </Text>
             </View>
             <GlassSwitch
-              disabled={!biometricAvailable || !isEnabled}
+              disabled={!isEnabled || (!biometricAvailable && !biometricEnabled)}
               onChange={(next) => {
                 void impactAsync(ImpactFeedbackStyle.Light);
                 void setBiometricEnabled(next);
