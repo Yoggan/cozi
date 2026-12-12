@@ -8,6 +8,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
   isVerifiedReceivingAccount,
+  listOwnershipChecksForAccounts,
   listScopeAccounts,
   setScopeDefault,
   summarizeAccounts,
@@ -69,10 +70,7 @@ async function getReceivingAccounts(ctx: QueryCtx, userId: Id<"users">) {
     .collect();
 
   return accounts.filter(
-    (account) =>
-      account.businessId === undefined &&
-      account.status === "verified" &&
-      Boolean(account.peyBankAccountId),
+    (account) => account.businessId === undefined && isVerifiedReceivingAccount(account),
   );
 }
 
@@ -182,7 +180,12 @@ export const getMe = query({
       avatarUrl,
       hasReceivingAccount: receivingAccounts.length > 0,
       hasPendingBankAccount: bankAccounts.some(
-        (account) => account.businessId === undefined && account.status === "pending",
+        (account) =>
+          account.businessId === undefined &&
+          account.status !== "disabled" &&
+          account.removedReason === undefined &&
+          account.frozenAt === undefined &&
+          (account.status === "pending" || account.ownership === "pending"),
       ),
       accountType: user.accountType ?? "personal",
       refundAccess,
@@ -388,10 +391,7 @@ export const findByHandle = query({
       .collect();
 
     const canReceive = accounts.some(
-      (account) =>
-        account.businessId === undefined &&
-        account.status === "verified" &&
-        Boolean(account.peyBankAccountId),
+      (account) => account.businessId === undefined && isVerifiedReceivingAccount(account),
     );
 
     return {
@@ -414,7 +414,10 @@ export const listBankAccounts = query({
       return [];
     }
 
-    return summarizeAccounts(await listScopeAccounts(ctx.db, user._id, undefined));
+    const accounts = await listScopeAccounts(ctx.db, user._id, undefined);
+    const checks = await listOwnershipChecksForAccounts(ctx.db, accounts);
+
+    return summarizeAccounts(accounts, undefined, checks);
   },
 });
 

@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { orderDeadline } from "./lib/expiry";
+import { isVerifiedReceivingAccount } from "./lib/bankAccounts";
 import { HANDLE_PATTERN, normalizeHandle } from "./lib/identifiers";
 
 type ContactKind = "user" | "business";
@@ -65,10 +66,7 @@ async function canReceiveMoney(ctx: QueryCtx, userId: Id<"users">): Promise<bool
     .collect();
 
   return accounts.some(
-    (account) =>
-      account.businessId === undefined &&
-      account.status === "verified" &&
-      Boolean(account.peyBankAccountId),
+    (account) => account.businessId === undefined && isVerifiedReceivingAccount(account),
   );
 }
 

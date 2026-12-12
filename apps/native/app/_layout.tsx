@@ -147,6 +147,8 @@ function RootNavigator() {
           name="bank-account-status"
           options={{ headerShown: true, title: "Activación de cuenta" }}
         />
+        <Stack.Screen name="bank-ownership" options={{ headerShown: false }} />
+        <Stack.Screen name="security-alerts" options={{ headerShown: false }} />
         <Stack.Screen
           name="theme-preview"
           options={{ headerShown: false, presentation: "fullScreenModal" }}

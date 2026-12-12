@@ -1,21 +1,30 @@
+import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
+import { useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Chip, Spinner, Text, useToast } from "heroui-native";
 import { useState } from "react";
-import { Modal, Pressable, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BankAccountRow } from "@/components/bank-account-row";
+import { FrostedFill } from "@/components/frosted-fill";
 import { PaymentHeader, PrimaryPillButton, usePaymentTheme } from "@/components/payment-controls";
+import { SecurityAlertsBanner } from "@/components/security-alert-card";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAccounts } from "@/contexts/accounts-context";
 import { useAppLock } from "@/contexts/app-lock-context";
+import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import { bankAccountDestination } from "@/lib/bank-account-state";
+import type { BankAccountView } from "@/lib/bank-account-state";
 
 export default function AccountsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = usePaymentTheme();
+  const { baseColor, cardColor, cardBorder } = useAppTheme();
   const { toast } = useToast();
   const profile = useProfile();
 
@@ -53,6 +62,29 @@ export default function AccountsScreen() {
 
     return 0;
   });
+
+  const activeSession = sessions.find((item) => item.session.id === activeSessionId);
+  const businessSession = activeSession ? isBusinessSession(activeSession.session.token) : false;
+  const businessId = profile.business?._id;
+
+  const personalBankAccounts = useQuery(api.users.listBankAccounts, businessSession ? "skip" : {});
+
+  const businessBankAccounts = useQuery(
+    api.businesses.listBankAccounts,
+    businessSession && businessId ? { businessId } : "skip",
+  );
+
+  const receivingAccounts = businessSession ? businessBankAccounts : personalBankAccounts;
+
+  function openBankAccount(account: BankAccountView) {
+    const destination = bankAccountDestination(account);
+
+    if (destination === "ownership") {
+      router.push({ pathname: "/bank-ownership", params: { id: account._id } });
+    } else if (destination === "status") {
+      router.push({ pathname: "/bank-account-status", params: { id: account._id } });
+    }
+  }
 
   async function performSwitch(sessionToken: string) {
     try {
@@ -128,9 +160,8 @@ export default function AccountsScreen() {
         </View>
       </View>
 
-      <View
-        style={{
-          flex: 1,
+      <ScrollView
+        contentContainerStyle={{
           width: "100%",
           maxWidth: 460,
           alignSelf: "center",
@@ -139,7 +170,11 @@ export default function AccountsScreen() {
           paddingBottom: Math.max(insets.bottom, 20) + 8,
           gap: 16,
         }}
+        showsVerticalScrollIndicator={false}
+        style={{ flex: 1 }}
       >
+        <SecurityAlertsBanner />
+
         <View
           style={{
             gap: 6,
@@ -161,6 +196,48 @@ export default function AccountsScreen() {
             {profile.handle ?? "sin handle"}
           </Text>
         </View>
+
+        {receivingAccounts?.length ? (
+          <>
+            <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>
+              Cuentas para recibir
+            </Text>
+            <View
+              style={{
+                borderRadius: 24,
+                borderWidth: 1,
+                borderColor: cardBorder,
+                overflow: "hidden",
+              }}
+            >
+              <FrostedFill baseColor={baseColor} cardColor={cardColor} id="accounts-receiving" />
+              <View style={{ paddingHorizontal: 14 }}>
+                {receivingAccounts.map((account, index) => {
+                  const destination = bankAccountDestination(account);
+
+                  return (
+                    <View
+                      key={account._id}
+                      style={
+                        index > 0
+                          ? {
+                              borderTopWidth: 1,
+                              borderTopColor: theme.fieldBorder,
+                            }
+                          : undefined
+                      }
+                    >
+                      <BankAccountRow
+                        account={account}
+                        onPress={destination ? () => openBankAccount(account) : undefined}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          </>
+        ) : null}
 
         <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>
           Cuentas en este dispositivo
@@ -278,7 +355,7 @@ export default function AccountsScreen() {
         >
           Siempre abrimos en tu cuenta personal. Entrar a un negocio pide PIN o biometría.
         </Text>
-      </View>
+      </ScrollView>
 
       <Modal
         animationType="fade"

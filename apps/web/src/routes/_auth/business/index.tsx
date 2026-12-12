@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import BankAccounts from "@/components/bank-accounts";
 import { Field, Form, Page, field } from "@/components/cozi";
 import { BusinessFields, businessFields } from "@/components/onboarding";
+import SecurityAlerts from "@/components/security-alerts";
 import { useProfile } from "@/lib/profile";
 
 export const Route = createFileRoute("/_auth/business/")({ component: Business });
@@ -44,6 +45,7 @@ function Business() {
 
   return (
     <Page title={business.name} subtitle={business.handle ? `@${business.handle}` : undefined} wide>
+      <SecurityAlerts />
       <nav
         aria-label="Gestionar negocio"
         className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"

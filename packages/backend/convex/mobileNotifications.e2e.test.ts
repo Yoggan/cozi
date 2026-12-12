@@ -78,7 +78,13 @@ describe("Mobile notifications with Convex and a mock Expo gateway", () => {
     vi.useFakeTimers();
     const { t, owner, customer, threadId, send } = await setup();
     const message = { threadId, text: "Private message from Luis about Mercado" };
-    const events = () => t.run((ctx) => ctx.db.query("mobileNotificationEvents").collect());
+
+    const events = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("mobileNotificationEvents").collect()).filter(
+          ({ source }) => source.kind !== "securityAlert",
+        ),
+      );
 
     await owner.mutation(api.mobileNotifications.registerDevice, {
       ...ownerAuth,
@@ -176,7 +182,12 @@ describe("Mobile notifications with Convex and a mock Expo gateway", () => {
       await customer.query(api.mobileNotifications.resolveTarget, { ...ownerAuth, ...tap }),
     ).toBeNull();
     await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
-    expect(send.mock.calls.filter(([url]) => String(url).endsWith("/send"))).toHaveLength(1);
+    expect(
+      send.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/send") && String(init?.body).includes("Tienes un mensaje nuevo."),
+      ),
+    ).toHaveLength(1);
   });
 
   test("handles failed detach on reconnect, ignores stale registrations, and rejects unauthenticated tombstones", async () => {
@@ -237,7 +248,11 @@ describe("Mobile notifications with Convex and a mock Expo gateway", () => {
     await owner.mutation(api.messages.sendMessage, { threadId, text: "For the new account" });
     await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
 
-    const sends = send.mock.calls.filter(([url]) => String(url).endsWith("/send"));
+    const sends = send.mock.calls.filter(
+      ([url, init]) =>
+        String(url).endsWith("/send") && String(init?.body).includes("Tienes un mensaje nuevo."),
+    );
+
     expect(sends).toHaveLength(1);
     const [payload] = JSON.parse(String(sends[0][1]?.body));
     expect(
@@ -279,11 +294,14 @@ describe("Mobile notifications with Convex and a mock Expo gateway", () => {
       status: "succeeded",
     });
 
-    const [optedOutEvent] = await t.run((ctx) =>
-      ctx.db.query("mobileNotificationEvents").collect(),
-    );
+    const optedOutEvent = (
+      await t.run((ctx) => ctx.db.query("mobileNotificationEvents").collect())
+    ).find(({ source }) => source.kind === "paidOrder");
 
-    expect(optedOutEvent).toBeDefined();
+    if (!optedOutEvent) {
+      throw new Error("Expected a paid-order notification event");
+    }
+
     await owner.mutation(api.mobileNotifications.setPreferences, {
       ...ownerAuth,
       kind: "paidOrders",
@@ -333,7 +351,14 @@ describe("Mobile notifications with Convex and a mock Expo gateway", () => {
     });
     await t.finishAllScheduledFunctions(vi.runOnlyPendingTimers);
 
-    const sends = send.mock.calls.filter(([url]) => String(url).endsWith("/send"));
+    // The linked receiving account also queues its security alert; this test only counts
+    // the paid-order notification.
+    const sends = send.mock.calls.filter(
+      ([url, init]) =>
+        String(url).endsWith("/send") &&
+        String(init?.body).includes("Tienes un pedido por preparar."),
+    );
+
     expect(sends).toHaveLength(1);
     const events = await t.run((ctx) => ctx.db.query("mobileNotificationEvents").collect());
     const event = events.find(({ source }) => source.id === order.orderId);
@@ -365,7 +390,14 @@ describe("Mobile notifications with Convex and a mock Expo gateway", () => {
   test("rejects stale notification responses and prunes expired events and cleared installation records", async () => {
     vi.useFakeTimers();
     const { t, owner, customer, threadId } = await setup();
-    const events = () => t.run((ctx) => ctx.db.query("mobileNotificationEvents").collect());
+
+    const events = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("mobileNotificationEvents").collect()).filter(
+          ({ source }) => source.kind !== "securityAlert",
+        ),
+      );
+
     const devices = () => t.run((ctx) => ctx.db.query("mobileNotificationDevices").collect());
 
     await owner.mutation(api.mobileNotifications.setPreferences, {

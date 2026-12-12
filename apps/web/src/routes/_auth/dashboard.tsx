@@ -20,6 +20,8 @@ import { RecentActivity } from "@/components/activity-list";
 import { Amount, Avatar, Loading, copyText, shareText } from "@/components/cozi";
 import { RecentBusinessOrders } from "@/components/business-order-list";
 import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
+import SecurityAlerts from "@/components/security-alerts";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { paid, payable } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 
@@ -46,6 +48,7 @@ function Dashboard() {
     return (
       <main id="contenido" className="page">
         <h1 className="sr-only">{business.name}</h1>
+        <SecurityAlerts />
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="space-y-4">
             <HandleHero
@@ -72,6 +75,7 @@ function Dashboard() {
   return (
     <main id="contenido" className="page">
       <h1 className="sr-only">Hola, {profile.displayName}</h1>
+      <SecurityAlerts />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <HandleHero eyebrow="Personal · MXN" handle={profile.handle}>
@@ -79,28 +83,7 @@ function Dashboard() {
             <RoundAction to="/request" label="Cobrar" Icon={ArrowDownLeftIcon} />
             <RoundAction to="/accounts" label="Cuenta" Icon={BankIcon} />
           </HandleHero>
-          {!profile.hasReceivingAccount && (
-            <section className="panel space-y-4">
-              <div>
-                <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight">
-                  {profile.hasPendingBankAccount
-                    ? "Tu cuenta está en validación"
-                    : "Vincula tu cuenta bancaria"}
-                </h2>
-                <p className="mt-1 text-muted-foreground">
-                  {profile.hasPendingBankAccount
-                    ? "Banxico la revisa en 1 a 5 días hábiles. Consulta el estado aquí."
-                    : "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi."}
-                </p>
-              </div>
-              <Link
-                to="/accounts"
-                className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:bg-primary/90"
-              >
-                {profile.hasPendingBankAccount ? "Ver estado" : "Agregar CLABE"}
-              </Link>
-            </section>
-          )}
+          <ReceivingAccountCard />
           <ContactsStrip />
         </div>
         <Card title="Actividad reciente" to="/activity" more="Ver todo">
@@ -108,6 +91,58 @@ function Dashboard() {
         </Card>
       </div>
     </main>
+  );
+}
+
+function ReceivingAccountCard() {
+  const profile = useProfile();
+  const accounts = useQuery(api.users.listBankAccounts);
+  const states = accounts?.map((account) => bankAccountState(account)) ?? [];
+  const needsCheck = states.some((state) => state.canCheck);
+  const needsRecapture = states.some((state) => state.canRecapture);
+  const reviewing = states.some((state) => state.canRefresh);
+
+  if (profile.hasReceivingAccount) {
+    return null;
+  }
+
+  const copy = needsCheck
+    ? {
+        title: "Comprueba tu cuenta",
+        body: "Paga $0.01 desde tu CLABE para comprobar que es tuya y empezar a recibir. El centavo no se devuelve.",
+        action: "Comprobar",
+      }
+    : needsRecapture
+      ? {
+          title: "Tu cuenta no quedó activa",
+          body: "Captura otra CLABE o revisa el estado en Cuenta bancaria.",
+          action: "Revisar cuenta",
+        }
+      : reviewing
+        ? {
+            title: "Tu cuenta está en revisión",
+            body: "Banxico la revisa en 1 a 5 días hábiles. Cuando esté activa te pediremos comprobarla con $0.01.",
+            action: "Ver estado",
+          }
+        : {
+            title: "Vincula tu cuenta bancaria",
+            body: "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi.",
+            action: "Agregar CLABE",
+          };
+
+  return (
+    <section className="panel space-y-4">
+      <div>
+        <h2 className="text-[1.375rem] leading-tight font-semibold tracking-tight">{copy.title}</h2>
+        <p className="mt-1 text-muted-foreground">{copy.body}</p>
+      </div>
+      <Link
+        to="/accounts"
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:bg-primary/90"
+      >
+        {copy.action}
+      </Link>
+    </section>
   );
 }
 

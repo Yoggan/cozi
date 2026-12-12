@@ -248,6 +248,21 @@ async function getTarget(
     return { kind: source.kind, publicId: order.publicId };
   }
 
+  if (source.kind === "securityAlert") {
+    const alert = await ctx.db.get(source.id);
+
+    if (!alert || alert.userId !== recipientId) {
+      return null;
+    }
+
+    // Descartar solo oculta el aviso en la app: el push de seguridad igual se entrega.
+    if (forDelivery && alert.handledAt !== undefined) {
+      return null;
+    }
+
+    return { kind: source.kind, alertId: alert._id };
+  }
+
   if (source.kind === "refundUpdate") {
     if (!mockRefundWorkflowEnabled()) {
       return null;
@@ -328,6 +343,11 @@ async function getTarget(
 
 async function canDeliver(ctx: MutationCtx, recipientId: Id<"users">, source: NotificationSource) {
   const settings = await readPreferences(ctx, recipientId);
+
+  // Un cambio de cuenta bancaria es seguridad, no una preferencia que se pueda apagar.
+  if (source.kind === "securityAlert") {
+    return Boolean(await getTarget(ctx, recipientId, source, true));
+  }
 
   const preference = {
     paidOrder: "paidOrders",
@@ -463,6 +483,7 @@ export const claimDelivery = internalMutation({
               businessMessage: "Tienes un mensaje nuevo.",
               refundProposalReminder:
                 "Revisa la propuesta para resolver tu solicitud de reembolso.",
+              securityAlert: "Revisa los cambios en tus cuentas bancarias.",
             }[event.source.kind],
       devices: devices.flatMap((device) =>
         device.token && device.boundAt !== undefined && device.boundAt <= event._creationTime

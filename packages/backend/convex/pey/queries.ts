@@ -153,6 +153,66 @@ export async function getReceivingBankAccount(
 }
 
 /**
+ * True cuando alguna referencia del webhook ya pertenece a un pago normal. Evita que un
+ * `numRef` de un cobro normal se confunda con el de un microcobro de comprobación.
+ */
+export const hasPaymentForReferences = internalQuery({
+  args: {
+    references: v.array(v.string()),
+    transactionId: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    if (args.transactionId) {
+      const byTransaction = await ctx.db
+        .query("payments")
+        .withIndex("by_pey_transaction_id", (q) =>
+          q.eq("peyTransactionId", args.transactionId ?? undefined),
+        )
+        .first();
+
+      if (byTransaction) {
+        return true;
+      }
+    }
+
+    for (const reference of args.references) {
+      const matches = await Promise.all([
+        ctx.db
+          .query("payments")
+          .withIndex("by_pey_reference", (q) => q.eq("peyReference", reference))
+          .first(),
+        ctx.db
+          .query("payments")
+          .withIndex("by_pey_payment_id", (q) => q.eq("peyPaymentId", reference))
+          .first(),
+        ctx.db
+          .query("payments")
+          .withIndex("by_pey_link_id", (q) => q.eq("peyPaymentLinkId", reference))
+          .first(),
+        ctx.db
+          .query("payments")
+          .withIndex("by_pey_codi_id", (q) => q.eq("peyCodiId", reference))
+          .first(),
+        ctx.db
+          .query("payments")
+          .withIndex("by_attempt_id", (q) => q.eq("attemptId", reference))
+          .unique(),
+        ctx.db
+          .query("orders")
+          .withIndex("by_public_id", (q) => q.eq("publicId", reference))
+          .unique(),
+      ]);
+
+      if (matches.some(Boolean)) {
+        return true;
+      }
+    }
+
+    return false;
+  },
+});
+
+/**
  * Contexto que necesita una acción para crear un cobro. Incluye la
  * autorización: solo el vendedor de la orden puede generar el QR/link.
  */

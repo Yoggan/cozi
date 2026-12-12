@@ -291,6 +291,11 @@ describe("E2E: Business receiving accounts and catalog", () => {
       }),
     ).rejects.toThrow("No tienes acceso a esta cuenta");
 
+    // Switching a business's receiving account needs the SMS code too, not only personal ones.
+    await expect(
+      other.client.mutation(api.users.setActiveBankAccount, { bankAccountId: pendingBusiness }),
+    ).rejects.toThrow("Confirma con el código que te mandamos por SMS");
+
     await confirmSecurityCode(other.client);
     await other.client.mutation(api.users.setActiveBankAccount, { bankAccountId: pendingBusiness });
 

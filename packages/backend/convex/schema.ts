@@ -92,6 +92,42 @@ export const bankAccountStatusValidator = v.union(
   v.literal("disabled"),
 );
 
+/** `undefined` = cuenta heredada al microcobro: se trata como comprobada. */
+export const bankAccountOwnershipValidator = v.union(
+  v.literal("pending"),
+  v.literal("confirmed"),
+  v.literal("rejected"),
+);
+
+export const bankAccountRemovedReasonValidator = v.union(
+  v.literal("claimed_elsewhere"),
+  v.literal("not_me"),
+  v.literal("frozen"),
+  v.literal("support"),
+);
+
+export const bankOwnershipCheckStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("matched"),
+  v.literal("mismatched"),
+  v.literal("abandoned"),
+);
+
+export const clabeFreezeStatusValidator = v.union(v.literal("frozen"), v.literal("released"));
+
+export const clabeSupportCaseStatusValidator = v.union(v.literal("open"), v.literal("resolved"));
+
+export const clabeSupportCaseDecisionValidator = v.union(
+  v.literal("claimant"),
+  v.literal("disputed"),
+  v.literal("none"),
+);
+
+export const securityAlertKindValidator = v.union(
+  v.literal("account_linked"),
+  v.literal("account_removed"),
+);
+
 export const businessStatusValidator = v.union(v.literal("active"), v.literal("paused"));
 
 export const businessTimeZoneValidator = v.union(
@@ -151,6 +187,14 @@ export type SettlementExceptionKind = Infer<typeof settlementExceptionKindValida
 export type BankAccountType = Infer<typeof bankAccountTypeValidator>;
 
 export type BankAccountStatus = Infer<typeof bankAccountStatusValidator>;
+
+export type BankAccountOwnership = Infer<typeof bankAccountOwnershipValidator>;
+
+export type BankAccountRemovedReason = Infer<typeof bankAccountRemovedReasonValidator>;
+
+export type BankOwnershipCheckStatus = Infer<typeof bankOwnershipCheckStatusValidator>;
+
+export type SecurityAlertKind = Infer<typeof securityAlertKindValidator>;
 
 export type BillSplitMode = Infer<typeof billSplitModeValidator>;
 
@@ -266,6 +310,16 @@ export default defineSchema({
     providerStatus: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
     isDefault: v.boolean(),
+    // Microcobro "Comprueba tu cuenta". `undefined` = cuenta heredada, ya comprobada.
+    ownership: v.optional(bankAccountOwnershipValidator),
+    ownershipFailedAttempts: v.optional(v.number()),
+    ownershipLastMismatchAt: v.optional(v.number()),
+    // HMAC-SHA256 de la CLABE. La CLABE completa nunca se guarda. `undefined` hasta el backfill.
+    clabeFingerprint: v.optional(v.string()),
+    // Por qué se quitó la cuenta del perfil (si aplica). Se desactiva al mismo tiempo.
+    removedReason: v.optional(bankAccountRemovedReasonValidator),
+    // Se congeló su huella por una disputa ("No lo reconozco"/"No fui yo").
+    frozenAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
     verifiedAt: v.optional(v.number()),
@@ -274,7 +328,98 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_business", ["businessId"])
     .index("by_pey_account", ["peyBankAccountId"])
+    .index("by_clabe_fingerprint", ["clabeFingerprint"])
     .index("by_status", ["status"]),
+
+  /**
+   * Intento del microcobro de $0.01 que comprueba que la CLABE capturada es de quien la
+   * vincula. La referencia de Pey (IDC) se resuelve en el webhook y en "ya pagué".
+   */
+  bankOwnershipChecks: defineTable({
+    bankAccountId: v.id("bankAccounts"),
+    userId: v.id("users"),
+    businessId: v.optional(v.id("businesses")),
+    method: v.union(v.literal("push"), v.literal("qr")),
+    status: bankOwnershipCheckStatusValidator,
+    amountCents: v.number(),
+    peyReference: v.optional(v.string()),
+    peyTransactionId: v.optional(v.string()),
+    qrString: v.optional(v.string()),
+    deepLink: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    // `numRef` que Cozi manda a Pey. El webhook y "ya pagué" lo usan cuando falta `externalMetadata`.
+    numRef: v.optional(v.string()),
+    failureReason: v.optional(v.string()),
+    eventId: v.optional(v.string()),
+    // Pago de Pey que llegó pero no se pudo resolver: para revisión de soporte.
+    unresolvedPaymentAt: v.optional(v.number()),
+    unresolvedPaymentReason: v.optional(v.string()),
+    unresolvedPaymentAmountCents: v.optional(v.number()),
+    unresolvedPaymentTransactionId: v.optional(v.string()),
+    settledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_bank_account_created", ["bankAccountId", "createdAt"])
+    .index("by_pey_reference", ["peyReference"])
+    .index("by_pey_transaction_id", ["peyTransactionId"])
+    .index("by_num_ref", ["numRef"])
+    .index("by_unresolved_payment_at", ["unresolvedPaymentAt"])
+    .index("by_status", ["status"]),
+
+  /**
+   * Huella de CLABE congelada por una disputa. Mientras esté `frozen`, ninguna cuenta con
+   * esa huella puede recibir ni volver a vincularse. Soporte la libera al resolver el caso.
+   */
+  clabeFreezes: defineTable({
+    fingerprint: v.string(),
+    status: clabeFreezeStatusValidator,
+    // Quién pidió el congelamiento ("No fui yo" / "No lo reconozco").
+    userId: v.id("users"),
+    reason: v.union(v.literal("not_me"), v.literal("not_recognized")),
+    supportCaseId: v.optional(v.id("clabeSupportCases")),
+    createdAt: v.number(),
+    frozenAt: v.number(),
+    releasedAt: v.optional(v.number()),
+  })
+    .index("by_fingerprint", ["fingerprint"])
+    .index("by_status", ["status"]),
+
+  /**
+   * Caso de soporte de una CLABE disputada: la cuenta que la comprobó (claimant) y, si
+   * existe, la que la tenía antes y la reportó (disputed). Se resuelve desde el dashboard.
+   */
+  clabeSupportCases: defineTable({
+    fingerprint: v.string(),
+    status: clabeSupportCaseStatusValidator,
+    decision: v.optional(clabeSupportCaseDecisionValidator),
+    openedByAction: v.union(v.literal("not_me"), v.literal("not_recognized")),
+    claimantUserId: v.id("users"),
+    claimantBankAccountId: v.id("bankAccounts"),
+    disputedUserId: v.optional(v.id("users")),
+    disputedBankAccountId: v.optional(v.id("bankAccounts")),
+    createdAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+    resolvedBy: v.optional(v.string()),
+  })
+    .index("by_fingerprint_status", ["fingerprint", "status"])
+    .index("by_status_createdAt", ["status", "createdAt"]),
+
+  /**
+   * Aviso de seguridad dentro de la app. `account_linked` se crea al vincular una CLABE;
+   * `account_removed` cuando otro perfil la comprobó y se la quitamos. Ambos llevan acción.
+   */
+  securityAlerts: defineTable({
+    userId: v.id("users"),
+    kind: securityAlertKindValidator,
+    bankAccountId: v.id("bankAccounts"),
+    masked: v.string(),
+    handledAt: v.optional(v.number()),
+    handledAction: v.optional(v.union(v.literal("not_me"), v.literal("not_recognized"))),
+    supportCaseId: v.optional(v.id("clabeSupportCases")),
+    dismissedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_user_created", ["userId", "createdAt"]),
 
   businesses: defineTable({
     ownerId: v.id("users"),
@@ -735,6 +880,8 @@ export default defineSchema({
     ])
     .index("by_reconciliationIssue", ["reconciliationIssue"])
     .index("by_settlementException", ["settlementException"])
+    .index("by_bankAccountId", ["bankAccountId"])
+    .index("by_bank_account_status", ["bankAccountId", "status"])
     .index("by_business_created", ["businessId", "createdAt"]),
 
   /**
@@ -887,6 +1034,7 @@ export default defineSchema({
     source: v.union(
       v.object({ kind: v.literal("businessMessage"), id: v.id("messages") }),
       v.object({ kind: v.literal("paidOrder"), id: v.id("orders") }),
+      v.object({ kind: v.literal("securityAlert"), id: v.id("securityAlerts") }),
       v.object({ kind: v.literal("refundProposalReminder"), id: v.id("refundRequests") }),
       v.object({
         kind: v.literal("refundUpdate"),

@@ -202,6 +202,9 @@ export function parsePeyWebhook(
     firstString(root, ["transaction_id", "transactionId"]) ??
     null;
 
+  const numRef =
+    firstString(data, ["numRef", "num_ref"]) ?? firstString(root, ["numRef", "num_ref"]) ?? null;
+
   const paidAt =
     firstEpochMs(data, ["datePaid", "paidAt", "paid_at"]) ??
     firstEpochMs(root, ["datePaid", "paidAt", "paid_at"]) ??
@@ -213,6 +216,8 @@ export function parsePeyWebhook(
 
   const mxnAmount = firstFiniteNumber(data, ["amount"]) ?? firstFiniteNumber(root, ["amount"]);
 
+  const customMetadata = stringRecord(metadata.externalMetadata);
+
   return {
     eventId,
     type,
@@ -222,7 +227,26 @@ export function parsePeyWebhook(
     amountCents: explicitCents ?? (mxnAmount !== undefined ? Math.round(mxnAmount * 100) : null),
     paidAt,
     currency: firstString(data, ["currency"]) ?? firstString(root, ["currency"]) ?? null,
+    numRef,
+    payerClabe: firstString(metadata, ["clabe"]) ?? null,
+    externalMetadata: customMetadata,
   };
+}
+
+function stringRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  const record: Record<string, string> = {};
+
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "string") {
+      record[key] = entry;
+    }
+  }
+
+  return record;
 }
 
 function statusFromEventType(type: string): NormalizedPeyWebhook["status"] {
