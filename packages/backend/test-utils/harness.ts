@@ -1,10 +1,13 @@
 /// <reference types="vite/client" />
+import betterAuthTest from "@convex-dev/better-auth/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import type { TestConvex } from "convex-test";
 
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
+import { TEST_VERIFICATION_CODE } from "../convex/lib/requestSplit";
+import { SECURITY_CHECK_TTL_MS } from "../convex/lib/securityPhone";
 import schema from "../convex/schema";
 
 const convexModules = import.meta.glob([
@@ -33,6 +36,7 @@ export function createTestBackend(): BackendTest {
 
   const t = convexTest(schema, convexModules);
   rateLimiterTest.register(t);
+  betterAuthTest.register(t);
 
   return t;
 }
@@ -200,7 +204,29 @@ export async function createUser(
   };
 }
 
-export async function linkReceivingClabe(
+/** Enrolls the security phone on first use; otherwise approves one fresh code for the next step. */
+export async function confirmSecurityCode(client: AuthedClient): Promise<void> {
+  const { maskedPhone } = await client.query(api.securityPhone.status, {});
+
+  if (!maskedPhone) {
+    await client.action(api.securityPhone.sendCode, { purpose: "enroll", phone: "5512345678" });
+    await client.action(api.securityPhone.verifyCode, {
+      purpose: "enroll",
+      phone: "5512345678",
+      code: TEST_VERIFICATION_CODE,
+    });
+
+    return;
+  }
+
+  await client.action(api.securityPhone.sendCode, { purpose: "bankAccount" });
+  await client.action(api.securityPhone.verifyCode, {
+    purpose: "bankAccount",
+    code: TEST_VERIFICATION_CODE,
+  });
+}
+
+async function linkClabe(
   client: AuthedClient,
   input: {
     clabe: string;
@@ -215,6 +241,67 @@ export async function linkReceivingClabe(
     businessId: input.businessId,
     setDefault: true,
   });
+}
+
+/**
+ * Leaves a fresh bankAccount check for the next link or activation. For suites that run Pey
+ * live (no SMS stub); tests of the code flow itself go through `confirmSecurityCode`.
+ */
+async function seedSecurityCode(t: BackendTest, userId: Id<"users">): Promise<void> {
+  await t.run(async (ctx) => {
+    const user = await ctx.db.get(userId);
+
+    if (!user) {
+      throw new Error("No existe el usuario para sembrar el código");
+    }
+
+    const phone = user.phone ?? "+525512345678";
+
+    await ctx.db.patch(userId, { phone, phoneVerified: true, updatedAt: Date.now() });
+
+    for (const check of await ctx.db
+      .query("securityPhoneChecks")
+      .withIndex("by_user_kind", (q) => q.eq("userId", userId).eq("kind", "bankAccount"))
+      .take(10)) {
+      await ctx.db.delete(check._id);
+    }
+
+    await ctx.db.insert("securityPhoneChecks", {
+      userId,
+      kind: "bankAccount",
+      phone,
+      expiresAt: Date.now() + SECURITY_CHECK_TTL_MS,
+    });
+  });
+}
+
+export async function linkReceivingClabe(
+  client: AuthedClient,
+  input: {
+    clabe: string;
+    holderName: string;
+    businessId?: Id<"businesses">;
+  },
+) {
+  await confirmSecurityCode(client);
+
+  return await linkClabe(client, input);
+}
+
+/** Links in the live Pey suites, where the SMS provider is unavailable: seeds the check instead. */
+export async function linkLiveReceivingClabe(
+  t: BackendTest,
+  userId: Id<"users">,
+  client: AuthedClient,
+  input: {
+    clabe: string;
+    holderName: string;
+    businessId?: Id<"businesses">;
+  },
+) {
+  await seedSecurityCode(t, userId);
+
+  return await linkClabe(client, input);
 }
 
 export async function setupMealBusiness(

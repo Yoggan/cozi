@@ -3,11 +3,13 @@ import { AVATAR_MAX_BYTES, AVATAR_MAX_SIDE } from "@cozi/backend/image-upload";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
+import { useState } from "react";
 import type { ComponentType } from "react";
 import {
   BankIcon,
   CaretRightIcon,
   LifebuoyIcon,
+  ShieldCheckIcon,
   StorefrontIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
@@ -18,6 +20,7 @@ import { AccountSwitcher } from "@/components/account-switcher";
 import Appearance from "@/components/appearance";
 import { Avatar, Field, Form, field } from "@/components/cozi";
 import { ProfileCodeCard } from "@/components/profile-code-card";
+import { SecurityCodeDialog } from "@/components/security-code-dialog";
 import SignOutForm from "@/components/sign-out-form";
 import { bankAccountState } from "@/lib/bank-accounts";
 import { useProfile } from "@/lib/profile";
@@ -39,6 +42,8 @@ function ProfilePage() {
   const uploadUrl = useMutation(api.users.generateAvatarUploadUrl);
   const setAvatar = useMutation(api.users.setAvatar);
   const removeAvatar = useMutation(api.users.removeAvatar);
+  const securityPhone = useQuery(api.securityPhone.status, {});
+  const [securityOpen, setSecurityOpen] = useState(false);
   const personal = profile.accountType === "personal";
 
   const receiving =
@@ -127,6 +132,20 @@ function ProfilePage() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <button type="button" className="menu-row" onClick={() => setSecurityOpen(true)}>
+                  <span className="icon-chip">
+                    <ShieldCheckIcon aria-hidden className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">Teléfono de seguridad</span>
+                    <span className="block truncate text-sm text-muted-foreground">
+                      {securityPhone?.maskedPhone ?? "Agrégalo para proteger tus cobros"}
+                    </span>
+                  </span>
+                  <CaretRightIcon aria-hidden className="size-5 text-muted-foreground" />
+                </button>
+              </li>
             </ul>
           </nav>
           <AccountSwitcher />
@@ -216,6 +235,12 @@ function ProfilePage() {
           <SignOutForm />
         </div>
       </div>
+      <SecurityCodeDialog
+        open={securityOpen}
+        mode="change"
+        onClose={() => setSecurityOpen(false)}
+        onVerified={() => undefined}
+      />
     </main>
   );
 }

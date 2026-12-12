@@ -17,6 +17,7 @@ import { isBusinessEmail } from "./lib/email";
 import { setUserHandle } from "./lib/handles";
 import { HANDLE_PATTERN, normalizeHandle } from "./lib/identifiers";
 import { sendMinimumCents } from "./lib/p2pAmount";
+import { consumeBankAccountCheck } from "./lib/securityPhone";
 import { BUSINESS_PROMPT_TRANSITIONS, canTransition } from "./lib/stateMachines";
 import { isStorageReferenced } from "./lib/storage";
 
@@ -441,6 +442,8 @@ export const setActiveBankAccount = mutation({
       throw new ConvexError("Solo puedes activar una cuenta verificada");
     }
 
+    await consumeBankAccountCheck(ctx, user);
+
     const accounts = await listScopeAccounts(ctx.db, user._id, account.businessId);
 
     await setScopeDefault(ctx.db, accounts, account._id, business, Date.now());
@@ -492,6 +495,11 @@ export const updateProfile = mutation({
 
       if (phone.length > 0 && !/^\+?\d{10,15}$/.test(phone)) {
         throw new ConvexError("Escribe un teléfono válido");
+      }
+
+      // A verified security phone only moves through the SMS code, never a plain profile save.
+      if (user.phoneVerified === true && phone !== user.phone) {
+        throw new ConvexError("Cambia tu teléfono de seguridad con el código SMS");
       }
 
       patch.phone = phone || undefined;

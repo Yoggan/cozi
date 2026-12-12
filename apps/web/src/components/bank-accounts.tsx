@@ -8,8 +8,13 @@ import { toast } from "sonner";
 import BankOwnership from "@/components/bank-ownership";
 import type { OwnershipTarget } from "@/components/bank-ownership";
 import { Empty, Field, Form, Loading, field } from "@/components/cozi";
+import { SecurityCodeDialog } from "@/components/security-code-dialog";
 import { bankAccountState } from "@/lib/bank-accounts";
 import { dateTime } from "@/lib/cozi";
+
+type Pending =
+  | { kind: "link"; accountNumber: string; holderName: string }
+  | { kind: "activate"; bankAccountId: Id<"bankAccounts">; masked: string };
 
 export default function BankAccounts({ businessId }: { businessId?: Id<"businesses"> }) {
   const personal = useQuery(api.users.listBankAccounts, businessId ? "skip" : {});
@@ -20,6 +25,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
   const setActiveBankAccount = useMutation(api.users.setActiveBankAccount);
   const [formVersion, setFormVersion] = useState(0);
   const [target, setTarget] = useState<OwnershipTarget | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const formId = businessId ? "vincular-cuenta-negocio" : "vincular-cuenta";
 
   function resetLinkForm() {
@@ -138,8 +144,11 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                     variant="secondary"
                     fallback="No pudimos cambiar tu cuenta activa."
                     onSubmit={async () => {
-                      await setActiveBankAccount({ bankAccountId: account._id });
-                      toast.success(`Tus nuevos cobros llegarán a ${account.accountNumberMasked}`);
+                      setPending({
+                        kind: "activate",
+                        bankAccountId: account._id,
+                        masked: account.accountNumberMasked,
+                      });
                     }}
                   />
                 )}
@@ -179,14 +188,55 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
         submit="Vincular cuenta"
         fallback="No pudimos vincular tu cuenta. Revisa los datos e intenta de nuevo."
         onSubmit={async (data) => {
-          const digits = field(data, "accountNumber").replaceAll(/[\s-]/g, "");
+          // El código SMS confirma antes de guardar en Pey; al verificarlo sigue la comprobación.
+          setPending({
+            kind: "link",
+            accountNumber: field(data, "accountNumber").replaceAll(/[\s-]/g, ""),
+            holderName: field(data, "holderName"),
+          });
+        }}
+      >
+        <p className="text-sm font-normal text-muted-foreground">
+          Por ahora solo puedes vincular una CLABE. Las tarjetas que ya tengas siguen funcionando.
+        </p>
+        <Field
+          name="accountNumber"
+          required
+          label="CLABE de 18 dígitos"
+          inputMode="numeric"
+          autoComplete="off"
+          pattern="[0-9]{18}"
+          maxLength={18}
+        />
+        <Field
+          name="holderName"
+          label="Nombre de la persona titular"
+          autoComplete="name"
+          required
+        />
+      </Form>
+      <SecurityCodeDialog
+        open={pending !== null}
+        mode="confirm"
+        onClose={() => setPending(null)}
+        onVerified={async () => {
+          if (!pending) {
+            return;
+          }
 
-          // El paso previo de verificación por SMS (PR 2) se inserta aquí, antes de
-          // guardar en Pey, sin tocar la validación ni el flujo de comprobación.
+          if (pending.kind === "activate") {
+            await setActiveBankAccount({ bankAccountId: pending.bankAccountId });
+            toast.success(`Tus nuevos cobros llegarán a ${pending.masked}`);
+
+            return;
+          }
+
+          const digits = pending.accountNumber;
+
           const result = await linkBankAccount({
             accountType: "clabe",
             accountNumber: digits,
-            holderName: field(data, "holderName"),
+            holderName: pending.holderName,
             businessId,
             setDefault: true,
           });
@@ -215,26 +265,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
           });
           toast.info(result.reused ? "Esa CLABE ya estaba vinculada" : "Cuenta vinculada");
         }}
-      >
-        <p className="text-sm font-normal text-muted-foreground">
-          Por ahora solo puedes vincular una CLABE. Las tarjetas que ya tengas siguen funcionando.
-        </p>
-        <Field
-          name="accountNumber"
-          required
-          label="CLABE de 18 dígitos"
-          inputMode="numeric"
-          autoComplete="off"
-          pattern="[0-9]{18}"
-          maxLength={18}
-        />
-        <Field
-          name="holderName"
-          label="Nombre de la persona titular"
-          autoComplete="name"
-          required
-        />
-      </Form>
+      />
     </section>
   );
 }

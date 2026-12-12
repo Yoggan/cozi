@@ -790,8 +790,11 @@ export const linkBankAccount = action({
       }
     }
 
-    // PR 2 (verificación por SMS) va justo aquí: un único punto previo al registro en Pey
-    // que puede rechazar sin rehacer la validación, el registro ni el guardado.
+    // Código SMS (PR #114): se exige antes de registrar la CLABE en Pey y de lanzar el microcobro.
+    await ctx.runMutation(internal.securityPhone.consumeBankAccountCheck, {
+      userId: viewer._id,
+    });
+
     const fingerprint = await clabeFingerprint(digits);
 
     const linkState = await ctx.runQuery(internal.pey.ownership.getClabeLinkState, {

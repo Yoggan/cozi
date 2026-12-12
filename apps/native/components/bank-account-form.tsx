@@ -6,6 +6,7 @@ import { Button, Input, Label, Spinner, TextField, useToast } from "heroui-nativ
 import { useState } from "react";
 import { View } from "react-native";
 
+import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useProfile } from "@/contexts/profile-context";
 
 /** Vincula una CLABE en Pey. Las tarjetas ya vinculadas se siguen mostrando. */
@@ -28,9 +29,9 @@ export function BankAccountForm({
   const [accountNumber, setAccountNumber] = useState("");
   const [holderName, setHolderName] = useState(initialHolderName ?? profile.displayName);
   const [isLinking, setIsLinking] = useState(false);
+  const [showCodeSheet, setShowCodeSheet] = useState(false);
 
-  async function handleLink() {
-    // Un paso previo (p. ej. verificación por SMS) cabe aquí, antes de guardar en Pey.
+  function handleLink() {
     const digits = accountNumber.replaceAll(/[\s-]/g, "");
 
     if (digits.length !== 18) {
@@ -38,6 +39,12 @@ export function BankAccountForm({
 
       return;
     }
+
+    setShowCodeSheet(true);
+  }
+
+  async function linkAccount() {
+    const digits = accountNumber.replaceAll(/[\s-]/g, "");
 
     setIsLinking(true);
 
@@ -52,11 +59,6 @@ export function BankAccountForm({
 
       setAccountNumber("");
       await onLinked(result);
-    } catch (error) {
-      toast.show({
-        variant: "danger",
-        label: error instanceof Error ? error.message : "No pudimos vincular la cuenta",
-      });
     } finally {
       setIsLinking(false);
     }
@@ -94,6 +96,13 @@ export function BankAccountForm({
           <Button.Label>{submitLabel}</Button.Label>
         )}
       </Button>
+
+      <SecurityCodeSheet
+        visible={showCodeSheet}
+        mode="confirm"
+        onClose={() => setShowCodeSheet(false)}
+        onVerified={linkAccount}
+      />
     </View>
   );
 }

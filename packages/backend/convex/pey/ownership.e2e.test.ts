@@ -4,7 +4,7 @@ import type { AuthedClient, BackendTest } from "../../test-utils/harness";
 import {
   createTestBackend,
   createUser,
-  linkReceivingClabe,
+  linkLiveReceivingClabe,
   sendSignedPeyWebhook,
 } from "../../test-utils/harness";
 import { api, internal } from "../_generated/api";
@@ -70,12 +70,20 @@ function stubLivePey(options: {
       );
     }
 
+    if (path.startsWith("/transaction/bank-account/")) {
+      return Response.json({ items: options.paidItems ?? [], nextToken: null });
+    }
+
     if (path.startsWith("/transaction/codi/qr/")) {
       return Response.json({ items: options.paidItems ?? [], nextToken: null });
     }
 
     if (path.startsWith("/transaction/")) {
-      return Response.json(options.paidTransaction ?? { status: "PENDING" });
+      const id = decodeURIComponent(path.slice("/transaction/".length));
+
+      return Response.json(
+        options.paidTransaction ?? options.paidItems?.[0] ?? { id, status: "PENDING" },
+      );
     }
 
     throw new Error(`Ruta de Pey no esperada: ${path}`);
@@ -158,7 +166,10 @@ test("una CLABE nueva queda pendiente, no recibe, y el webhook desde la CLABE co
     handle: "beto_owner",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   expect(linked).toMatchObject({
     ownership: "pending",
@@ -245,9 +256,12 @@ test("«ya pagué» consulta a Pey, aplica el mismo resultado y no repite efecto
     handle: "ana_already_paid",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
-  expect(linked.ownershipCheck).toMatchObject({ method: "codi_qr", status: "pending" });
+  expect(linked.ownershipCheck).toMatchObject({ method: "codi_push", status: "pending" });
 
   const first = await ana.client.action(api.pey.actions.confirmBankOwnershipPayment, {
     bankAccountId: linked.bankAccountId,
@@ -288,7 +302,10 @@ test("«ya pagué» con otra CLABE suma un fallo y no lo repite al reintentar", 
     handle: "ana_already_wrong",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   const first = await ana.client.action(api.pey.actions.confirmBankOwnershipPayment, {
     bankAccountId: linked.bankAccountId,
@@ -321,7 +338,11 @@ test("tres pagos desde otra CLABE rechazan la cuenta; un webhook repetido no sum
     phone: "+525512345678",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const check = await latestCheck(t, linked.bankAccountId);
 
   if (!check) {
@@ -393,7 +414,12 @@ test("tres pagos desde otra CLABE rechazan la cuenta; un webhook repetido no sum
   ).rejects.toThrow("Captúrala de nuevo");
 
   // Capturarla de nuevo crea una fila nueva, no reutiliza la rechazada.
-  const relinked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const relinked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   expect(relinked.bankAccountId).not.toBe(linked.bankAccountId);
   expect(relinked.ownership).toBe("pending");
 });
@@ -415,7 +441,7 @@ test("gana quien comprueba: el otro perfil pierde la cuenta y sus cobros sin pub
     handle: "beto_claim",
   });
 
-  const anaAccount = await linkReceivingClabe(ana.client, {
+  const anaAccount = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
     clabe: CLABE,
     holderName: "Ana Pérez",
   });
@@ -440,7 +466,7 @@ test("gana quien comprueba: el otro perfil pierde la cuenta y sus cobros sin pub
     method: "qr",
   });
 
-  const betoAccount = await linkReceivingClabe(beto.client, {
+  const betoAccount = await linkLiveReceivingClabe(t, beto.userId, beto.client, {
     clabe: CLABE,
     holderName: "Beto Ruiz",
   });
@@ -535,7 +561,10 @@ test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela p
     setDefault: true,
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   expect(linked).toMatchObject({ ownership: "pending" });
 
@@ -600,11 +629,15 @@ test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela p
 
   // Mientras el caso está abierto, nadie nuevo puede vincular esa CLABE.
   await expect(
-    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
+    linkLiveReceivingClabe(t, carla.userId, carla.client, {
+      clabe: CLABE,
+      holderName: "Carla Núñez",
+    }),
   ).rejects.toThrow("No pudimos vincular esta cuenta");
 
   // Quien ya tiene esa cuenta en su perfil sí puede reabrirla sin ver el error genérico.
-  const betoRelink = await linkReceivingClabe(beto.client, {
+
+  const betoRelink = await linkLiveReceivingClabe(t, beto.userId, beto.client, {
     clabe: CLABE,
     holderName: "Beto Ruiz",
   });
@@ -631,7 +664,10 @@ test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela p
   expect(betoAlerts.filter((item) => item.kind === "account_removed")).toHaveLength(1);
 
   await expect(
-    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
+    linkLiveReceivingClabe(t, carla.userId, carla.client, {
+      clabe: CLABE,
+      holderName: "Carla Núñez",
+    }),
   ).rejects.toThrow("No pudimos vincular esta cuenta");
 
   // "A ninguno" libera la CLABE: las cuentas quedan quitadas pero se puede volver a vincular.
@@ -642,7 +678,7 @@ test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela p
 
   expect(resolved).toMatchObject({ resolved: true });
 
-  const relinked = await linkReceivingClabe(carla.client, {
+  const relinked = await linkLiveReceivingClabe(t, carla.userId, carla.client, {
     clabe: CLABE,
     holderName: "Carla Núñez",
   });
@@ -679,7 +715,7 @@ test("«No lo reconozco» solo bloquea la cuenta de quien lo reporta; soporte co
     phone: "+52 55 3333 3333",
   });
 
-  const anaAccount = await linkReceivingClabe(ana.client, {
+  const anaAccount = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
     clabe: CLABE,
     holderName: "Ana Pérez",
   });
@@ -692,7 +728,7 @@ test("«No lo reconozco» solo bloquea la cuenta de quien lo reporta; soporte co
 
   await ownershipWebhook(t, { checkId: anaCheck._id, payerClabe: CLABE });
 
-  const betoAccount = await linkReceivingClabe(beto.client, {
+  const betoAccount = await linkLiveReceivingClabe(t, beto.userId, beto.client, {
     clabe: CLABE,
     holderName: "Beto Ruiz",
   });
@@ -742,7 +778,10 @@ test("«No lo reconozco» solo bloquea la cuenta de quien lo reporta; soporte co
   expect(charge).toMatchObject({ status: "pending", amountCents: 9000 });
 
   await expect(
-    linkReceivingClabe(carla.client, { clabe: CLABE, holderName: "Carla Núñez" }),
+    linkLiveReceivingClabe(t, carla.userId, carla.client, {
+      clabe: CLABE,
+      holderName: "Carla Núñez",
+    }),
   ).rejects.toThrow("No pudimos vincular esta cuenta");
 
   const caseId = reaction.supportCaseId;
@@ -781,7 +820,7 @@ test("«No lo reconozco» solo bloquea la cuenta de quien lo reporta; soporte co
     isActive: true,
   });
 
-  const relinked = await linkReceivingClabe(carla.client, {
+  const relinked = await linkLiveReceivingClabe(t, carla.userId, carla.client, {
     clabe: CLABE,
     holderName: "Carla Núñez",
   });
@@ -854,7 +893,11 @@ test("otro usuario no puede comprobar ni tocar avisos ajenos", async () => {
     handle: "beto_private",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [alert] = await ana.client.query(api.securityAlerts.list, {});
 
   if (!alert) {

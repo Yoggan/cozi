@@ -15,6 +15,7 @@ import { Container } from "@/components/container";
 import { NotificationPreferences } from "@/components/notification-preferences";
 import { ProfileCodeCard } from "@/components/profile-code-card";
 import { ProfilePhoto } from "@/components/profile-photo";
+import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
@@ -28,6 +29,7 @@ export default function ProfileScreen() {
   const { signOut: handleSignOut } = useMobileNotifications();
   const profile = useProfile();
   const accounts = useQuery(api.users.listBankAccounts);
+  const securityPhone = useQuery(api.securityPhone.status, {});
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { preset, backdrop, accent, isImmersive, cardColor, cardBorder } = useAppTheme();
@@ -44,6 +46,7 @@ export default function ProfileScreen() {
   const iconMuted = isImmersive ? "rgba(255,255,255,0.70)" : muted;
 
   const [showForm, setShowForm] = useState(firstParam(params.add) === "1");
+  const [showSecuritySheet, setShowSecuritySheet] = useState(false);
 
   function openAccount(account: BankAccountView) {
     const destination = bankAccountDestination(account);
@@ -219,6 +222,40 @@ export default function ProfileScreen() {
         </Pressable>
       </Animated.View>
 
+      <Animated.View entering={FadeInDown.duration(220).delay(65)}>
+        <Pressable
+          onPress={() => setShowSecuritySheet(true)}
+          className={cn(
+            "mt-3 flex-row items-center gap-3 rounded-2xl p-4",
+            !isImmersive && "bg-surface",
+          )}
+          style={glass}
+          testID="security-phone-row"
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: accent.softHex,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Icon name="chatbubble-outline" size={19} color={accent.hex} />
+          </View>
+          <View className="flex-1">
+            <Text className="text-sm font-semibold text-foreground" style={textPrimary}>
+              Teléfono de seguridad
+            </Text>
+            <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
+              {securityPhone?.maskedPhone ?? "Agrégalo para proteger tus cobros"}
+            </Text>
+          </View>
+          <Icon name="chevron-forward" size={18} color={iconMuted} />
+        </Pressable>
+      </Animated.View>
+
       {profile.accountType === "personal" ? (
         <Animated.View entering={FadeInDown.duration(220).delay(70)}>
           <Pressable
@@ -385,6 +422,13 @@ export default function ProfileScreen() {
       </Text>
 
       <View className="h-8" />
+
+      <SecurityCodeSheet
+        visible={showSecuritySheet}
+        mode="change"
+        onClose={() => setShowSecuritySheet(false)}
+        onVerified={() => undefined}
+      />
     </Container>
   );
 }

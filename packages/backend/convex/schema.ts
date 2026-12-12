@@ -1105,6 +1105,14 @@ export default defineSchema({
     tokenIdentifier: v.string(),
   }).index("by_tokenIdentifier", ["tokenIdentifier"]),
 
+  /** A verified SMS code not yet spent: one per user and purpose, ten minutes. */
+  securityPhoneChecks: defineTable({
+    userId: v.id("users"),
+    kind: v.union(v.literal("bankAccount"), v.literal("currentPhone")),
+    phone: v.string(), // E.164 the code went to
+    expiresAt: v.number(),
+  }).index("by_user_kind", ["userId", "kind"]),
+
   /**
    * Bitácora e idempotencia de webhooks de Pey. Evita doble descuento de
    * inventario cuando Pey reintenta la misma entrega.

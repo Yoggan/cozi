@@ -94,6 +94,7 @@ app's schema. Bun's automatic env loading is off (`bunfig.toml`). See
 | `PASSWORD_RESET_EMAIL_ENABLED`, `RESEND_API_KEY`, `PASSWORD_RESET_EMAIL_FROM` | Password reset email. Off by default; needs a verified Resend sender domain.        |
 | `WAITLIST_EMAIL_FROM`                                                         | Verified Resend sender for waitlist confirmation (uses the same `RESEND_API_KEY`).  |
 | `WAITLIST_SITE_URL`                                                           | Override for waitlist links when a dev preview runs on another origin.              |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`        | SMS codes for the security phone (Twilio Verify). Required unless `PEY_MODE=mock`.  |
 | `EXPO_PUSH_ACCESS_TOKEN`                                                      | Only if Expo push security is enabled.                                              |
 
 Backend tests mock email delivery and need no provider credentials.

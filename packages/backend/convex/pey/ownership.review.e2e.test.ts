@@ -4,7 +4,7 @@ import type { BackendTest } from "../../test-utils/harness";
 import {
   createTestBackend,
   createUser,
-  linkReceivingClabe,
+  linkLiveReceivingClabe,
   sendSignedPeyWebhook,
 } from "../../test-utils/harness";
 import { api, internal } from "../_generated/api";
@@ -193,7 +193,11 @@ test("un webhook con monto distinto de 1 centavo no comprueba y queda para sopor
     handle: "ana_amount_webhook",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check) {
@@ -203,10 +207,8 @@ test("un webhook con monto distinto de 1 centavo no comprueba y queda para sopor
   const [summary] = await ana.client.query(api.users.listBankAccounts, {});
   expect(summary?.ownershipCheck).toMatchObject({
     checkId: check._id,
-    method: "codi_qr",
+    method: "codi_push",
     status: "pending",
-    qrString: expect.any(String),
-    qrImageUrl: expect.any(String),
     expiresAt: expect.any(Number),
   });
 
@@ -252,14 +254,23 @@ test("«ya pagué» con monto distinto o sin monto no comprueba y lo registra pa
     handle: "ana_amount_paid",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check) {
     throw new Error("No se creó el intento");
   }
 
-  stub.qrPayments[check.peyReference ?? ""] = [
+  const lookupId = check.numRef ?? check.peyReference ?? "";
+
+  // El intento push ya trae transactionId; aquí probamos el camino por numRef.
+  await t.run(async (ctx) => await ctx.db.patch(check._id, { peyTransactionId: undefined }));
+
+  stub.bankAccountPayments[lookupId] = [
     { id: "tx_wrong_amount", status: "PAID", amount: 0.02, metadata: { clabe: CLABE } },
   ];
 
@@ -279,7 +290,7 @@ test("«ya pagué» con monto distinto o sin monto no comprueba y lo registra pa
   });
 
   // Un pago sin monto tampoco comprueba.
-  stub.qrPayments[check.peyReference ?? ""] = [
+  stub.bankAccountPayments[lookupId] = [
     { id: "tx_without_amount", status: "PAID", metadata: { clabe: CLABE } },
   ];
 
@@ -298,7 +309,12 @@ test("dos webhooks con ids distintos del mismo pago comprueban una sola vez", as
   stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_double_webhook");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check) {
@@ -327,7 +343,12 @@ test("webhook y «ya pagué» en paralelo no duplican la confirmación ni los fa
   const stub = stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_parallel_confirm");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check?.numRef) {
@@ -370,7 +391,12 @@ test("un pago a un intento anterior tras cambiar de método comprueba la cuenta"
   stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_switch_method");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [pushCheck] = await checksFor(t, linked.bankAccountId);
 
   if (!pushCheck) {
@@ -416,7 +442,11 @@ test("un push ambiguo no crea un segundo cobro; cambiar a QR no lo abandona", as
   const stub = stubLivePey({ chargeError: { path: "/codi/pn", status: 500 } });
 
   const ana = await anaWithPhone(t, "ana_ambiguous_push");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   expect(linked.ownershipCheckError).toContain("No pudimos confirmar el envío");
 
@@ -457,7 +487,12 @@ test("un evento que no es un pago exitoso no comprueba ni suma fallos", async ()
   stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_not_successful");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check) {
@@ -497,7 +532,12 @@ test("una cuenta quitada no se vuelve a comprobar con un pago tardío", async ()
   stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_removed_late");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   const alert = (await ana.client.query(api.securityAlerts.list, {})).find(
@@ -534,9 +574,12 @@ test("gana quien comprueba en modo live y cierra los demás intentos de la cuent
     phone: "+52 55 9999 9999",
   });
 
-  const anaLinked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const anaLinked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
-  const betoLinked = await linkReceivingClabe(beto.client, {
+  const betoLinked = await linkLiveReceivingClabe(t, beto.userId, beto.client, {
     clabe: CLABE,
     holderName: "Beto Ruiz",
   });
@@ -750,7 +793,11 @@ test("un error de Pey no filtra la CLABE al refrescar ni al confirmar", async ()
   stubLivePey({ failBankAccountIds: ["ba_live_1"] });
 
   const ana = await anaWithPhone(t, "ana_pey_error");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   const refreshError = expectError(
     await ana.client
@@ -791,9 +838,12 @@ test("una cuenta quitada no cuenta como pendiente y una sin comprobar no recibe"
     phone: "+52 55 7777 7777",
   });
 
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
-  const betoLinked = await linkReceivingClabe(beto.client, {
+  const betoLinked = await linkLiveReceivingClabe(t, beto.userId, beto.client, {
     clabe: CLABE,
     holderName: "Beto Ruiz",
   });
@@ -847,7 +897,7 @@ test("el negocio no reporta como pendiente una cuenta quitada", async () => {
     tipsEnabled: false,
   });
 
-  await linkReceivingClabe(ana.client, {
+  await linkLiveReceivingClabe(t, ana.userId, ana.client, {
     clabe: CLABE,
     holderName: "Taquería Ana",
     businessId: created.businessId,
@@ -1010,7 +1060,12 @@ test("«ya pagué» consulta un push por /transaction/bank-account y no por el e
   const stub = stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_push_lookup");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check?.numRef) {
@@ -1042,7 +1097,12 @@ test("un webhook responde 500 cuando Pey no deja consultar la cuenta", async () 
   stubLivePey({ failBankAccountIds: ["ba_live_1"] });
 
   const ana = await anaWithPhone(t, "ana_webhook_500");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
   const [check] = await checksFor(t, linked.bankAccountId);
 
   if (!check) {
@@ -1065,7 +1125,11 @@ test("un caso sin contraparte rechaza la parte ausente y solo reactiva si Pey la
   const stub = stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_no_counterpart");
-  const linked = await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   const alert = (await ana.client.query(api.securityAlerts.list, {})).find(
     (item) => item.kind === "account_linked",
@@ -1160,7 +1224,7 @@ test("un numRef de un cobro normal no se confunde con el de una comprobación", 
 
   const payment = await t.run(async (ctx) => await ctx.db.get(charge.paymentId));
 
-  const linked = await linkReceivingClabe(carla.client, {
+  const linked = await linkLiveReceivingClabe(t, carla.userId, carla.client, {
     clabe: CLABE,
     holderName: "Carla Núñez",
   });
@@ -1199,7 +1263,11 @@ test("dos toques simultáneos no crean dos microcobros", async () => {
   const stub = stubLivePey({});
 
   const ana = await anaWithPhone(t, "ana_concurrent");
-  await linkReceivingClabe(ana.client, { clabe: CLABE, holderName: "Ana Pérez" });
+
+  await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
 
   const [account] = await ana.client.query(api.users.listBankAccounts, {});
 
