@@ -12,22 +12,24 @@ const closedLabels = { fulfilled: "Completado", cancelled: "Cancelado", expired:
 
 /** Activity, order details and chat all describe the payment from the viewer's side. */
 export function personalPaymentText(order: PersonalPayment) {
-  const fromViewer =
-    "fromViewer" in order
-      ? order.fromViewer
-      : (order.kind === "request") === (order.direction === "in");
+  const viewerReceives =
+    "direction" in order
+      ? order.direction === "in"
+      : (order.kind === "request") === order.fromViewer;
 
-  const viewerReceives = (order.kind === "request") === fromViewer;
+  const fromViewer = order.kind === "request" ? viewerReceives : !viewerReceives;
   const title = titles[order.kind][fromViewer ? "mine" : "theirs"];
 
   let status: string;
 
-  if (order.status === "draft" || order.status === "awaiting_payment") {
-    if (!viewerReceives) {
-      status = "Por pagar";
-    } else {
-      status = order.kind === "request" ? "Esperando pago" : "Pendiente";
-    }
+  if (order.status === "awaiting_payment") {
+    status = "Pago pendiente";
+  } else if (order.status === "draft") {
+    status = viewerReceives
+      ? order.kind === "request"
+        ? "Esperando pago"
+        : "Pendiente"
+      : "Por pagar";
   } else if (order.status === "paid") {
     status = viewerReceives ? "Recibido" : "Pagado";
   } else {

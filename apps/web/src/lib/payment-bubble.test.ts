@@ -23,3 +23,11 @@ await it("labels each side of a payment", () => {
     "Vencido",
   );
 });
+
+await it("never asks someone to pay again while an earlier payment can still settle", () => {
+  for (const kind of ["send", "request"] as const) {
+    const outgoing = personalPaymentText({ kind, direction: "out", status: "awaiting_payment" });
+    assert.equal(outgoing.status, "Pago pendiente");
+    assert.equal(outgoing.received, false);
+  }
+});
