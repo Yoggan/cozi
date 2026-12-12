@@ -6,7 +6,9 @@
 
 - Chromium at 320, 390 and 1280 CSS pixels includes narrow screens, long names and dark and light themes. The keyboard check covered 208 in-page focus stops on 19 pages. It found no covered controls, missing rings or undersized stops under the test criteria. This is not a screen reader audit.
 - The [reusable verification skill](../../.cursor/skills/verify-cozi/SKILL.md) drives Enviar and Cobrar from the dashboard. Entering 5 and then 100 changes the minimum guidance. The browser observed Convex query traffic and no transfer or request creation calls.
-- **Android evidence is interim.** Four emulator journeys passed before the expanded Business quantity test and final review edits. A device session claim blocked the final run. The pending-account home and profile have baseline captures only. Earlier captures can show superseded wording, colors and outgoing signs. No physical iPhone or assistive technology run is represented here.
+- **Android verification.** On the isolated Android emulator, the full run passed Enviar/Cobrar (165 s), Actividad/Mensajes (169 s) and Pedidos (153 s), including the add/remove quantity checks. Perfil returned to Inicio before the edit field appeared. After adding explicit screen checks, the isolated Perfil rerun passed (117 s), including the name, selected account, appearance and bank controls. These are separate runs. A single uninterrupted four-test pass remains unconfirmed.
+- The pending-account home and profile were captured on the reviewed build with the same mock user and viewport as master. Other Android captures are from the implementation pass and can show earlier wording, colors and outgoing signs. No physical iPhone or screen reader run is represented here.
+- Reproduce with the [worktree instructions](../worktree-dev.md#signed-in-android-tests) and the disposable UX package reset option. The full run used the reset before each journey. The successful profile rerun started with Ana already signed in. The runner used a 25-second action timeout, 18-second assertion timeout and disabled trace and video.
 - The same fixture identities and viewport sizes were used for comparison. Timestamps, countdowns, dynamic identifiers, emulator overlays and keyboard state may vary.
 
 ## Standards
@@ -107,7 +109,7 @@ The first review found ambiguous payment and bank statuses, overbroad header sty
 | thread desktop           | [Before](./web-thread-desktop-before.png)           | [After](./web-thread-desktop-after.png)           |
 | thread narrow            | [Before](./web-thread-narrow-before.png)            | [After](./web-thread-narrow-after.png)            |
 
-### Android emulator (interim)
+### Android emulator
 
 | Screen               | Before                                              | After                                             |
 | -------------------- | --------------------------------------------------- | ------------------------------------------------- |
@@ -139,7 +141,7 @@ The first review found ambiguous payment and bank statuses, overbroad header sty
 | home                 | [Before](./android-home-before.png)                 | [After](./android-home-after.png)                 |
 | home light           | [Before](./android-home-light-before.png)           | [After](./android-home-light-after.png)           |
 | home long            | [Before](./android-home-long-before.png)            | [After](./android-home-long-after.png)            |
-| home pending         | [Before](./android-home-pending-before.png)         | Missing                                           |
+| home pending         | [Before](./android-home-pending-before.png)         | [After](./android-home-pending-after.png)         |
 | home plain light     | [Before](./android-home-plain-light-before.png)     | [After](./android-home-plain-light-after.png)     |
 | messages             | [Before](./android-messages-before.png)             | [After](./android-messages-after.png)             |
 | new order            | [Before](./android-new-order-before.png)            | [After](./android-new-order-after.png)            |
@@ -148,7 +150,7 @@ The first review found ambiguous payment and bank statuses, overbroad header sty
 | profile              | [Before](./android-profile-before.png)              | [After](./android-profile-after.png)              |
 | profile light        | [Before](./android-profile-light-before.png)        | [After](./android-profile-light-after.png)        |
 | profile long         | [Before](./android-profile-long-before.png)         | [After](./android-profile-long-after.png)         |
-| profile pending      | [Before](./android-profile-pending-before.png)      | Missing                                           |
+| profile pending      | [Before](./android-profile-pending-before.png)      | [After](./android-profile-pending-after.png)      |
 | profile plain light  | [Before](./android-profile-plain-light-before.png)  | [After](./android-profile-plain-light-after.png)  |
 | refund               | [Before](./android-refund-before.png)               | [After](./android-refund-after.png)               |
 | refund status        | [Before](./android-refund-status-before.png)        | [After](./android-refund-status-after.png)        |

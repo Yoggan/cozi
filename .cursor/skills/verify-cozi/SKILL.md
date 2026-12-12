@@ -42,12 +42,14 @@ node .cursor/skills/verify-cozi/verify.mjs drive
 
 Chromium opens a fresh context, signs in at `/dashboard` using the labels Correo electrónico and Contraseña and the Inicia sesión button, then exercises both money forms. Other journeys use the [map](features/README.md). Local fixture emails are `ana@cozi.test`, `beto@cozi.test` and `negocio@cozi.test`, all with mock password `cozi-dev-1234`.
 
-For the four Android journeys wait for the isolated dev client and confirm its serial against the launch output. The suite signs out the current test account. Keep other drivers disconnected from this emulator.
+For the four Android journeys wait for the isolated dev client and confirm its serial against the launch output. The suite reuses a matching mock account or signs out to switch accounts. Close this thread's Device panel session before starting the runner. Keep other drivers disconnected from this emulator.
 
 ```powershell
 $env:COZI_UX_DEVICE="emulator-$(5554 + 2 * [int](Get-Content .dev-slot))"
 pnpm exec e2e run --config e2e.ux.config.ts --action-timeout 18000 --assertion-timeout 12000 --video off --trace off --reporter list
 ```
+
+For the disposable UX build only, setting both `$env:COZI_UX_PACKAGE="com.anonymous.cozi.ux"` and `$env:COZI_UX_RESET="1"` clears its local app data before every journey. Use only with disposable fixtures. The seeded backend persists.
 
 The default package is `com.anonymous.cozi`. Set `COZI_UX_PACKAGE` only for a dedicated custom dev build. The project runner uses the worktree Metro and local backend. For interactive device evidence in T3 use the Device panel tools and its bound session separately.
 

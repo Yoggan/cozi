@@ -28,5 +28,7 @@ export default {
       app: { bundleId: process.env.COZI_UX_PACKAGE ?? "com.anonymous.cozi" },
     },
   ],
+  // Includes Expo startup and account switching on the emulator.
+  timeout: 240_000,
   workers: 1,
 } satisfies E2EConfig;

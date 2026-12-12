@@ -1,3 +1,4 @@
+import type { MobileFixtures } from "@e2e-dev/mobile";
 import { beforeEach, test } from "@e2e-dev/mobile";
 import { expect } from "e2e";
 import type { TestFixtures } from "e2e";
@@ -5,14 +6,16 @@ import type { TestFixtures } from "e2e";
 import { devClientUrl, readSlot, slotPorts } from "../tools/worktree-ports";
 
 // The worktree dev client is dedicated to these local, seeded identities.
-beforeEach(async ({ device, screen }) => {
+type AndroidSession = Pick<TestFixtures & MobileFixtures, "screen" | "device">;
+
+async function openClient({ device, screen }: AndroidSession) {
   const { metro } = slotPorts(readSlot(".dev-slot"));
   await device.openLink(devClientUrl(metro));
   // Expo can show its developer tools on the first open of a debug client.
   await screen
     .getByText(/^(Close|Entrar|Perfil y cuentas)$/)
     .first()
-    .waitFor({ timeout: 45_000 });
+    .waitFor({ timeout: 75_000 });
   const close = screen.getByText("Close", { exact: true });
 
   if (await close.isVisible()) {
@@ -22,27 +25,66 @@ beforeEach(async ({ device, screen }) => {
   await screen
     .getByRole("button", /^(Entrar|Perfil y cuentas)$/)
     .first()
-    .waitFor({ timeout: 45_000 });
-  const profile = screen.getByRole("button", "Perfil y cuentas");
+    .waitFor({ timeout: 75_000 });
+}
 
-  if (await profile.isVisible()) {
-    await profile.tap();
-    const signOut = screen.getByText("Cerrar sesión", { exact: true }).first();
-    await screen.scrollUntilVisible(signOut);
-    await signOut.tap();
+beforeEach(async ({ app, screen, device }) => {
+  // Never clear the normal Cozi package or a non-test build.
+  if (
+    process.env.COZI_UX_PACKAGE === "com.anonymous.cozi.ux" &&
+    process.env.COZI_UX_RESET === "1"
+  ) {
+    await app.clearState();
   }
+
+  await openClient({ screen, device });
 });
 
-async function signIn(screen: TestFixtures["screen"], email: string) {
+async function signIn({ screen, device }: AndroidSession, account: "ana" | "negocio") {
+  const profile = screen.getByTestId("home-account");
+
+  const identity = screen.getByText(account === "ana" ? "@ana_prueba" : "@cafe_plaza", {
+    exact: true,
+  });
+
+  if (await profile.isVisible()) {
+    if (await identity.isVisible()) {
+      return;
+    }
+
+    await profile.tap();
+    await screen.getByTestId("profile-handle").waitFor();
+    const signOut = screen.getByRole("button", "Cerrar sesión", { exact: true });
+    // Scroll past the button so the entire target is on screen when the list settles.
+    await screen.scrollUntilVisible(screen.getByText(/MXN .* Hecho en/));
+    await expect(signOut).toBeVisible();
+    await signOut.tap();
+    await screen.getByRole("button", "Entrar").waitFor();
+
+    await openClient({ device, screen });
+  }
+
   await screen.getByRole("button", "Entrar").waitFor();
-  await screen.getByRole("textbox").first().fill(email);
+  // Remember me restores the last address asynchronously on mount.
+  const email = screen.getByRole("textbox").first();
+  const address = account + "@cozi.test";
+
+  await screen.getByRole("button", "Mostrar contraseña").tap();
+  const hide = screen.getByRole("button", "Ocultar contraseña");
+
+  await hide.waitFor();
+  await email.fill(address);
+  await expect(email).toHaveValue(address);
   await screen.getByRole("textbox").last().fill("cozi-dev-1234");
+  await device.dismissKeyboard();
+  await hide.tap();
+  await expect(email).toHaveValue(address);
   await screen.getByRole("button", "Entrar").tap();
-  await screen.getByRole("button", "Perfil y cuentas").waitFor();
+  await identity.waitFor({ timeout: 60_000 });
 }
 
 test("Enviar y Cobrar explican el mínimo antes de continuar", async ({ screen, device }) => {
-  await signIn(screen, "ana@cozi.test");
+  await signIn({ screen, device }, "ana");
   await screen.getByRole("button", "Enviar", { exact: true }).tap();
   const send = screen.getByRole("button", "Continuar");
   const amount = screen.getByTestId("transfer-amount");
@@ -70,8 +112,8 @@ test("Enviar y Cobrar explican el mínimo antes de continuar", async ({ screen, 
   await expect(screen.getByRole("button", "Inicio")).toBeSelected();
 });
 
-test("Actividad y Mensajes muestran el mismo cobro pendiente", async ({ screen }) => {
-  await signIn(screen, "ana@cozi.test");
+test("Actividad y Mensajes muestran el mismo cobro pendiente", async ({ screen, device }) => {
+  await signIn({ screen, device }, "ana");
   const activity = screen.getByRole("button", "Actividad", { exact: true });
   await activity.tap();
   await expect(activity).toBeSelected();
@@ -98,11 +140,13 @@ test("Actividad y Mensajes muestran el mismo cobro pendiente", async ({ screen }
 
 test("Perfil muestra el nombre, la cuenta activa y el tipo de cuenta bancaria", async ({
   screen,
+  device,
 }) => {
-  await signIn(screen, "ana@cozi.test");
+  await signIn({ screen, device }, "ana");
   await screen.getByRole("button", "Perfil y cuentas").tap();
   await expect(screen.getByTestId("profile-handle")).toHaveText("@ana_prueba");
-  await screen.getByTestId("profile-edit").tap();
+  await expect(screen.getByTestId("profile-name")).toHaveText("Ana Prueba");
+  await screen.getByRole("button", "Editar perfil").tap();
   await expect(screen.getByTestId("edit-profile-name")).toHaveValue("Ana Prueba");
   await screen.getByRole("button", "Volver").tap();
   const accounts = screen.getByRole("button", /Cuentas, Cambiar de cuenta/);
@@ -116,6 +160,7 @@ test("Perfil muestra el nombre, la cuenta activa y el tipo de cuenta bancaria", 
   await screen.getByRole("button", /^Color de acento/).tap();
   await expect(screen.getByRole("button", "Esmeralda")).toBeSelected();
   await screen.getByRole("button", "Volver").tap();
+  await expect(appearance).toBeVisible();
   const add = screen.getByRole("button", "Agregar cuenta bancaria");
   await screen.scrollUntilVisible(add);
   await add.tap();
@@ -131,8 +176,9 @@ test("Perfil muestra el nombre, la cuenta activa y el tipo de cuenta bancaria", 
 
 test("Pedidos del negocio distingue los pedidos por cobrar y abre su detalle", async ({
   screen,
+  device,
 }) => {
-  await signIn(screen, "negocio@cozi.test");
+  await signIn({ screen, device }, "negocio");
   const orders = screen.getByRole("button", "Pedidos", { exact: true });
   await orders.tap();
   await expect(orders).toBeSelected();

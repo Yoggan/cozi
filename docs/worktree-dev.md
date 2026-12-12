@@ -78,8 +78,8 @@ app link from a device manager.
 
 ## Signed-in Android tests
 
-Use a dedicated worktree emulator with a fresh or unchanged mock account. The tests sign out the
-current dev client session and switch between test users. Start the local stack with
+Use a dedicated worktree emulator with a fresh or unchanged mock account. The tests reuse the
+expected mock identity or sign out to switch fixtures. Start the local stack with
 `pnpm dev:wt --seed-ux` and wait for its emulator and Metro to finish loading.
 
 This flag keeps Ana's pending $250 request to Beto available and adds
@@ -93,6 +93,12 @@ for slot 1, run
 $env:COZI_UX_DEVICE="emulator-5556"
 pnpm exec e2e run --config e2e.ux.config.ts --action-timeout 12000 --assertion-timeout 7000 --video off --trace off
 ```
+
+For a disposable `com.anonymous.cozi.ux` build only, set `COZI_UX_PACKAGE` to that exact ID and
+`COZI_UX_RESET=1` to clear the test app's local storage before each journey. This includes saved
+accounts and settings. The seeded backend remains intact. Release the Device panel session before
+starting the runner. A stale device claim can outlive a closed app. Check its session and workspace
+before retiring an abandoned claim. Never take over an active session.
 
 The default package is `com.anonymous.cozi`. Set `COZI_UX_PACKAGE` only for a custom development
 build. The runner checks the worktree device and mock configuration before interacting with the
