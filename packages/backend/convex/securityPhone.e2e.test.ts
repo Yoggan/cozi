@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { confirmSecurityCode, createTestBackend, createUser } from "../test-utils/harness";
 import type { AuthedClient, BackendTest } from "../test-utils/harness";
@@ -51,6 +51,104 @@ function countBankAccounts(t: BackendTest) {
 }
 
 describe("E2E: Security phone step-up", () => {
+  test.each(["bankAccount", "currentPhone", "newPhone"] as const)(
+    "a pending %s verification cannot follow a changed security phone",
+    async (purpose) => {
+      const t = createTestBackend();
+
+      const { client, userId } = await createUser(t, {
+        subject: "auth_sec_changed",
+        name: "Ana Prueba",
+        email: "ana@example.com",
+        handle: "ana_sec",
+      });
+
+      await confirmSecurityCode(client);
+
+      if (purpose === "newPhone") {
+        await client.action(api.securityPhone.verifyCode, {
+          purpose: "currentPhone",
+          code: TEST_VERIFICATION_CODE,
+        });
+      }
+
+      const verifier = vi.spyOn(await import("./lib/sms"), "smsVerifier").mockReturnValueOnce({
+        send: vi.fn(),
+        check: async () => {
+          await t.mutation(internal.securityPhone.supportSetPhone, { userId, phone: "5587654321" });
+
+          return true;
+        },
+      });
+
+      try {
+        await expect(
+          client.action(api.securityPhone.verifyCode, {
+            purpose,
+            phone: purpose === "newPhone" ? "5599988877" : undefined,
+            code: TEST_VERIFICATION_CODE,
+          }),
+        ).rejects.toThrow(
+          purpose === "newPhone"
+            ? "Primero confirma tu número actual"
+            : "El código no es correcto o ya venció",
+        );
+      } finally {
+        verifier.mockRestore();
+      }
+
+      expect((await readUser(t, userId))?.phone).toBe("+525587654321");
+      expect(await readChecks(t, userId)).toEqual([]);
+    },
+  );
+
+  test("a replacement confirmation cannot complete a phone change already in flight", async () => {
+    const t = createTestBackend();
+
+    const { client, userId } = await createUser(t, {
+      subject: "auth_sec_reconfirm",
+      name: "Ana Prueba",
+      email: "ana@example.com",
+      handle: "ana_sec",
+    });
+
+    await confirmSecurityCode(client);
+
+    const original = await readUser(t, userId);
+
+    const confirmCurrent = () =>
+      client.action(api.securityPhone.verifyCode, {
+        purpose: "currentPhone",
+        code: TEST_VERIFICATION_CODE,
+      });
+
+    await confirmCurrent();
+
+    const verifier = vi.spyOn(await import("./lib/sms"), "smsVerifier").mockReturnValueOnce({
+      send: vi.fn(),
+      check: async () => {
+        await confirmCurrent();
+
+        return true;
+      },
+    });
+
+    try {
+      await expect(
+        client.action(api.securityPhone.verifyCode, {
+          purpose: "newPhone",
+          phone: "5587654321",
+          code: TEST_VERIFICATION_CODE,
+        }),
+      ).rejects.toThrow("Primero confirma tu número actual");
+    } finally {
+      verifier.mockRestore();
+    }
+
+    expect((await readUser(t, userId))?.phone).toBe(original?.phone);
+    expect((await readChecks(t, userId)).map((check) => check.kind)).toContain("currentPhone");
+  });
+
   test("linking a receiving account without a code is rejected before Pey", async () => {
     const t = createTestBackend();
 

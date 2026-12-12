@@ -1,15 +1,15 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   confirmSecurityCode,
   createTestBackend,
   createUser,
   linkReceivingClabe,
+  sendSignedPeyWebhook,
   setupMealBusiness,
 } from "../test-utils/harness";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { getReceivingBankAccount } from "./pey/queries";
 
 describe("E2E: Business receiving accounts and catalog", () => {
   test("owner lists business accounts with masked fields, gets selling switches, and strangers are rejected", async () => {
@@ -131,6 +131,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
     const first = await save("mock_ba_1111", "verified");
     const second = await save("mock_ba_2222", "verified");
     expect(await activeId()).toBe(second);
+    expect(await chargedAccountId()).toBe(second);
 
     await confirmSecurityCode(client);
     await client.mutation(api.users.setActiveBankAccount, { bankAccountId: first });
@@ -146,6 +147,7 @@ describe("E2E: Business receiving accounts and catalog", () => {
       status: "verified",
     });
     expect(await activeId()).toBe(first);
+    expect(await chargedAccountId()).toBe(first);
 
     await confirmSecurityCode(client);
     await client.mutation(api.users.setActiveBankAccount, { bankAccountId: second });
@@ -167,36 +169,178 @@ describe("E2E: Business receiving accounts and catalog", () => {
       handle: "cafe_origen",
       clabe: "012180015826225713",
       holderName: "Café Origen SA",
+      menu: [{ name: "Cafe", priceCents: 4500 }],
     });
 
-    const { bankAccountId: backup } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+    async function expectBusinessRoute(expected: Id<"bankAccounts">) {
+      const accounts = await client.query(api.businesses.listBankAccounts, {
+        businessId: cafe.businessId,
+      });
+
+      expect(accounts.map((account) => account._id)).not.toContain(second);
+      expect(accounts.filter((account) => account.isActive).map((account) => account._id)).toEqual([
+        expected,
+      ]);
+
+      const order = await client.mutation(api.orders.createBusinessOrder, {
+        businessId: cafe.businessId,
+        channel: "pos",
+        items: [{ productId: cafe.products[0].productId, quantity: 1 }],
+      });
+
+      const charge = await client.action(api.pey.actions.createCodiCharge, {
+        orderId: order.orderId,
+        method: "qr",
+      });
+
+      expect(await t.run(async (ctx) => (await ctx.db.get(charge.paymentId))?.bankAccountId)).toBe(
+        expected,
+      );
+    }
+
+    const original = (
+      await client.query(api.businesses.listBankAccounts, { businessId: cafe.businessId })
+    )[0]._id;
+
+    const link = {
       businessId: cafe.businessId,
       userId,
+      accountType: "clabe" as const,
+      holderName: "Cafe Origen SA",
+      setDefault: true,
+    };
+
+    const { bankAccountId: backup } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+      ...link,
       peyBankAccountId: "mock_ba_4444",
-      accountType: "clabe",
-      accountNumberMasked: "•••• 4444",
-      holderName: "Café Origen SA",
+      accountNumberMasked: "**** 4444",
       status: "verified",
     });
 
-    await confirmSecurityCode(client);
-    await client.mutation(api.users.setActiveBankAccount, { bankAccountId: backup });
+    await expectBusinessRoute(backup);
 
-    const businessAccounts = await client.query(api.businesses.listBankAccounts, {
-      businessId: cafe.businessId,
+    const { bankAccountId: delayed } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+      ...link,
+      peyBankAccountId: "mock_ba_5555",
+      accountNumberMasked: "**** 5555",
+      status: "pending",
     });
 
-    expect(businessAccounts.find((account) => account.isActive)?._id).toBe(backup);
-    expect(
-      await t.run(async (ctx) => {
-        const business = await ctx.db.get(cafe.businessId);
+    await t.mutation(internal.pey.mutations.updateBankAccountStatus, {
+      bankAccountId: delayed,
+      status: "verified",
+    });
+    await expectBusinessRoute(backup);
 
-        return (await getReceivingBankAccount(ctx, { sellerId: userId }, business))?._id;
-      }),
-    ).toBe(backup);
+    await confirmSecurityCode(client);
+    await client.mutation(api.users.setActiveBankAccount, { bankAccountId: original });
+    await expectBusinessRoute(original);
+
+    // Legacy records can disagree about which account is active.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(original, { isDefault: false });
+      await ctx.db.patch(backup, { isDefault: true });
+    });
+    await expectBusinessRoute(original);
+    await t.run(async (ctx) => ctx.db.patch(cafe.businessId, { defaultBankAccountId: undefined }));
+    await expectBusinessRoute(backup);
+    await t.run(async (ctx) => ctx.db.patch(backup, { isDefault: false }));
+    await expectBusinessRoute(original);
+
+    expect(
+      (await client.query(api.users.listBankAccounts, {})).map((account) => account._id),
+    ).not.toContain(backup);
     // Switching the business account leaves the personal one alone.
     expect(await activeId()).toBe(second);
     expect(await chargedAccountId()).toBe(second);
+  });
+
+  test("a Business keeps the fallback after a refresh disables its chosen account and Pey reactivates it", async () => {
+    const t = createTestBackend();
+
+    const { client, userId } = await createUser(t, {
+      subject: "auth_refresh_route",
+      name: "Elena Soto",
+      email: "elena@example.com",
+      handle: "elena_soto",
+    });
+
+    const {
+      businessId,
+      bankAccountId: fallback,
+      products,
+    } = await setupMealBusiness(client, {
+      name: "Cafe Norte",
+      handle: "cafe_norte",
+      clabe: "012180015826225713",
+      holderName: "Cafe Norte SA",
+      menu: [{ name: "Cafe", priceCents: 4500 }],
+    });
+
+    const peyBankAccountId = "ba_refresh_route";
+
+    const { bankAccountId } = await t.mutation(internal.pey.mutations.saveBankAccount, {
+      userId,
+      businessId,
+      peyBankAccountId,
+      accountType: "clabe",
+      accountNumberMasked: "**** 1234",
+      holderName: "Cafe Norte SA",
+      status: "verified",
+      setDefault: true,
+    });
+
+    async function activeAccount() {
+      const accounts = await client.query(api.businesses.listBankAccounts, { businessId });
+
+      return accounts.find((account) => account.isActive)?._id;
+    }
+
+    expect(await activeAccount()).toBe(bankAccountId);
+    vi.stubGlobal("fetch", async (url: string) => {
+      expect(url).toBe(`https://pey.invalid/bank-account/${peyBankAccountId}`);
+
+      return Response.json({ id: peyBankAccountId, codiStatus: "DISABLED" });
+    });
+    vi.stubEnv("PEY_API_BASE_URL", "https://pey.invalid");
+    vi.stubEnv("PEY_API_KEY", "test_key");
+    vi.stubEnv("PEY_MODE", "live");
+
+    try {
+      const refreshed = await client.action(api.pey.actions.refreshBankAccount, { bankAccountId });
+
+      expect(refreshed.status).toBe("disabled");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+
+    expect(await activeAccount()).toBe(fallback);
+
+    const activation = await sendSignedPeyWebhook(t, {
+      type: "bank.account.updated",
+      bankAccountId: peyBankAccountId,
+      codiStatus: "ACTIVE",
+    });
+
+    expect(activation.status).toBe(200);
+    expect(await t.run(async (ctx) => (await ctx.db.get(bankAccountId))?.status)).toBe("verified");
+    expect(await activeAccount()).toBe(fallback);
+
+    const order = await client.mutation(api.orders.createBusinessOrder, {
+      businessId,
+      channel: "pos",
+      items: [{ productId: products[0].productId, quantity: 1 }],
+    });
+
+    const charge = await client.action(api.pey.actions.createCodiCharge, {
+      orderId: order.orderId,
+      method: "qr",
+    });
+
+    expect(await t.run(async (ctx) => (await ctx.db.get(charge.paymentId))?.bankAccountId)).toBe(
+      fallback,
+    );
   });
 
   test("becoming verified never pulls deposits away from the account already receiving them", async () => {
