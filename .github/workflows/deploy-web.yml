@@ -13,7 +13,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci.yml
+
+  convex:
+    name: Deploy production Convex
+    needs: ci
+    runs-on: ubuntu-latest
+    environment:
+      name: convex-production
+      url: ${{ vars.VITE_CONVEX_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Reject superseded releases
+        run: |
+          if [[ "$(git ls-remote origin refs/heads/master | cut -f1)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Only the current master commit can deploy to production."
+            exit 1
+          fi
+
+      - name: Deploy backend for both clients
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          WEB_URL: ${{ vars.VITE_CONVEX_URL }}
+          WEB_SITE: ${{ vars.VITE_CONVEX_SITE_URL }}
+          MOBILE_URL: ${{ vars.EXPO_PUBLIC_CONVEX_URL }}
+          MOBILE_SITE: ${{ vars.EXPO_PUBLIC_CONVEX_SITE_URL }}
+        run: |
+          if [[ ! "$CONVEX_DEPLOY_KEY" =~ ^prod:([a-z0-9-]+)\|.+$ ]]; then
+            echo "::error::Set a production CONVEX_DEPLOY_KEY in the convex-production environment."
+            exit 1
+          fi
+          host="https://${BASH_REMATCH[1]}.convex"
+          if [[ "$WEB_URL" != "$host.cloud" || "$WEB_SITE" != "$host.site" ||
+                "$MOBILE_URL" != "$host.cloud" || "$MOBILE_SITE" != "$host.site" ]]; then
+            echo "::error::Web and mobile Convex URLs must match the production deployment."
+            exit 1
+          fi
+          pnpm --filter @cozi/backend exec convex deploy
+
   deploy:
+    needs: convex
     name: Deploy web to Cloudflare Workers
     runs-on: ubuntu-latest
     steps:

@@ -26,7 +26,15 @@ keep `nodejs_compat` enabled in `wrangler.json`.
 ## Deploying from GitHub Actions
 
 `.github/workflows/deploy-web.yml` runs on every push to `master` and on manual
-dispatch. It builds the worker and deploys it with `varlock-wrangler deploy`.
+dispatch from `master`. It runs both CI checks, deploys Convex for that commit,
+then builds and publishes the worker with `varlock-wrangler deploy`. A failed
+backend deploy blocks both the worker and nightly publication. Retry **Deploy web**
+on the current `master` after resolving the error. Run data migrations separately.
+
+Create a GitHub environment named `convex-production` restricted to the `master`
+branch. Store a production deployment key as the environment secret
+`CONVEX_DEPLOY_KEY`. Only the backend deploy step receives it. Both apps' public
+Convex URLs must match that key's deployment.
 
 Repository configuration it needs:
 
@@ -38,9 +46,8 @@ Repository configuration it needs:
 | `VITE_CONVEX_SITE_URL`  | variable | Same deployment's HTTP actions URL, `https://<deployment>.convex.site`                                                                                                                                                 |
 
 The two Convex URLs are `@public` in `apps/web/.env.schema`, so they are already
-in the client bundle as `VITE_*` values; keep them as repository _variables_, not
-secrets. Secrets fallback is accepted (`vars.X || secrets.X`) if you prefer to
-store them as secrets.
+in the client bundle as `VITE_*` values. Set them as repository variables so
+the deployment check can compare them with the mobile URLs.
 
 Any future key marked `@sensitive` in the schema is uploaded as a Worker secret
 automatically on the next deploy; no dashboard step is needed.
