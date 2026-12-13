@@ -2,6 +2,9 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 
 import { api } from "../convex/_generated/api";
+import { conversationItems } from "./conversation";
+
+export type { ThreadOrder } from "./conversation";
 
 export function useConversation(threadId: string | undefined) {
   const snapshot = useQuery(api.messages.getThread, threadId ? { threadId } : "skip");
@@ -28,5 +31,9 @@ export function useConversation(threadId: string | undefined) {
     };
   }, [checkedLink, openLegacy, snapshot, threadId]);
 
-  return snapshot === null && checkedLink !== threadId ? undefined : snapshot;
+  if (!snapshot) {
+    return snapshot === null && checkedLink !== threadId ? undefined : snapshot;
+  }
+
+  return { ...snapshot, ...conversationItems(snapshot) };
 }
