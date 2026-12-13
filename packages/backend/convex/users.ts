@@ -9,6 +9,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
   isVerifiedReceivingAccount,
   applyAccountChange,
+  getAccountFlags,
   summarizeAccounts,
 } from "./lib/bankAccounts";
 import { isBusinessEmail } from "./lib/email";
@@ -131,9 +132,9 @@ export const getMe = query({
       return null;
     }
 
-    const [handle, bankAccounts, avatarUrl, business, refundAccess] = await Promise.all([
+    const [handle, accountFlags, avatarUrl, business, refundAccess] = await Promise.all([
       readHandle(ctx, user._id),
-      summarizeAccounts(ctx.db, user._id),
+      getAccountFlags(ctx.db, user._id),
       user.avatarStorageId ? ctx.storage.getUrl(user.avatarStorageId) : Promise.resolve(null),
       ctx.db
         .query("businesses")
@@ -160,8 +161,7 @@ export const getMe = query({
       phone: user.phone ?? null,
       bio: user.bio ?? null,
       avatarUrl,
-      hasReceivingAccount: bankAccounts.some((account) => account.isActive),
-      hasPendingBankAccount: bankAccounts.some((account) => account.status === "pending"),
+      ...accountFlags,
       accountType: user.accountType ?? "personal",
       refundAccess,
       onboardingCompleted:
@@ -366,10 +366,7 @@ export const findByHandle = query({
       .collect();
 
     const canReceive = accounts.some(
-      (account) =>
-        account.businessId === undefined &&
-        account.status === "verified" &&
-        Boolean(account.peyBankAccountId),
+      (account) => account.businessId === undefined && isVerifiedReceivingAccount(account),
     );
 
     return {

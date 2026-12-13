@@ -112,7 +112,7 @@ function bankFromClabe(digits: string): string | undefined {
   return digits.length === 18 ? CLABE_BANKS.get(digits.slice(0, 3)) : undefined;
 }
 
-function numericRef(reference: string): string {
+export function numericRef(reference: string): string {
   const digits = reference.replaceAll(/\D/g, "").slice(0, 7);
 
   return digits.length > 0 ? digits : String(Date.now()).slice(-7);
@@ -275,6 +275,7 @@ function mapPaymentUpdate(raw: PeyPaymentDetails): PeyPaymentUpdate {
     amountCents,
     paidAt,
     failureReason: optionalString(raw.failureReason ?? raw.failure_reason),
+    payerClabe: optionalString(raw.metadata?.clabe),
   };
 }
 
@@ -330,6 +331,7 @@ export const pey: PeyClient = {
       institution:
         optionalString(raw.institution) ??
         (typeof raw.clabe === "string" ? bankFromClabe(raw.clabe) : undefined),
+      clabe: optionalString(raw.clabe),
     };
   },
 
@@ -357,6 +359,7 @@ export const pey: PeyClient = {
           concept: input.description,
           numRef: numericRef(input.reference),
           bankAccountId: input.bankAccountId,
+          externalMetadata: input.externalMetadata,
         }),
       });
 
@@ -375,6 +378,7 @@ export const pey: PeyClient = {
         generateImage: false,
         numRef: numericRef(input.reference),
         bankAccountId: input.bankAccountId,
+        externalMetadata: input.externalMetadata,
       }),
     });
 
@@ -401,6 +405,25 @@ export const pey: PeyClient = {
     const paid = findPaidTransaction(raw.items ?? [], options?.expectedAmountCents);
 
     return paid ? { id, ...paid } : { id, status: "pending" };
+  },
+
+  async listBankAccountTransactions(
+    id: string,
+    options?: PaymentLookupOptions,
+  ): Promise<Array<PeyPaymentUpdate & { transactionId?: string }>> {
+    if (isMockMode() || id.startsWith("mock_")) {
+      return [];
+    }
+
+    const raw = await peyFetch<{ items?: Array<PeyTransactionRaw> }>(
+      `${ROUTES.transactionsByBankAccount}/${encodeURIComponent(id)}`,
+      { signal: options?.signal },
+    );
+
+    return (raw.items ?? []).map((transaction) => ({
+      ...mapPaymentUpdate(transaction),
+      transactionId: optionalString(transaction.transactionId ?? transaction.id),
+    }));
   },
 
   async getPaymentLink(id: string, options?: PaymentLookupOptions): Promise<PeyPaymentLinkResult> {

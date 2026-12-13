@@ -6,6 +6,12 @@ import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
 import { applyAccountChange } from "../lib/bankAccounts";
+import {
+  CLABE_LINK_UNAVAILABLE_MESSAGE,
+  createSecurityAlert,
+  isClabeBlocked,
+} from "../lib/bankOwnership";
+import { redactClabeSequences } from "../lib/clabeOwnership";
 import { orderDeadline } from "../lib/expiry";
 import {
   holdsPublicAttemptOpen,
@@ -32,6 +38,7 @@ import {
   WEBHOOK_EVENT_TRANSITIONS,
 } from "../lib/stateMachines";
 import {
+  bankAccountOwnershipValidator,
   bankAccountStatusValidator,
   bankAccountTypeValidator,
   paymentMethodValidator,
@@ -713,6 +720,35 @@ export const expireUnpublished = internalMutation({
     await closeUnpublishedPayment(ctx, paymentId, allowPush ?? false),
 });
 
+/**
+ * La cuenta receptora se desactivó: cierra los intentos que todavía no salieron a Pey.
+ * Un QR sin referencia nunca se mostró (su código solo llega en la respuesta que no
+ * hubo) y es seguro cerrarlo. Un push o un QR ya publicados no se pueden anular y
+ * siguen conciliándose: Pey no ofrece cancelación.
+ */
+export async function expireUnpublishedAttemptsForAccount(
+  ctx: MutationCtx,
+  bankAccountId: Id<"bankAccounts">,
+) {
+  // Solo los intentos abiertos: índice compuesto y tope por estado, nunca todo el historial.
+  for (const status of ["pending", "processing"] as const) {
+    const payments = await ctx.db
+      .query("payments")
+      .withIndex("by_bank_account_status", (q) =>
+        q.eq("bankAccountId", bankAccountId).eq("status", status),
+      )
+      .take(100);
+
+    for (const payment of payments) {
+      if (payment.peyReference || payment.method === "codi_push") {
+        continue;
+      }
+
+      await settlePayment(ctx, payment, "expired");
+    }
+  }
+}
+
 /** Si Pey falla antes de crear el cobro, la orden queda reutilizable. */
 export const failPayment = internalMutation({
   args: {
@@ -790,7 +826,7 @@ export const applyProviderStatus = internalMutation({
   },
 });
 
-/** Guarda solo la máscara; el número completo nunca toca la base. */
+/** Guarda solo la máscara y la huella; el número completo nunca toca la base. */
 export const saveBankAccount = internalMutation({
   args: {
     userId: v.id("users"),
@@ -803,6 +839,8 @@ export const saveBankAccount = internalMutation({
     status: bankAccountStatusValidator,
     providerStatus: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
+    clabeFingerprint: v.optional(v.string()),
+    ownership: v.optional(bankAccountOwnershipValidator),
     setDefault: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
@@ -812,17 +850,59 @@ export const saveBankAccount = internalMutation({
       throw new ConvexError("No tienes acceso a este negocio");
     }
 
-    const existing = await ctx.db
+    if (args.clabeFingerprint && (await isClabeBlocked(ctx.db, args.clabeFingerprint))) {
+      throw new ConvexError(CLABE_LINK_UNAVAILABLE_MESSAGE);
+    }
+
+    // Pey devuelve un id nuevo por cada alta de la misma CLABE, así que este chequeo solo
+    // cubre un reintento con el mismo id. Ya no bloquea por pertenecer a otro perfil:
+    // gana quien comprueba el microcobro, no quien llegó primero.
+    const byPeyId = await ctx.db
       .query("bankAccounts")
       .withIndex("by_pey_account", (q) => q.eq("peyBankAccountId", args.peyBankAccountId))
       .first();
 
-    if (existing) {
-      if (existing.userId !== args.userId) {
-        throw new ConvexError("Esta cuenta ya está vinculada a otro usuario");
-      }
+    if (
+      byPeyId &&
+      byPeyId.userId === args.userId &&
+      byPeyId.status !== "disabled" &&
+      byPeyId.removedReason === undefined &&
+      byPeyId.frozenAt === undefined
+    ) {
+      return {
+        bankAccountId: byPeyId._id,
+        status: byPeyId.status,
+        ownership: byPeyId.ownership ?? null,
+        created: false as const,
+      };
+    }
 
-      return { bankAccountId: existing._id };
+    // Misma CLABE y mismo alcance: se reutiliza la fila en lugar de duplicarla. Una fila
+    // quitada o congelada no se reutiliza: el dueño real vuelve a vincular y comprobar.
+    if (args.clabeFingerprint) {
+      const sameClabe = (
+        await ctx.db
+          .query("bankAccounts")
+          .withIndex("by_clabe_fingerprint", (q) => q.eq("clabeFingerprint", args.clabeFingerprint))
+          .collect()
+      ).find(
+        (account) =>
+          account.userId === args.userId &&
+          account.businessId === args.businessId &&
+          account.status !== "disabled" &&
+          account.status !== "rejected" &&
+          account.removedReason === undefined &&
+          account.frozenAt === undefined,
+      );
+
+      if (sameClabe) {
+        return {
+          bankAccountId: sameClabe._id,
+          status: sameClabe.status,
+          ownership: sameClabe.ownership ?? null,
+          created: false as const,
+        };
+      }
     }
 
     const now = Date.now();
@@ -837,7 +917,9 @@ export const saveBankAccount = internalMutation({
       institution: args.institution,
       status: args.status,
       providerStatus: args.providerStatus,
-      errorMessage: args.errorMessage,
+      errorMessage: args.errorMessage ? redactClabeSequences(args.errorMessage) : undefined,
+      clabeFingerprint: args.clabeFingerprint,
+      ownership: args.ownership,
       isDefault: false,
       createdAt: now,
       updatedAt: now,
@@ -852,7 +934,20 @@ export const saveBankAccount = internalMutation({
       now,
     );
 
-    return { bankAccountId };
+    await createSecurityAlert(ctx, {
+      userId: args.userId,
+      kind: "account_linked",
+      bankAccountId,
+      masked: args.accountNumberMasked,
+      now,
+    });
+
+    return {
+      bankAccountId,
+      status: args.status,
+      ownership: args.ownership ?? null,
+      created: true as const,
+    };
   },
 });
 
@@ -891,7 +986,7 @@ export const updateBankAccountStatus = internalMutation({
     await ctx.db.patch(account._id, {
       status: args.status,
       providerStatus: args.providerStatus,
-      errorMessage: args.errorMessage,
+      errorMessage: args.errorMessage ? redactClabeSequences(args.errorMessage) : undefined,
       lastCheckedAt: now,
       updatedAt: now,
       verifiedAt: args.status === "verified" ? (account.verifiedAt ?? now) : account.verifiedAt,

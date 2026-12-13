@@ -541,8 +541,20 @@ async function seed(convex, site, web) {
   const password = "cozi-dev-1234";
 
   const users = [
-    { name: "Ana Prueba", handle: "ana_prueba", email: "ana@cozi.test", phone: "5511111111" },
-    { name: "Beto Prueba", handle: "beto_prueba", email: "beto@cozi.test", phone: "5522222222" },
+    {
+      name: "Ana Prueba",
+      handle: "ana_prueba",
+      email: "ana@cozi.test",
+      phone: "5511111111",
+      clabe: "012180015826225713",
+    },
+    {
+      name: "Beto Prueba",
+      handle: "beto_prueba",
+      email: "beto@cozi.test",
+      phone: "5522222222",
+      clabe: "012180015826225726",
+    },
   ];
 
   const run = (user, fn, fnArgs) =>
@@ -589,7 +601,8 @@ async function seed(convex, site, web) {
         run(user, "securityPhone:verifyCode", { purpose, phone: user.phone, code: "000000" });
         run(user, "pey/actions:linkBankAccount", {
           accountType: "clabe",
-          accountNumber: "012180015826225713",
+          // Each user gets their own CLABE: linking one CLABE from two profiles removes it from the first.
+          accountNumber: user.clabe,
           holderName: "Ramón Orraca Lascurain",
           setDefault: true,
         });

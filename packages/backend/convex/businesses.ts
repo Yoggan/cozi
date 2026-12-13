@@ -271,7 +271,12 @@ function receivingAccountState(accounts: Array<Doc<"bankAccounts">>): ReceivingA
   }
 
   const pending = accounts.find(
-    (account) => account.status === "pending" && account.peyBankAccountId,
+    (account) =>
+      Boolean(account.peyBankAccountId) &&
+      account.status !== "disabled" &&
+      account.removedReason === undefined &&
+      account.frozenAt === undefined &&
+      (account.status === "pending" || account.ownership === "pending"),
   );
 
   if (pending) {

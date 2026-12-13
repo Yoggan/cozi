@@ -1,10 +1,29 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
+import { codiQrImage } from "./codiQr";
+import qrcode from "qrcode-generator";
 
+/** Una cuenta heredada (`ownership` ausente) ya se considera comprobada. */
+export function isOwnershipConfirmed(account: Pick<Doc<"bankAccounts">, "ownership">): boolean {
+  return account.ownership === undefined || account.ownership === "confirmed";
+}
+
+/**
+ * La única definición de cuenta que puede recibir dinero: activa en Pey Y comprobada con
+ * el microcobro (o heredada). Todo lo que elige destino de fondos pasa por aquí.
+ */
 export function isVerifiedReceivingAccount(
   account: Doc<"bankAccounts"> | null,
 ): account is Doc<"bankAccounts"> & { peyBankAccountId: string } {
-  return account?.status === "verified" && Boolean(account.peyBankAccountId);
+  return (
+    account?.status === "verified" &&
+    Boolean(account.peyBankAccountId) &&
+    isOwnershipConfirmed(account) &&
+    // Una cuenta quitada o con la huella congelada no vuelve a recibir aunque un webhook
+    // de Pey la reporte ACTIVE.
+    account.removedReason === undefined &&
+    account.frozenAt === undefined
+  );
 }
 
 /** A business's accounts, or a user's personal ones, in creation order. */
@@ -65,9 +84,26 @@ export async function getReceivingBankAccount(db: DatabaseReader, scope: Scope) 
   return (await routing(db, scope)).active;
 }
 
+/** Profile flags do not need to load ownership attempts or render their QR codes. */
+export async function getAccountFlags(db: DatabaseReader, scope: Scope) {
+  const { accounts, active } = await routing(db, scope);
+
+  return {
+    hasReceivingAccount: active !== null,
+    hasPendingBankAccount: accounts.some(
+      (account) =>
+        account.status !== "disabled" &&
+        account.removedReason === undefined &&
+        account.frozenAt === undefined &&
+        (account.status === "pending" || account.ownership === "pending"),
+    ),
+  };
+}
+
 type AccountChange =
   | { kind: "linked"; setDefault?: boolean }
   | { kind: "verified" }
+  | { kind: "removed" }
   | { kind: "activated" };
 
 // A pending default is a preference, never a destination for a charge.
@@ -89,14 +125,14 @@ function routingState(
   return accounts.length === 0 ? { kind: "empty" } : { kind: "waiting" };
 }
 
-/** A null result leaves both the flags and the Business preference untouched. */
+/** A null result selects no new default. Stale business preferences are cleared separately. */
 function nextDefault(prior: RoutingState, change: AccountChange, changed: Doc<"bankAccounts">) {
   switch (change.kind) {
     case "activated":
       // The mutation has checked ownership, eligibility and the single-use SMS check.
       return changed._id;
     case "linked": {
-      if (prior.kind === "receiving" && changed.status !== "verified") {
+      if (prior.kind === "receiving" && !isVerifiedReceivingAccount(changed)) {
         return null;
       }
 
@@ -105,6 +141,8 @@ function nextDefault(prior: RoutingState, change: AccountChange, changed: Doc<"b
       return requested ? changed._id : null;
     }
 
+    case "removed":
+      return prior.kind === "receiving" ? prior.accountId : null;
     case "verified": {
       if (prior.kind === "receiving") {
         return prior.accountId;
@@ -143,6 +181,14 @@ export async function applyAccountChange(
   const targetId = nextDefault(prior, change, changed);
 
   if (!targetId) {
+    if (
+      business?.defaultBankAccountId !== undefined &&
+      (change.kind === "removed" ||
+        (change.kind === "verified" && business.defaultBankAccountId === accountId))
+    ) {
+      await db.patch(business._id, { defaultBankAccountId: undefined, updatedAt: now });
+    }
+
     return;
   }
 
@@ -159,10 +205,48 @@ export async function applyAccountChange(
   }
 }
 
+type OwnershipCheckSummary = {
+  checkId: Id<"bankOwnershipChecks">;
+  method: "codi_qr" | "codi_push";
+  status: "pending";
+  qrString: string | null;
+  qrImageUrl: string | null;
+  deepLink: string | null;
+  expiresAt: number | null;
+};
+
+type AccountSummary = {
+  _id: Id<"bankAccounts">;
+  accountType: "clabe" | "card";
+  accountNumberMasked: string;
+  holderName: string;
+  institution: string | null;
+  status: "pending" | "verified" | "rejected" | "disabled";
+  providerStatus: string | null;
+  errorMessage: string | null;
+  ownership: "pending" | "confirmed" | "rejected" | null;
+  ownershipAttempts: number;
+  ownershipLastMismatch: boolean;
+  // Opcional en el tipo para no romper clientes anteriores; en runtime siempre viene con
+  // el intento vigente o `null`.
+  ownershipCheck?: OwnershipCheckSummary | null;
+  removedReason: "claimed_elsewhere" | "not_me" | "frozen" | "support" | null;
+  frozen: boolean;
+  isActive: boolean;
+  canActivate: boolean;
+  createdAt: number;
+  verifiedAt: number | null;
+  lastCheckedAt: number | null;
+};
+
 /** Masked accounts for their owner, active first. */
-export async function summarizeAccounts(db: DatabaseReader, scope: Scope) {
+export async function summarizeAccounts(
+  db: DatabaseReader,
+  scope: Scope,
+): Promise<Array<AccountSummary>> {
   const { accounts, active } = await routing(db, scope);
   const activeId = active?._id;
+  const ownershipChecks = await listOwnershipChecksForAccounts(db, accounts);
 
   return accounts
     .map((account) => ({
@@ -174,6 +258,12 @@ export async function summarizeAccounts(db: DatabaseReader, scope: Scope) {
       status: account.status,
       providerStatus: account.providerStatus ?? null,
       errorMessage: account.errorMessage ?? null,
+      ownership: account.ownership ?? null,
+      ownershipAttempts: account.ownershipFailedAttempts ?? 0,
+      ownershipLastMismatch: account.ownershipLastMismatchAt !== undefined,
+      ownershipCheck: summarizeOwnershipCheck(account._id, ownershipChecks),
+      removedReason: account.removedReason ?? null,
+      frozen: account.removedReason === "frozen",
       isActive: account._id === activeId,
       canActivate: account._id !== activeId && isVerifiedReceivingAccount(account),
       createdAt: account.createdAt,
@@ -181,4 +271,50 @@ export async function summarizeAccounts(db: DatabaseReader, scope: Scope) {
       lastCheckedAt: account.lastCheckedAt ?? null,
     }))
     .sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.createdAt - a.createdAt);
+}
+
+/**
+ * Intento de microcobro vigente para retomarlo al abrir la app sin crear otro.
+ * Solo se expone el método y sus artefactos; nunca la CLABE.
+ */
+function summarizeOwnershipCheck(
+  bankAccountId: Id<"bankAccounts">,
+  checks: Array<Doc<"bankOwnershipChecks">>,
+) {
+  const latest = checks
+    .filter((check) => check.bankAccountId === bankAccountId && check.status === "pending")
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+
+  if (!latest) {
+    return null;
+  }
+
+  return {
+    checkId: latest._id,
+    method: latest.method === "push" ? ("codi_push" as const) : ("codi_qr" as const),
+    status: "pending" as const,
+    qrString: latest.qrString ?? null,
+    qrImageUrl: latest.qrString ? codiQrImage(latest.qrString, qrcode) : null,
+    deepLink: latest.deepLink ?? null,
+    expiresAt: latest.expiresAt ?? null,
+  };
+}
+
+/** Intentos recientes de las cuentas de un alcance (para exponer el vigente). */
+async function listOwnershipChecksForAccounts(
+  db: DatabaseReader,
+  accounts: Array<Doc<"bankAccounts">>,
+): Promise<Array<Doc<"bankOwnershipChecks">>> {
+  const checks = await Promise.all(
+    accounts.map(
+      async (account) =>
+        await db
+          .query("bankOwnershipChecks")
+          .withIndex("by_bank_account_created", (q) => q.eq("bankAccountId", account._id))
+          .order("desc")
+          .take(5),
+    ),
+  );
+
+  return checks.flat();
 }
