@@ -44,6 +44,27 @@ describe("conversationItems", () => {
     expect(conversationItems({ messages: [], order }).newestId).toBe(order.publicId);
   });
 
+  it("keeps all server payments and follows the newest one even without a summary order", () => {
+    const payment = {
+      ...order,
+      kind: "transaction",
+      orderKind: order.kind,
+      direction: "out",
+      isRequest: true,
+    } as const;
+
+    const timeline = [
+      payment,
+      { ...message, kind: "message" as const },
+      { ...payment, publicId: "latest", createdAt: 30 },
+    ];
+
+    const current = conversationItems({ messages: [message], order: null, timeline });
+
+    expect(current.timeline).toBe(timeline);
+    expect(current.newestId).toBe("latest");
+  });
+
   it("uses the server timeline even when empty or when Array.at is unavailable", () => {
     const timeline = [{ ...message, kind: "message" as const }];
     Object.defineProperty(timeline, "at", { value: undefined });

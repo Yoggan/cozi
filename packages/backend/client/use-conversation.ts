@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { api } from "../convex/_generated/api";
 import { conversationItems } from "./conversation";
@@ -31,9 +31,10 @@ export function useConversation(threadId: string | undefined) {
     };
   }, [checkedLink, openLegacy, snapshot, threadId]);
 
-  if (!snapshot) {
-    return snapshot === null && checkedLink !== threadId ? undefined : snapshot;
-  }
+  const conversation = useMemo(
+    () => (snapshot ? { ...snapshot, ...conversationItems(snapshot) } : snapshot),
+    [snapshot],
+  );
 
-  return { ...snapshot, ...conversationItems(snapshot) };
+  return conversation === null && checkedLink !== threadId ? undefined : conversation;
 }
