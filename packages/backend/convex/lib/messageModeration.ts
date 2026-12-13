@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { conversationKey } from "./conversationThreads";
+import { conversationKey, threadBusinessId } from "./conversationThreads";
 
 const REPORT_EVIDENCE_LIMIT = 20;
 const MESSAGING_UNAVAILABLE = "No se pueden enviar mensajes en esta conversación";
@@ -64,7 +64,8 @@ async function readReportState(
   reporterId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
-  const key = await conversationKey(ctx, await ctx.db.get(threadIds[0]));
+  const thread = await ctx.db.get(threadIds[0]);
+  const key = await conversationKey(ctx, thread);
 
   if (!key) {
     throw new ConvexError("Conversación no encontrada");
@@ -80,7 +81,7 @@ async function readReportState(
       return status ? pair.eq("status", status) : pair;
     });
 
-  const [sources, pending, reviewed, legacy] = await Promise.all([
+  const [sources, pending, reviewed, legacy, previous] = await Promise.all([
     Promise.all(
       threadIds.map((threadId) =>
         ctx.db
@@ -95,13 +96,20 @@ async function readReportState(
     reports(key, "pending").first(),
     reports(key, "reviewed").order("desc").first(),
     reports(undefined).first(),
+    // Until the report backfill finishes, each business thread ID was its own key.
+    Promise.all(
+      (thread && (await threadBusinessId(ctx, thread)) ? threadIds : []).map(async (id) => ({
+        pending: await reports(id, "pending").first(),
+        reviewed: await reports(id, "reviewed").order("desc").first(),
+      })),
+    ),
   ]);
 
   const source: Doc<"messages"> | undefined = sources
     .filter((message) => message !== null)
     .sort((a, b) => b._creationTime - a._creationTime)[0];
 
-  if (pending) {
+  if (pending || previous.some((row) => row.pending)) {
     return { status: "pending" as const, source, key };
   }
 
@@ -109,7 +117,11 @@ async function readReportState(
     return { status: "syncing" as const, source, key };
   }
 
-  if (reviewed && reviewed.sourceMessageId === source?._id) {
+  if (
+    [reviewed, ...previous.map((row) => row.reviewed)].some(
+      (report) => report && report.sourceMessageId === source?._id,
+    )
+  ) {
     return { status: "reviewed" as const, source, key };
   }
 

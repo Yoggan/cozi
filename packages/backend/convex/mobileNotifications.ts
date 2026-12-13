@@ -12,6 +12,8 @@ import {
   mockRefundWorkflowEnabled,
 } from "../refundWorkflow/records";
 
+import { conversationMuted, readConversation, threadBusinessId } from "./lib/conversationThreads";
+
 const defaults = { businessMessages: false, paidOrders: false };
 const deviceVersion = { installationKey: v.string(), revision: v.number() };
 const MAX_DEVICES = 100;
@@ -324,7 +326,7 @@ async function getTarget(
     return null;
   }
 
-  if (!thread.businessId && !(thread.orderId && (await ctx.db.get(thread.orderId))?.businessId)) {
+  if (!(await threadBusinessId(ctx, thread))) {
     return null;
   }
 
@@ -334,11 +336,13 @@ async function getTarget(
     return null;
   }
 
-  if (forDelivery && (isOwner ? thread.ownerMuted : thread.customerMuted)) {
+  const threads = await readConversation(ctx, thread);
+
+  if (!threads.length || (forDelivery && conversationMuted(threads, recipientId))) {
     return null;
   }
 
-  return { kind: source.kind, threadId: thread._id };
+  return { kind: source.kind, threadId: threads[0]._id };
 }
 
 async function canDeliver(ctx: MutationCtx, recipientId: Id<"users">, source: NotificationSource) {

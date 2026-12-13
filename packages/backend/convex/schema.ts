@@ -977,6 +977,9 @@ export default defineSchema({
     customerId: v.id("users"),
     ownerId: v.id("users"),
     channel: v.literal("app"),
+    // A post-upgrade choice overrides all legacy mutes, even during a partial merge.
+    ownerMuteOverride: v.optional(v.boolean()),
+    customerMuteOverride: v.optional(v.boolean()),
     ownerMuted: v.optional(v.boolean()),
     customerMuted: v.optional(v.boolean()),
     externalThreadId: v.optional(v.string()), // futuro WhatsApp/Instagram

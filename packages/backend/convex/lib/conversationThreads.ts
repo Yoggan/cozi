@@ -13,12 +13,25 @@ export type LegacyReadBudget = { remaining: number };
 const PAIR_SCAN_LIMIT = 64;
 const CANONICAL_SCAN_PAGES = 8;
 
-export async function isPersonal(ctx: QueryCtx | MutationCtx, thread: Thread) {
-  if (thread.personalPairKey) {
-    return true;
+export async function threadBusinessId(ctx: QueryCtx, thread: Thread) {
+  if (thread.businessId || thread.personalPairKey || !thread.orderId) {
+    return thread.businessId;
   }
 
-  return !thread.businessId && (!thread.orderId || !(await ctx.db.get(thread.orderId))?.businessId);
+  return (await ctx.db.get(thread.orderId))?.businessId;
+}
+
+export async function isPersonal(ctx: QueryCtx, thread: Thread) {
+  return !(await threadBusinessId(ctx, thread));
+}
+
+export function conversationMuted([canonical, ...aliases]: Array<Thread>, viewer: Id<"users">) {
+  const muted = (row: Thread) => (row.ownerId === viewer ? row.ownerMuted : row.customerMuted);
+
+  const explicit =
+    canonical.ownerId === viewer ? canonical.ownerMuteOverride : canonical.customerMuteOverride;
+
+  return explicit ?? (Boolean(muted(canonical)) || aliases.some(muted));
 }
 
 export function pairDirections(first: Id<"users">, second: Id<"users">) {
@@ -53,9 +66,11 @@ export async function conversationKey(
     return null;
   }
 
-  return (await isPersonal(ctx, thread))
-    ? personalPairKey(thread.ownerId, thread.customerId)
-    : thread._id;
+  const businessId = await threadBusinessId(ctx, thread);
+
+  return businessId
+    ? [businessId, thread.ownerId, thread.customerId].join(":")
+    : personalPairKey(thread.ownerId, thread.customerId);
 }
 
 function byCreation(a: Thread, b: Thread) {
@@ -124,16 +139,29 @@ async function readRecentPairThreads(
 }
 
 /**
- * The pair's one write target: the thread that holds the pair key, or its oldest personal thread
- * until a mutation stores that choice with `claimConversation`.
+ * Prefer the claimed personal pair or business profile. Otherwise the first
+ * matching legacy order becomes the write target when a mutation claims it.
  */
 export async function findCanonicalThread(
   ctx: QueryCtx | MutationCtx,
   first: Id<"users">,
   second: Id<"users">,
+  businessId?: Id<"businesses">,
   budget?: LegacyReadBudget,
 ) {
-  const consolidated = await findConsolidatedThread(ctx, first, second);
+  // A profile thread (or claimed order) already has the business on the row.
+  const consolidated = businessId
+    ? await ctx.db
+        .query("messageThreads")
+        .withIndex("by_participants", (q) =>
+          q
+            .eq("businessId", businessId)
+            .eq("ownerId", first)
+            .eq("customerId", second)
+            .eq("redirectTo", undefined),
+        )
+        .first()
+    : await findConsolidatedThread(ctx, first, second);
 
   if (consolidated) {
     return consolidated;
@@ -163,7 +191,10 @@ export async function findCanonicalThread(
     }
 
     for (const thread of page) {
-      if (await isPersonal(ctx, thread)) {
+      if (
+        (!businessId || thread.ownerId === first) &&
+        (await threadBusinessId(ctx, thread)) === businessId
+      ) {
         return thread;
       }
     }
@@ -183,18 +214,24 @@ async function resolveCanonicalThread(
   thread: Thread,
   budget?: LegacyReadBudget,
 ) {
-  if (!(await isPersonal(ctx, thread))) {
-    return thread;
-  }
+  const businessId = await threadBusinessId(ctx, thread);
 
-  return await findCanonicalThread(ctx, thread.ownerId, thread.customerId, budget);
+  return await findCanonicalThread(ctx, thread.ownerId, thread.customerId, businessId, budget);
 }
 
 /** Stores the pair key, so every later read and write from any alias resolves to this thread. */
 export async function claimConversation(ctx: MutationCtx, thread: Thread) {
   const canonical = (await resolveCanonicalThread(ctx, thread)) ?? thread;
 
-  if (!canonical.personalPairKey && (await isPersonal(ctx, canonical))) {
+  const businessId = await threadBusinessId(ctx, canonical);
+
+  if (businessId && !canonical.businessId) {
+    await ctx.db.patch(canonical._id, { businessId });
+
+    return { ...canonical, businessId };
+  }
+
+  if (!businessId && !canonical.personalPairKey) {
     await ctx.db.patch(canonical._id, {
       personalPairKey: personalPairKey(canonical.ownerId, canonical.customerId),
     });
@@ -213,17 +250,23 @@ export async function readConversation(
   limit = CONVERSATION_LIMIT,
   budget?: LegacyReadBudget,
 ): Promise<Array<Thread>> {
-  const canonical = await resolveCanonicalThread(ctx, thread, budget);
+  let canonical = await resolveCanonicalThread(ctx, thread, budget);
 
   if (!canonical) {
     return [];
   }
 
   if (
-    (canonical.personalPairKey && canonical.consolidation === "complete") ||
-    !(await isPersonal(ctx, canonical))
+    (canonical.personalPairKey || canonical.businessId) &&
+    canonical.consolidation === "complete"
   ) {
     return [canonical];
+  }
+
+  const businessId = await threadBusinessId(ctx, canonical);
+
+  if (businessId) {
+    canonical = { ...canonical, businessId };
   }
 
   const perDirection = budget ? Math.min(limit * 2, Math.floor(budget.remaining / 4)) : limit * 2;
@@ -245,10 +288,11 @@ export async function readConversation(
 
   const recent = candidates.filter((row) => row._id !== canonical._id);
 
-  const personal = await Promise.all(recent.map((row) => isPersonal(ctx, row)));
+  const key = await conversationKey(ctx, canonical);
+  const keys = await Promise.all(recent.map((row) => conversationKey(ctx, row)));
 
   const siblings = recent
-    .filter((_, index) => personal[index])
+    .filter((_, index) => keys[index] === key)
     .sort((a, b) => b.lastMessageAt - a.lastMessageAt || byCreation(a, b));
 
   return [canonical, ...siblings.slice(0, limit - 1)];
