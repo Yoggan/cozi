@@ -15,7 +15,7 @@ import {
   freezeClabeFingerprint,
   releaseClabeFreeze,
 } from "../lib/bankOwnership";
-import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "../lib/bankAccounts";
+import { applyAccountChange } from "../lib/bankAccounts";
 import { clabeFingerprint, OWNERSHIP_CHECK_AMOUNT_CENTS } from "../lib/clabeOwnership";
 import {
   BANK_ACCOUNT_TRANSITIONS,
@@ -588,15 +588,7 @@ export const settleOwnershipCheck = internalMutation({
         const confirmed = await ctx.db.get(account._id);
 
         if (confirmed) {
-          const business = confirmed.businessId ? await ctx.db.get(confirmed.businessId) : null;
-          const accounts = await listScopeAccounts(ctx.db, confirmed.userId, confirmed.businessId);
-          const receiving = pickActiveAccount(accounts, business?.defaultBankAccountId);
-
-          // Si nadie más recibe, esta cuenta toma el relevo como default del alcance.
-          if (!receiving) {
-            await setScopeDefault(ctx.db, accounts, confirmed._id, business, now);
-          }
-
+          await applyAccountChange(ctx.db, confirmed._id, { kind: "verified" }, now);
           await claimClabeFingerprint(ctx, confirmed, now);
         }
       }
@@ -818,13 +810,7 @@ export const applyClabeSupportResolution = internalMutation({
         updatedAt: now,
       });
 
-      const business = account.businessId ? await ctx.db.get(account.businessId) : null;
-      const accounts = await listScopeAccounts(ctx.db, account.userId, account.businessId);
-      const receiving = pickActiveAccount(accounts, business?.defaultBankAccountId);
-
-      if (receiving) {
-        await setScopeDefault(ctx.db, accounts, receiving._id, business, now);
-      }
+      await applyAccountChange(ctx.db, account._id, { kind: "verified" }, now);
 
       touchedScopes.add(`${account.userId}:${account.businessId ?? ""}`);
     }

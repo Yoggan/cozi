@@ -147,6 +147,57 @@ async function openOrder(client: AuthedClient) {
   return await client.mutation(api.p2p.createRequest, { amountCents: 20_000 });
 }
 
+test("confirming a second CLABE preserves the current receiving account", async () => {
+  const t = createTestBackend();
+  stubLivePey({});
+
+  const ana = await createUser(t, {
+    subject: "auth_owner_routing",
+    name: "Ana Pérez",
+    email: "ana@cozi.test",
+    handle: "ana_routing",
+    phone: "+52 55 1234 5678",
+  });
+
+  const original = await t.mutation(internal.pey.mutations.saveBankAccount, {
+    userId: ana.userId,
+    peyBankAccountId: "ba_original",
+    accountType: "clabe",
+    accountNumberMasked: "•••• 1234",
+    holderName: "Ana Pérez",
+    status: "verified",
+    setDefault: true,
+  });
+
+  const linked = await linkLiveReceivingClabe(t, ana.userId, ana.client, {
+    clabe: CLABE,
+    holderName: "Ana Pérez",
+  });
+
+  const check = await latestCheck(t, linked.bankAccountId);
+
+  if (!check) {
+    throw new Error("Missing ownership check");
+  }
+
+  expect(await t.run((ctx) => ctx.db.get(original.bankAccountId))).toMatchObject({
+    isDefault: true,
+  });
+  expect(await ana.client.query(api.users.getMe, {})).toMatchObject({
+    hasReceivingAccount: true,
+    hasPendingBankAccount: true,
+  });
+  await ownershipWebhook(t, {
+    checkId: check._id,
+    payerClabe: CLABE,
+    transactionId: "tx_second_clabe",
+  });
+  expect(await ana.client.query(api.users.listBankAccounts, {})).toMatchObject([
+    { _id: original.bankAccountId, isActive: true },
+    { _id: linked.bankAccountId, ownership: "confirmed", isActive: false, canActivate: true },
+  ]);
+});
+
 test("una CLABE nueva queda pendiente, no recibe, y el webhook desde la CLABE correcta la confirma", async () => {
   const t = createTestBackend();
   const stub = stubLivePey({});

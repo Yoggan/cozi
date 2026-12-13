@@ -24,6 +24,7 @@ import { PinEntryDots, PinKeypad } from "@/components/app-lock-screen";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
+import { biometricNote } from "@/lib/biometric-status";
 
 const PIN_LENGTH = 4;
 
@@ -87,7 +88,7 @@ export default function SecurityScreen() {
   const {
     isEnabled,
     hasLoaded,
-    biometricAvailable,
+    biometricStatus,
     biometricEnabled,
     biometricLabel,
     setPin,
@@ -216,13 +217,8 @@ export default function SecurityScreen() {
     ]);
   }
 
-  const biometricNote = !biometricAvailable
-    ? "Requiere recompilar el cliente nativo con biometría"
-    : !isEnabled
-      ? "Configura un PIN primero"
-      : biometricEnabled
-        ? `${biometricLabel} activado`
-        : `Entra sin escribir tu PIN usando ${biometricLabel}`;
+  const biometricReady = biometricStatus === "ready";
+  const biometricNoteIsWarning = isEnabled && !biometricReady && biometricStatus !== "checking";
 
   return (
     <View style={[styles.root, { backgroundColor: baseColor }]}>
@@ -404,12 +400,14 @@ export default function SecurityScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={[styles.rowTitle, { color: foreground }]}>Desbloqueo biométrico</Text>
-              <Text style={[styles.rowSubtitle, { color: biometricAvailable ? muted : warning }]}>
-                {biometricNote}
+              <Text
+                style={[styles.rowSubtitle, { color: biometricNoteIsWarning ? warning : muted }]}
+              >
+                {biometricNote(biometricStatus, { pinEnabled: isEnabled, biometricEnabled })}
               </Text>
             </View>
             <GlassSwitch
-              disabled={!biometricAvailable || !isEnabled}
+              disabled={!isEnabled || (!biometricReady && !biometricEnabled)}
               onChange={(next) => {
                 void impactAsync(ImpactFeedbackStyle.Light);
                 void setBiometricEnabled(next);

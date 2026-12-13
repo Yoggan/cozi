@@ -4,7 +4,7 @@ import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { authComponent } from "../auth";
 import { enqueueMobileNotification } from "../mobileNotifications";
 import { expireUnpublishedAttemptsForAccount } from "../pey/mutations";
-import { listScopeAccounts, pickActiveAccount, setScopeDefault } from "./bankAccounts";
+import { applyAccountChange } from "./bankAccounts";
 
 export type BankAccountRemovedReason = NonNullable<Doc<"bankAccounts">["removedReason"]>;
 
@@ -131,15 +131,7 @@ export async function disableAccountForProfile(
     updatedAt: now,
   });
 
-  const business = account.businessId ? await ctx.db.get(account.businessId) : null;
-  const accounts = await listScopeAccounts(ctx.db, account.userId, account.businessId);
-  const replacement = pickActiveAccount(accounts, business?.defaultBankAccountId);
-
-  if (replacement) {
-    await setScopeDefault(ctx.db, accounts, replacement._id, business, now);
-  } else if (business?.defaultBankAccountId !== undefined) {
-    await ctx.db.patch(business._id, { defaultBankAccountId: undefined, updatedAt: now });
-  }
+  await applyAccountChange(ctx.db, account._id, { kind: "removed" }, now);
 
   await expireUnpublishedAttemptsForAccount(ctx, account._id);
 

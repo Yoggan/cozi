@@ -1,10 +1,10 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import { internalQuery } from "../_generated/server";
 import type { DatabaseReader, QueryCtx } from "../_generated/server";
-import { listScopeAccounts, pickActiveAccount } from "../lib/bankAccounts";
+import { getReceivingBankAccount } from "../lib/bankAccounts";
 import { isOrderPaid, isTakingOrders } from "../lib/stateMachines";
 import { CODI_PUSH_WINDOW_MS } from "./client";
 
@@ -142,16 +142,6 @@ export async function findExposedAttempt(db: DatabaseReader, orderId: Id<"orders
   return payments.find((p) => p.peyReference || p.method !== "codi_qr") ?? null;
 }
 
-export async function getReceivingBankAccount(
-  ctx: QueryCtx,
-  order: Pick<Doc<"orders">, "sellerId">,
-  business: Doc<"businesses"> | null,
-) {
-  const accounts = await listScopeAccounts(ctx.db, order.sellerId, business?._id);
-
-  return pickActiveAccount(accounts, business?.defaultBankAccountId);
-}
-
 /**
  * True cuando alguna referencia del webhook ya pertenece a un pago normal. Evita que un
  * `numRef` de un cobro normal se confunda con el de un microcobro de comprobación.
@@ -271,7 +261,7 @@ export const getOrderForCharge = internalQuery({
       throw new ConvexError("El negocio no está aceptando pedidos");
     }
 
-    const bankAccount = await getReceivingBankAccount(ctx, order, business);
+    const bankAccount = await getReceivingBankAccount(ctx.db, business ?? order.sellerId);
 
     if (!bankAccount) {
       throw new ConvexError(
