@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
+import { createUser } from "../test-utils/harness";
 import { drainMerges, insertLegacyThreads, setupGuardrailThreads } from "../test-utils/messages";
 import { api, internal } from "./_generated/api";
 
@@ -566,5 +567,292 @@ describe("Unread counter backfill", () => {
     await expect(t.run((ctx) => ctx.db.get(orderThread))).resolves.toMatchObject({
       ownerUnread: 2,
     });
+  });
+});
+
+describe("Continuous conversations", () => {
+  test("combines profile and order history, preserves links, mutes, counters and reports", async () => {
+    const { t, owner, customer, business, businessThread, orderThread, order } =
+      await setupGuardrailThreads();
+
+    const { first, second } = await t.run(async (ctx) => {
+      const template = await ctx.db
+        .query("orders")
+        .withIndex("by_public_id", (q) => q.eq("publicId", order.publicId))
+        .unique();
+
+      if (!template) {
+        throw new Error("Missing personal order");
+      }
+
+      const { _id, _creationTime, ...fields } = template;
+      await ctx.db.patch(businessThread, {
+        consolidation: undefined,
+        ownerMuted: false,
+        lastMessageAt: 0,
+      });
+
+      const addOrder = async (createdAt: number) => {
+        const orderId = await ctx.db.insert("orders", {
+          ...fields,
+          businessId: business.businessId,
+          publicId: "shop-" + createdAt,
+          createdAt,
+        });
+
+        const threadId = await ctx.db.insert("messageThreads", {
+          orderId,
+          ownerId: owner.userId,
+          customerId: customer.userId,
+          channel: "app",
+          createdAt,
+          updatedAt: createdAt,
+          lastMessageAt: createdAt + 1,
+          ownerMuted: createdAt === 10,
+          customerMuted: true,
+        });
+
+        const messageId = await ctx.db.insert("messages", {
+          threadId,
+          senderId: customer.userId,
+          text: "Order " + createdAt,
+          createdAt: createdAt + 1,
+        });
+
+        return { threadId, messageId };
+      };
+
+      const first = await addOrder(10);
+      const second = await addOrder(20);
+      await ctx.db.insert("messageReports", {
+        conversationKey: first.threadId,
+        threadId: first.threadId,
+        reporterId: owner.userId,
+        reportedId: customer.userId,
+        status: "pending",
+        evidenceIds: [first.messageId],
+        sourceMessageId: first.messageId,
+      });
+
+      return { first, second };
+    });
+
+    const view = (threadId: typeof businessThread) =>
+      owner.client.query(api.messages.getThread, { threadId });
+
+    const before = await view(first.threadId);
+    expect(before).toMatchObject({
+      threadId: businessThread,
+      isMuted: true,
+      unreadCount: 2,
+      reportStatus: "pending",
+      business: { businessId: business.businessId },
+    });
+    expect(before?.timeline.map((row) => row.createdAt)).toEqual([10, 11, 20, 21]);
+    expect((await view(orderThread))?.timeline).toHaveLength(1);
+    expect(await owner.client.query(api.messages.listThreads, {})).toHaveLength(2);
+
+    for (const orderPublicId of ["shop-10", "shop-20"]) {
+      expect(
+        await customer.client.mutation(api.messages.getOrCreateOrderThread, { orderPublicId }),
+      ).toEqual({ threadId: businessThread });
+      expect(await owner.client.query(api.messages.getOrderThreadState, { orderPublicId })).toEqual(
+        { threadId: businessThread, canMessage: true },
+      );
+    }
+
+    await owner.client.mutation(api.messages.reportThread, { threadId: second.threadId });
+    await customer.client.mutation(api.messages.setMuted, {
+      threadId: first.threadId,
+      authUserId: "auth_guardrails_customer",
+      muted: false,
+    });
+    await owner.client.mutation(api.mobileNotifications.setPreferences, {
+      authUserId: "auth_guardrails_owner",
+      kind: "businessMessages",
+      enabled: true,
+    });
+    await customer.client.mutation(api.messages.sendMessage, {
+      threadId: second.threadId,
+      text: "Muted",
+    });
+    expect(await t.run((ctx) => ctx.db.query("mobileNotificationEvents").first())).toBeNull();
+
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messageSupport.backfillReportKeys, {});
+
+      for (let i = 0; i < 2; i++) {
+        await t.mutation(internal.messageMigration.consolidatePersonalThreads, {
+          includeBusiness: true,
+        });
+        await drainMerges(t);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const merged = await view(businessThread);
+    expect(merged).toMatchObject({ isMuted: true, unreadCount: 3, reportStatus: "pending" });
+    expect(merged?.timeline).toHaveLength(5);
+    expect(await view(first.threadId)).toEqual(merged);
+    expect(await view(second.threadId)).toEqual(merged);
+    expect(
+      await customer.client.query(api.messages.getThread, { threadId: second.threadId }),
+    ).toMatchObject({ isMuted: false });
+    expect(await t.run((ctx) => ctx.db.query("messageReports").take(2))).toMatchObject([
+      { threadId: businessThread, evidenceIds: [first.messageId] },
+    ]);
+    await owner.client.mutation(api.messages.markRead, { threadId: first.threadId });
+    expect(await owner.client.query(api.messages.unreadTotal, {})).toBe(0);
+  });
+
+  test("a mute outside the visible history suppresses delivery until an explicit unmute", async () => {
+    const setup = await setupGuardrailThreads();
+    const { t, owner, customer, businessThread } = setup;
+    const orderId = await replaceWithBusinessOrder(setup);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(businessThread, { consolidation: undefined });
+
+      for (let index = 1; index <= 33; index++) {
+        await ctx.db.insert("messageThreads", {
+          orderId,
+          ownerId: owner.userId,
+          customerId: customer.userId,
+          channel: "app",
+          createdAt: index,
+          updatedAt: index,
+          lastMessageAt: index,
+          ownerMuted: index === 1,
+        });
+      }
+    });
+
+    const authUserId = "auth_guardrails_owner";
+    const message = { threadId: businessThread, text: "Hello" };
+    const event = () => t.run((ctx) => ctx.db.query("mobileNotificationEvents").first());
+
+    vi.useFakeTimers();
+
+    try {
+      await owner.client.mutation(api.mobileNotifications.setPreferences, {
+        authUserId,
+        kind: "businessMessages",
+        enabled: true,
+      });
+      await customer.client.mutation(api.messages.sendMessage, message);
+      expect(await event()).toBeNull();
+      await owner.client.mutation(api.messages.setMuted, {
+        authUserId,
+        threadId: businessThread,
+        muted: false,
+      });
+      await customer.client.mutation(api.messages.sendMessage, message);
+      expect(await event()).toMatchObject({ recipientId: owner.userId });
+      await drainMerges(t);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a new order opens the same chat as the profile for that customer only", async () => {
+    const setup = await setupGuardrailThreads();
+    const { t, owner, customer, business, businessThread, order } = setup;
+    await replaceWithBusinessOrder(setup);
+    await t.run((ctx) => ctx.db.delete(businessThread));
+
+    const other = await createUser(t, {
+      subject: "another_customer",
+      name: "Other",
+      email: "other@example.com",
+      handle: "another_customer",
+    });
+
+    const orderPublicId = order.publicId + "-business";
+
+    const { threadId } = await owner.client.mutation(api.messages.getOrCreateOrderThread, {
+      orderPublicId,
+    });
+
+    const args = { businessId: business.businessId };
+    expect(await customer.client.mutation(api.messages.getOrCreateBusinessThread, args)).toEqual({
+      threadId,
+    });
+
+    const separate = await other.client.mutation(api.messages.getOrCreateBusinessThread, args);
+    expect(separate.threadId).not.toBe(threadId);
+    expect(await other.client.query(api.messages.getThread, { threadId })).toBeNull();
+    expect(await other.client.query(api.messages.getThread, separate)).toMatchObject({
+      timeline: [],
+    });
+    expect(await other.client.query(api.messages.getOrderThreadState, { orderPublicId })).toEqual({
+      canMessage: false,
+      threadId: null,
+    });
+    expect(await owner.client.query(api.messages.listThreads, {})).toHaveLength(2);
+  });
+
+  test("claims an order-only business history when opening the profile", async () => {
+    const setup = await setupGuardrailThreads();
+    const { t, owner, customer, business, businessThread, order } = setup;
+    const orderId = await replaceWithBusinessOrder(setup);
+    await t.run((ctx) => ctx.db.delete(businessThread));
+
+    const alias = await t.run((ctx) =>
+      ctx.db.insert("messageThreads", {
+        orderId,
+        ownerId: owner.userId,
+        customerId: customer.userId,
+        channel: "app",
+        lastMessageAt: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+
+    expect(
+      await customer.client.mutation(api.messages.getOrCreateBusinessThread, {
+        businessId: business.businessId,
+      }),
+    ).toEqual({ threadId: alias });
+    expect(
+      await owner.client.mutation(api.messages.getOrCreateOrderThread, {
+        orderPublicId: order.publicId + "-business",
+      }),
+    ).toEqual({ threadId: alias });
+    expect(await t.run((ctx) => ctx.db.get(alias))).toMatchObject({
+      businessId: business.businessId,
+    });
+  });
+
+  test("maps legacy personal mutes to the participant across reversed roles", async () => {
+    const setup = await setupGuardrailThreads();
+    const { t, owner, customer, orderThread } = setup;
+    const [reverse] = await insertLegacyThreads(setup, 1);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(orderThread, { ownerMuted: false, consolidation: undefined });
+      await ctx.db.patch(reverse, { customerMuted: true });
+    });
+    vi.useFakeTimers();
+
+    try {
+      await t.mutation(internal.messageMigration.consolidatePersonalThreads, {
+        includeBusiness: true,
+      });
+      await drainMerges(t);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(await owner.client.query(api.messages.getThread, { threadId: reverse })).toMatchObject({
+      threadId: orderThread,
+      isMuted: true,
+      unreadCount: 1,
+    });
+    expect(
+      await customer.client.query(api.messages.getThread, { threadId: orderThread }),
+    ).toMatchObject({ isMuted: false });
   });
 });
