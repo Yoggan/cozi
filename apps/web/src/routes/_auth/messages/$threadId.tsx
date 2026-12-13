@@ -1,5 +1,5 @@
+import type { ThreadOrder } from "@cozi/backend/client/use-conversation";
 import { useConversation } from "@cozi/backend/client/use-conversation";
-import type { FunctionReturnType } from "convex/server";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Button } from "@cozi/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -30,9 +30,8 @@ function Thread() {
   const id = thread?.threadId;
   const [following, setFollowing] = useState(true);
   const [hasNewItems, setHasNewItems] = useState(false);
-  const newest = thread?.timeline.at(-1);
   const previousNewest = useRef<string>(undefined);
-  const newestId = newest?.kind === "message" ? newest.messageId : newest?.publicId;
+  const newestId = thread?.newestId;
   const unread = thread?.unreadCount ?? 0;
   const lastMessageAt = thread?.lastMessageAt;
 
@@ -262,10 +261,6 @@ function Thread() {
     </Page>
   );
 }
-
-type ThreadOrder = NonNullable<
-  NonNullable<FunctionReturnType<typeof api.messages.getThread>>["order"]
->;
 
 function PaymentBubble({ order }: { order: ThreadOrder }) {
   const bubble = paymentBubbleText(order);
