@@ -84,6 +84,7 @@ async function readReportState(
   // Old business reports used each thread ID until consolidation rewrote their keys.
   const includeLegacyKeys =
     thread && thread.consolidation !== "complete" && (await threadBusinessId(ctx, thread));
+
   const keys = includeLegacyKeys ? [key, ...threadIds] : [key];
 
   const [sources, pending, reviewed, legacy] = await Promise.all([
