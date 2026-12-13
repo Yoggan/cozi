@@ -708,6 +708,55 @@ describe("Continuous conversations", () => {
     expect(await owner.client.query(api.messages.unreadTotal, {})).toBe(0);
   });
 
+  test("a mute outside the visible history suppresses delivery until an explicit unmute", async () => {
+    const setup = await setupGuardrailThreads();
+    const { t, owner, customer, businessThread } = setup;
+    const orderId = await replaceWithBusinessOrder(setup);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(businessThread, { consolidation: undefined });
+
+      for (let index = 1; index <= 33; index++) {
+        await ctx.db.insert("messageThreads", {
+          orderId,
+          ownerId: owner.userId,
+          customerId: customer.userId,
+          channel: "app",
+          createdAt: index,
+          updatedAt: index,
+          lastMessageAt: index,
+          ownerMuted: index === 1,
+        });
+      }
+    });
+
+    const authUserId = "auth_guardrails_owner";
+    const message = { threadId: businessThread, text: "Hello" };
+    const event = () => t.run((ctx) => ctx.db.query("mobileNotificationEvents").first());
+
+    vi.useFakeTimers();
+
+    try {
+      await owner.client.mutation(api.mobileNotifications.setPreferences, {
+        authUserId,
+        kind: "businessMessages",
+        enabled: true,
+      });
+      await customer.client.mutation(api.messages.sendMessage, message);
+      expect(await event()).toBeNull();
+      await owner.client.mutation(api.messages.setMuted, {
+        authUserId,
+        threadId: businessThread,
+        muted: false,
+      });
+      await customer.client.mutation(api.messages.sendMessage, message);
+      expect(await event()).toMatchObject({ recipientId: owner.userId });
+      await drainMerges(t);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a new order opens the same chat as the profile for that customer only", async () => {
     const setup = await setupGuardrailThreads();
     const { t, owner, customer, business, businessThread, order } = setup;

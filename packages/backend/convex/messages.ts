@@ -99,7 +99,7 @@ async function requireParticipant(ctx: MutationCtx, threadId: Id<"messageThreads
   }
 
   await claimConversation(ctx, thread);
-  const threads = await readConversation(ctx, thread);
+  const { threads } = await readConversation(ctx, thread);
 
   return {
     thread: threads[0],
@@ -468,7 +468,7 @@ async function readRecentThreads(ctx: QueryCtx, viewerId: Id<"users">, limit: nu
 
       visited.add(key);
 
-      const threads = await readConversation(
+      const { threads } = await readConversation(
         ctx,
         thread,
         Math.max(1, Math.min(CONVERSATION_LIMIT, budget)),
@@ -567,7 +567,7 @@ export const getThread = query({
 
     const counterpartId = getCounterpartId(thread, viewer._id);
 
-    const threads = await readConversation(ctx, thread);
+    const { threads } = await readConversation(ctx, thread);
     const canonical = threads[0];
 
     if (!canonical) {

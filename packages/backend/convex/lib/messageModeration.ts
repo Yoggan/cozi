@@ -81,7 +81,12 @@ async function readReportState(
       return status ? pair.eq("status", status) : pair;
     });
 
-  const [sources, pending, reviewed, legacy, previous] = await Promise.all([
+  // Old business reports used each thread ID until consolidation rewrote their keys.
+  const includeLegacyKeys =
+    thread && thread.consolidation !== "complete" && (await threadBusinessId(ctx, thread));
+  const keys = includeLegacyKeys ? [key, ...threadIds] : [key];
+
+  const [sources, pending, reviewed, legacy] = await Promise.all([
     Promise.all(
       threadIds.map((threadId) =>
         ctx.db
@@ -93,23 +98,16 @@ async function readReportState(
           .first(),
       ),
     ),
-    reports(key, "pending").first(),
-    reports(key, "reviewed").order("desc").first(),
+    Promise.all(keys.map((id) => reports(id, "pending").first())),
+    Promise.all(keys.map((id) => reports(id, "reviewed").order("desc").first())),
     reports(undefined).first(),
-    // Until the report backfill finishes, each business thread ID was its own key.
-    Promise.all(
-      (thread && (await threadBusinessId(ctx, thread)) ? threadIds : []).map(async (id) => ({
-        pending: await reports(id, "pending").first(),
-        reviewed: await reports(id, "reviewed").order("desc").first(),
-      })),
-    ),
   ]);
 
   const source: Doc<"messages"> | undefined = sources
     .filter((message) => message !== null)
     .sort((a, b) => b._creationTime - a._creationTime)[0];
 
-  if (pending || previous.some((row) => row.pending)) {
+  if (pending.some(Boolean)) {
     return { status: "pending" as const, source, key };
   }
 
@@ -117,11 +115,7 @@ async function readReportState(
     return { status: "syncing" as const, source, key };
   }
 
-  if (
-    [reviewed, ...previous.map((row) => row.reviewed)].some(
-      (report) => report && report.sourceMessageId === source?._id,
-    )
-  ) {
+  if (reviewed.some((report) => report && report.sourceMessageId === source?._id)) {
     return { status: "reviewed" as const, source, key };
   }
 

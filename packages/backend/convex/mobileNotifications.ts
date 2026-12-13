@@ -336,9 +336,9 @@ async function getTarget(
     return null;
   }
 
-  const threads = await readConversation(ctx, thread);
+  const { threads, incomplete } = await readConversation(ctx, thread);
 
-  if (!threads.length || (forDelivery && conversationMuted(threads, recipientId))) {
+  if (!threads.length || (forDelivery && conversationMuted(threads, recipientId, incomplete))) {
     return null;
   }
 

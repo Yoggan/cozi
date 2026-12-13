@@ -25,13 +25,18 @@ export async function isPersonal(ctx: QueryCtx, thread: Thread) {
   return !(await threadBusinessId(ctx, thread));
 }
 
-export function conversationMuted([canonical, ...aliases]: Array<Thread>, viewer: Id<"users">) {
+export function conversationMuted(
+  [canonical, ...aliases]: Array<Thread>,
+  viewer: Id<"users">,
+  incomplete = false,
+) {
   const muted = (row: Thread) => (row.ownerId === viewer ? row.ownerMuted : row.customerMuted);
 
   const explicit =
     canonical.ownerId === viewer ? canonical.ownerMuteOverride : canonical.customerMuteOverride;
 
-  return explicit ?? (Boolean(muted(canonical)) || aliases.some(muted));
+  // A delivery check must not assume an unseen legacy thread was unmuted.
+  return explicit ?? (incomplete || Boolean(muted(canonical)) || aliases.some(muted));
 }
 
 export function pairDirections(first: Id<"users">, second: Id<"users">) {
@@ -135,7 +140,7 @@ async function readRecentPairThreads(
     ),
   );
 
-  return rows.flat();
+  return { candidates: rows.flat(), truncated: rows.some((group) => group.length === limit) };
 }
 
 /**
@@ -249,18 +254,18 @@ export async function readConversation(
   thread: Thread,
   limit = CONVERSATION_LIMIT,
   budget?: LegacyReadBudget,
-): Promise<Array<Thread>> {
+): Promise<{ threads: Array<Thread>; incomplete: boolean }> {
   let canonical = await resolveCanonicalThread(ctx, thread, budget);
 
   if (!canonical) {
-    return [];
+    return { threads: [], incomplete: true };
   }
 
   if (
     (canonical.personalPairKey || canonical.businessId) &&
     canonical.consolidation === "complete"
   ) {
-    return [canonical];
+    return { threads: [canonical], incomplete: false };
   }
 
   const businessId = await threadBusinessId(ctx, canonical);
@@ -272,10 +277,10 @@ export async function readConversation(
   const perDirection = budget ? Math.min(limit * 2, Math.floor(budget.remaining / 4)) : limit * 2;
 
   if (perDirection === 0 || limit === 1) {
-    return [canonical];
+    return { threads: [canonical], incomplete: true };
   }
 
-  const candidates = await readRecentPairThreads(
+  const { candidates, truncated } = await readRecentPairThreads(
     ctx,
     canonical.ownerId,
     canonical.customerId,
@@ -295,7 +300,10 @@ export async function readConversation(
     .filter((_, index) => keys[index] === key)
     .sort((a, b) => b.lastMessageAt - a.lastMessageAt || byCreation(a, b));
 
-  return [canonical, ...siblings.slice(0, limit - 1)];
+  return {
+    threads: [canonical, ...siblings.slice(0, limit - 1)],
+    incomplete: truncated || siblings.length >= limit,
+  };
 }
 
 export async function consolidationStatus(ctx: QueryCtx | MutationCtx, thread: Thread) {
