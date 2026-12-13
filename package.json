@@ -17,6 +17,7 @@
     "dev:setup": "turbo run dev:setup -F @cozi/backend --",
     "dev:wt": "node tools/dev-wt.mjs",
     "dev:apk": "node tools/build-dev-apk.mjs",
+    "nightly": "gh workflow run nightly-mobile-release.yml --repo Yoggan/cozi --ref master -f force=true",
     "env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/native/",
     "postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/native/",
     "lint": "oxlint .",

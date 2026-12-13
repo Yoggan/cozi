@@ -2,9 +2,9 @@ name: Nightly Mobile Release
 
 on:
   schedule:
-    # Daily at 03:00 Mexico City time (UTC-6) -> 09:17 UTC
+    # Every six hours at 03:17, 09:17, 15:17 and 21:17 Mexico City time (UTC-6).
     # Offset from :00 to avoid GitHub Actions top-of-hour cron queue delays.
-    - cron: "17 9 * * *"
+    - cron: "17 3,9,15,21 * * *"
   workflow_dispatch:
     inputs:
       force:

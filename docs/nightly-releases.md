@@ -10,6 +10,12 @@ Cozi builds and publishes a rolling Android nightly `.apk` and an unsigned iPhon
 
 The nightly app uses package ID `com.cozi.app.nightly` and display name **Cozi Nightly**, so it can be installed side-by-side with local dev or production builds.
 
+## Build on demand
+
+Run `pnpm nightly` from the repository root with an authenticated GitHub CLI and Actions write access. This queues both builds from the latest `master`, even if nothing changed. Local edits and the current branch are excluded. The production deployment check still applies.
+
+You can also open [Nightly Mobile Release](https://github.com/Yoggan/cozi/actions/workflows/nightly-mobile-release.yml), select **Run workflow**, choose `master`, enable **force**, and start the run. Follow progress on the same page.
+
 ## Test on an iPhone from Windows
 
 1. Download `cozi-nightly.ipa` from the [nightly release](https://github.com/Yoggan/cozi/releases/tag/nightly). It is built with the APK from the same `master` commit. To get a fresh build now, run **Actions → Nightly Mobile Release → Run workflow** with `force` on.
@@ -23,7 +29,7 @@ To test a transfer between two accounts on the nightly (real money via Pey), see
 
 ## How it works
 
-1. **Schedule**: Runs daily at **03:00 Mexico City time (UTC-6)** (`17 9 * * *` UTC), plus supports manual runs via **Actions -> Nightly Mobile Release -> Run workflow** (with an optional `force` toggle).
+1. **Schedule**: Checks every six hours at 03:17, 09:17, 15:17 and 21:17 Mexico City time (UTC-6). GitHub may delay scheduled runs.
 2. **Change detection**: Compares `master` against the `nightly` git tag. On scheduled runs, it builds only if mobile-relevant files (`apps/native/**`, `packages/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`) changed since the previous nightly.
 3. **Quality gates**: Runs `pnpm --filter @cozi/native... check-types` and `pnpm exec oxlint apps/native packages` before starting the Android and iOS builds.
 4. **Build & signing**: Runs `expo prebuild --platform android --clean` and `./gradlew assembleRelease` on `ubuntu-latest`, signing the APK with the persistent release keystore from GitHub Actions secrets so updates install in place without wiping app data. In parallel, `macos-latest` builds an unsigned Release `.ipa` with the push entitlement removed, so a free Apple Account can sign it in Sideloadly.
@@ -85,8 +91,8 @@ _(Leaving off `--body` prompts you to enter the password interactively without s
 
 ### 4. Trigger your first build
 
-Once this PR is merged to `master` and the variables/secrets above are set, trigger the first nightly immediately:
+After **Deploy web** deploys Convex for the current `master` commit, trigger the first nightly:
 
 ```bash
-gh workflow run nightly-mobile-release.yml --repo Yoggan/cozi -f force=true
+pnpm nightly
 ```
