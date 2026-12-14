@@ -1,17 +1,19 @@
 import { expect, test } from "e2e";
 
 /**
- * Alta de cuenta y edición del perfil. No usa modelo: todo se localiza por
- * `testID`, así que el resultado es el mismo en cada corrida.
- *
- * Corre contra el APK de release instalado en el emulador, que trae el bundle
- * embebido y apunta al deployment de desarrollo.
+ * Alta de cuenta y edición del perfil en el backend local de pnpm dev:wt.
+ * Confirma que el APK apunta a ese backend antes de usar COZI_E2E_MOCK=1.
  *
  * La foto de perfil queda fuera a propósito: elegir una imagen pasa por el
  * selector del sistema, que no forma parte de la app.
  */
 test("elige un @handle permanente y cambia el nombre del perfil", async ({ app, screen }) => {
-  const handle = `e2e_${Date.now().toString(36)}`;
+  if (process.env.COZI_E2E_MOCK !== "1") {
+    throw new Error("Usa un APK conectado a Convex local con PEY_MODE=mock y COZI_E2E_MOCK=1.");
+  }
+
+  const runId = Date.now();
+  const handle = `e2e_${runId.toString(36)}`;
   const email = `${handle}@cozi.test`;
 
   await app.clearState();
@@ -33,11 +35,17 @@ test("elige un @handle permanente y cambia el nombre del perfil", async ({ app, 
   await screen.getByTestId("onboarding-handle-save").tap();
   await screen.getByTestId("onboarding-skip").tap();
 
-  // Saltar lleva al último paso, que exige vincular una CLABE. Credenciales de
-  // prueba de Pey: la CLABE y el titular van juntos.
-  await screen.getByTestId("bank-account-number").fill("012180015826225713");
-  await screen.getByTestId("bank-account-holder").fill("Ramón Orraca Lascurain");
+  // Una CLABE distinta por ejecución para no quitarla de otro perfil de prueba.
+  await screen.getByTestId("bank-account-number").fill(`01218${runId}`);
+  await screen.getByTestId("bank-account-holder").fill("Prueba E2E");
   await screen.getByTestId("bank-account-submit").tap();
+  await screen.getByTestId("security-phone-input").fill("5533333333");
+  await screen.getByTestId("security-code-submit").tap();
+  await screen.getByTestId("security-code-input").fill("000000");
+  await screen.getByTestId("security-code-submit").tap();
+
+  await screen.getByText("Comprueba tu cuenta").waitFor({ state: "visible", timeout: 15_000 });
+  await app.back();
 
   await screen.getByTestId("home-account").tap();
   await expect(screen.getByTestId("profile-name")).toHaveText("Prueba E2E");
