@@ -742,7 +742,7 @@ export default function OrderScreen() {
               : "Tu pago se completó."}
           </Text>
         </View>
-      ) : (
+      ) : businessOrder?.splitRole ? null : (
         <View className="mt-6 gap-3">
           {isExpired && personalCodi.kind === "confirming" ? (
             <CodiPayment orderId={current.orderId} state={personalCodi} />
@@ -761,8 +761,7 @@ export default function OrderScreen() {
                 <CodiPayment orderId={current.orderId} state={personalCodi} />
               ) : null}
             </>
-          ) : businessOrder?.splitRole ? null : (!isIncoming || isRequest) &&
-            personalCodi.kind !== "closed" ? (
+          ) : (!isIncoming || isRequest) && personalCodi.kind !== "closed" ? (
             <CodiPayment orderId={current.orderId} state={personalCodi} isPayer={!isIncoming} />
           ) : isIncoming && !isRequest && current.status !== "cancelled" ? (
             <View className="rounded-2xl bg-surface p-4" style={immersiveCard}>

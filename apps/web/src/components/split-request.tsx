@@ -76,8 +76,9 @@ export default function SplitRequest({
     </label>
   );
 
-  // A stopped Request has its own panel (RequestClosure); shares can no longer be changed.
-  if (progress?.closure) {
+  // Until progress loads we can't tell whether a split is locked. A stopped Request has its own
+  // panel (RequestClosure).
+  if (split && (!progress || progress.closure)) {
     return null;
   }
 

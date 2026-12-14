@@ -240,7 +240,7 @@ function ImmersivePersonalHome({
   });
 
   const backdropStyle = useAnimatedStyle(() => {
-    const { translateY, scale } = computeBackdropTransform(scrollY.get(), HOME_BACKDROP_HEIGHT);
+    const { translateY, scale } = computeBackdropTransform(scrollY.get());
 
     return { transform: [{ translateY }, { scale }] };
   });
