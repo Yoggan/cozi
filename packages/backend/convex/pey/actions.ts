@@ -113,6 +113,7 @@ async function issueCodiCharge(
     expiresInMinutes?: number;
     shareCharge?: boolean;
     guestNotification?: boolean;
+    scan?: { token: string; buyerId: Id<"users">; phone: string; merchant: string };
   },
 ): Promise<PaymentHandle> {
   // Envíos y pedidos se crean sin plazo: el primer cobro lo fija (envío 30 min, pedido 24 h).
@@ -141,6 +142,7 @@ async function issueCodiCharge(
     bankAccountId: data.bankAccount._id,
     shareCharge: args.shareCharge,
     guestNotification: args.guestNotification,
+    scan: args.scan,
   });
 
   if (started.existing) {
@@ -156,6 +158,10 @@ async function issueCodiCharge(
       bankAccountId,
       method: args.method,
       payerPhone: args.payerPhone,
+      externalMetadata: {
+        reference: started.payment.attemptId,
+        orderId: data.order.publicId,
+      },
     });
 
     const payment = await ctx.runMutation(internal.pey.mutations.attachProvider, {
@@ -184,13 +190,17 @@ async function issueCodiCharge(
 
     const mayBeAtBank =
       args.method === "push" &&
-      (publicObligation || Boolean(started.payment.reservedItems?.length));
+      (publicObligation || Boolean(args.scan) || Boolean(started.payment.reservedItems?.length));
 
     if (!mayBeAtBank || (!publicObligation && isDefinitiveProvisioningFailure(error))) {
       await ctx.runMutation(internal.pey.mutations.failPayment, {
         paymentId: started.payment._id,
         reason: "No se pudo generar el cobro CoDi",
       });
+    }
+
+    if (args.scan && !isDefinitiveProvisioningFailure(error)) {
+      throw new ConvexError("Estamos verificando la solicitud con tu banco. No vuelvas a pagar.");
     }
 
     throw new ConvexError("No se pudo generar el cobro CoDi. Intenta de nuevo.");
@@ -219,6 +229,33 @@ export const createCodiCharge = action({
   },
 });
 
+export const payMerchantQr = action({
+  args: { token: v.string(), totalCents: v.number(), lastFour: v.string(), merchant: v.string() },
+  handler: async (ctx, args): Promise<void> => {
+    const data = await ctx.runQuery(internal.pey.queries.getMerchantCharge, { token: args.token });
+
+    if (
+      data.order.totalCents !== args.totalCents ||
+      data.phone.slice(-4) !== args.lastFour ||
+      data.business.name !== args.merchant
+    ) {
+      throw new ConvexError("Los datos cambiaron. Revisa el pedido de nuevo.");
+    }
+
+    await issueCodiCharge(ctx, data, {
+      orderId: data.order._id,
+      method: "push",
+      payerPhone: data.phone,
+      scan: {
+        token: args.token,
+        buyerId: data.buyerId,
+        phone: data.phone,
+        merchant: args.merchant,
+      },
+    });
+  },
+});
+
 type RefreshResult = { status: PaymentStatus; settlementException?: SettlementExceptionKind };
 
 /**
@@ -229,7 +266,10 @@ type RefreshResult = { status: PaymentStatus; settlementException?: SettlementEx
 async function refreshPaymentRecord(
   ctx: ActionCtx,
   payment: Doc<"payments">,
-  { inferExpiry = true }: { inferExpiry?: boolean } = {},
+  {
+    inferExpiry = true,
+    peyBankAccountId,
+  }: { inferExpiry?: boolean; peyBankAccountId?: string } = {},
 ): Promise<RefreshResult> {
   if (payment.status === "succeeded" || payment.status === "refunded") {
     if (payment.settlementException) {
@@ -242,7 +282,7 @@ async function refreshPaymentRecord(
     return { status: payment.status };
   }
 
-  const remote = await getPaymentStatus(getPaymentLookup(payment), {
+  const remote = await getPaymentStatus(getPaymentLookup({ ...payment, peyBankAccountId }), {
     expectedAmountCents: payment.amountCents,
     expiresAt: inferExpiry && payment.method === "codi_qr" ? payment.expiresAt : undefined,
   }).catch((error: unknown) => {
@@ -276,13 +316,17 @@ async function refreshPaymentRecord(
 export const refreshPayment = action({
   args: { paymentId: v.id("payments") },
   handler: async (ctx, args): Promise<RefreshResult> => {
-    const { payment, order } = await ctx.runQuery(internal.pey.queries.getPaymentForRefresh, {
-      paymentId: args.paymentId,
-      authUserId: await getAuthUserId(ctx),
-    });
+    const { payment, order, peyBankAccountId } = await ctx.runQuery(
+      internal.pey.queries.getPaymentForRefresh,
+      {
+        paymentId: args.paymentId,
+        authUserId: await getAuthUserId(ctx),
+      },
+    );
 
     return await refreshPaymentRecord(ctx, payment, {
       inferExpiry: !order || !isPublicObligation(order),
+      peyBankAccountId,
     });
   },
 });

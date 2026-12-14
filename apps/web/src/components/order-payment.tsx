@@ -3,7 +3,8 @@ import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
 import { buttonVariants } from "@cozi/ui/components/button";
-import { useAction } from "convex/react";
+import { useAction, useMutation } from "convex/react";
+import { merchantQr } from "@cozi/backend/convex/lib/merchantQr";
 import type { FunctionReturnType } from "convex/server";
 import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useState } from "react";
@@ -71,7 +72,10 @@ function UnresolvedAttempt({ paymentId }: { paymentId: Id<"payments"> }) {
 export default function OrderPayment({ order, status }: { order: Order; status: Order["status"] }) {
   const createCodi = useAction(api.pey.actions.createCodiCharge);
   const refresh = useAction(api.pey.actions.refreshPayment);
-  const [method, setMethod] = useState<"qr" | "push">("qr");
+  const [method, setMethod] = useState<"qr" | "push" | "scan">("qr");
+  const prepare = useMutation(api.orders.prepareMerchantQr);
+  const [token, setToken] = useState<string>();
+  const image = useMemo(() => (token ? codiQrImage(merchantQr(token), qrcode) : null), [token]);
   const orderExpired = status === "expired";
   const paymentExpired = useDeadline(order.payment?.expiresAt);
   const payment = paymentExpired ? null : order.payment;
@@ -123,7 +127,9 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
           )}
           {payment.method === "codi_push" && (
             <p className="text-muted-foreground">
-              Confirma el cobro en la app bancaria de quien paga.
+              {order.direction === "out"
+                ? "Abre la notificación de tu banco y autoriza el pago."
+                : "Espera a que quien paga confirme la solicitud en su banco."}
             </p>
           )}
           {!(qrImageUrl || payment.deepLink) && payment.method !== "codi_push" && (
@@ -150,47 +156,78 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
           />
         </>
       ) : (
-        <Form
-          className="stack"
-          submit={canRenew ? "Renovar cobro" : "Preparar pago"}
-          fallback="No pudimos preparar el pago. Intenta de nuevo."
-          onSubmit={async (data) => {
-            await createCodi({
-              orderId: order.orderId,
-              method,
-              supportsQrString: true,
-              payerPhone: field(data, "phone") || undefined,
-              expiresInMinutes: canRenew ? DEFAULT_EXPIRY_MINUTES : undefined,
-            });
-          }}
-        >
-          <label className="field">
-            Método de pago
-            <select
-              className="field-control"
-              value={method}
-              onChange={(event) => {
-                const value = event.target.value;
-                setMethod(value === "push" ? "push" : "qr");
+        <>
+          {method === "scan" && image && order.canScan ? (
+            <figure className="stack">
+              <img
+                src={image}
+                alt="QR Cozi del pedido"
+                className="mx-auto aspect-square w-full max-w-64 rounded-md"
+              />
+              <figcaption>
+                Tu cliente abre Cozi, toca Escanear y confirma el pago en su banco.
+              </figcaption>
+              <button
+                type="button"
+                className={buttonVariants({ variant: "secondary" })}
+                onClick={() => setMethod("qr")}
+              >
+                Cambiar método
+              </button>
+            </figure>
+          ) : (
+            <Form
+              className="stack"
+              submit={
+                method === "scan" ? "Mostrar QR Cozi" : canRenew ? "Renovar cobro" : "Preparar pago"
+              }
+              fallback="No pudimos preparar el pago. Intenta de nuevo."
+              onSubmit={async (data) => {
+                if (method === "scan") {
+                  setToken(await prepare({ orderId: order.orderId }));
+
+                  return;
+                }
+
+                await createCodi({
+                  orderId: order.orderId,
+                  method,
+                  supportsQrString: true,
+                  payerPhone: field(data, "phone") || undefined,
+                  expiresInMinutes: canRenew ? DEFAULT_EXPIRY_MINUTES : undefined,
+                });
               }}
             >
-              <option value="qr">Código QR de CoDi</option>
-              <option value="push">Notificación CoDi</option>
-            </select>
-          </label>
-          {method === "push" && (
-            <Field
-              name="phone"
-              type="tel"
-              label="Celular de quien paga"
-              inputMode="tel"
-              pattern="[0-9]{10}"
-              maxLength={10}
-              required
-              hint="Escribe los 10 dígitos del número mexicano."
-            />
+              <label className="field">
+                Método de pago
+                <select
+                  className="field-control"
+                  value={method}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setMethod(value === "scan" ? "scan" : value === "push" ? "push" : "qr");
+                  }}
+                >
+                  <option value="qr">Código QR de CoDi</option>
+                  <option value="push">Notificación CoDi</option>
+                  {order.canScan && <option value="scan">QR Cozi</option>}
+                </select>
+              </label>
+              {method === "push" && (
+                <Field
+                  name="phone"
+                  type="tel"
+                  label="Celular de quien paga"
+                  inputMode="tel"
+                  pattern="[0-9]{10}"
+                  maxLength={10}
+                  required
+                  hint="Escribe los 10 dígitos del número mexicano."
+                />
+              )}
+            </Form>
           )}
-        </Form>
+        </>
       )}
     </section>
   );

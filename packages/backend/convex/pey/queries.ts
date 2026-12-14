@@ -2,14 +2,105 @@ import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import { internalQuery } from "../_generated/server";
+import { internalQuery, query } from "../_generated/server";
+import { effectiveOrderStatus, orderDeadline } from "../lib/expiry";
+import { normalizeMxPhone } from "../lib/requestSplit";
 import type { DatabaseReader, QueryCtx } from "../_generated/server";
 import { getReceivingBankAccount } from "../lib/bankAccounts";
-import { isOrderPaid, isTakingOrders } from "../lib/stateMachines";
+import { isOrderOpen, isOrderPaid, isTakingOrders } from "../lib/stateMachines";
 import { CODI_PUSH_WINDOW_MS } from "./client";
 
 export const UNPUBLISHED_PAYMENT_MS = 2 * 60 * 1000;
 export const UNPUBLISHED_PUSH_PAYMENT_MS = CODI_PUSH_WINDOW_MS;
+
+// The token grants a minimal preview, never access to the order or the seller's bank details.
+async function scanContext(ctx: QueryCtx, token: string) {
+  const identity = await ctx.auth.getUserIdentity();
+
+  if (!identity || !/^[a-f0-9]{32}$/.test(token)) {
+    return null;
+  }
+
+  const buyer = await getViewerByAuthId(ctx, identity.subject);
+
+  if (!buyer) {
+    return null;
+  }
+
+  const order = await ctx.db
+    .query("orders")
+    .withIndex("by_scan_token", (q) => q.eq("scanToken", token))
+    .unique();
+
+  if (
+    !order?.businessId ||
+    order.sellerId === buyer._id ||
+    (order.buyerId && order.buyerId !== buyer._id) ||
+    order.splitRole ||
+    order.settlementException
+  ) {
+    return null;
+  }
+
+  if (order.scanPayment && order.buyerId === buyer._id) {
+    return { kind: "claimed" as const, publicId: order.publicId };
+  }
+
+  if (
+    order.paymentId ||
+    !isOrderOpen(effectiveOrderStatus(order.status, orderDeadline(order), Date.now()))
+  ) {
+    return null;
+  }
+
+  const business = await ctx.db.get(order.businessId);
+
+  if (!business || !isTakingOrders(business)) {
+    return null;
+  }
+
+  const bankAccount = await getReceivingBankAccount(ctx.db, business);
+
+  if (!bankAccount) {
+    return null;
+  }
+
+  const phone =
+    buyer.phoneVerified && buyer.phone ? normalizeMxPhone(buyer.phone)?.slice(-10) : undefined;
+
+  return { kind: "ready" as const, order, business, bankAccount, buyerId: buyer._id, phone };
+}
+
+export const previewMerchantQr = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const data = await scanContext(ctx, token);
+
+    if (!data || data.kind === "claimed") {
+      return data;
+    }
+
+    return {
+      kind: data.kind,
+      merchant: data.business.name,
+      totalCents: data.order.totalCents,
+      lastFour: data.phone?.slice(-4) ?? null,
+    };
+  },
+});
+
+export const getMerchantCharge = internalQuery({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const data = await scanContext(ctx, token);
+
+    if (!data || data.kind !== "ready" || !data.phone) {
+      throw new ConvexError("Revisa el pedido y verifica tu celular antes de pagar.");
+    }
+
+    return { ...data, phone: data.phone };
+  },
+});
 
 export const listReconciliationIssues = internalQuery({
   args: { paginationOpts: paginationOptsValidator },
@@ -296,6 +387,9 @@ export const getPaymentForRefresh = internalQuery({
       throw new ConvexError("Pago no encontrado");
     }
 
+    const bankAccount = payment.bankAccountId ? await ctx.db.get(payment.bankAccountId) : null;
+    const peyBankAccountId = bankAccount?.peyBankAccountId;
+
     const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
 
     if (order) {
@@ -303,7 +397,7 @@ export const getPaymentForRefresh = internalQuery({
         throw new ConvexError("No tienes acceso a este pago");
       }
 
-      return { payment, order };
+      return { payment, order, peyBankAccountId };
     }
 
     const invoice = payment.invoiceId ? await ctx.db.get(payment.invoiceId) : null;
@@ -316,7 +410,7 @@ export const getPaymentForRefresh = internalQuery({
       throw new ConvexError("No tienes acceso a este pago");
     }
 
-    return { payment, order: null, invoice };
+    return { payment, order: null, invoice, peyBankAccountId };
   },
 });
 

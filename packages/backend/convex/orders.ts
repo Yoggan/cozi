@@ -23,7 +23,7 @@ import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { coziAuthUserId } from "./lib/refundIdentity";
 import { readOrderRefundWorkflow, readParticipantRefundDetails } from "./lib/refundWorkflow";
 import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
-import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
+import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 import type { OrderStatus } from "./schema";
@@ -117,6 +117,36 @@ function cleanOptionalNote(note: string | undefined, maxLength = 140): string | 
 
   return trimmed;
 }
+
+/** A seller can show a Cozi QR without creating a payable bank charge. */
+export const prepareMerchantQr = mutation({
+  args: { orderId: v.id("orders") },
+  handler: async (ctx, { orderId }) => {
+    const { user } = await getViewer(ctx);
+    const order = await ctx.db.get(orderId);
+
+    if (
+      !order?.businessId ||
+      order.sellerId !== user._id ||
+      order.paymentId ||
+      order.splitRole ||
+      order.settlementException ||
+      !isOrderOpen(effectiveOrderStatus(order.status, orderDeadline(order), Date.now())) ||
+      (!order.scanToken && (await findExposedAttempt(ctx.db, orderId)))
+    ) {
+      throw new ConvexError("Este pedido no está disponible para QR Cozi.");
+    }
+
+    if (order.scanToken) {
+      return order.scanToken;
+    }
+
+    const token = makePublicId();
+    await ctx.db.patch(orderId, { scanToken: token });
+
+    return token;
+  },
+});
 
 /**
  * Crea una orden de negocio (ej. una comida en un restaurante).
@@ -408,7 +438,7 @@ export const getByPublicId = query({
     // An attempt that may still settle on a public obligation: never offer to renew or issue
     // another charge for it, only wait and keep checking with Pey.
     const unresolved =
-      isPublicObligation(order) && !isOrderPaid(order.status)
+      (isPublicObligation(order) || order.scanPayment) && !isOrderPaid(order.status)
         ? await findUnresolvedPayment(ctx.db, order._id)
         : null;
 
@@ -429,6 +459,15 @@ export const getByPublicId = query({
       p2pKind: order.p2pKind ?? null,
       direction: isSeller ? ("in" as const) : ("out" as const),
       status,
+      canScan: Boolean(
+        isSeller &&
+        order.businessId &&
+        !order.paymentId &&
+        (!latestPayment || order.scanToken) &&
+        !order.splitRole &&
+        !order.settlementException &&
+        isOrderOpen(status),
+      ),
       canRenew: !order.settlementException && !unresolved && isOrderOpen(order.status),
       publicCheckout: order.publicCheckout === true,
       splitRole: order.splitRole ?? null,

@@ -109,6 +109,14 @@ const config: ExpoConfig = {
     favicon: "./assets/images/favicon.png",
   },
   plugins: [
+    [
+      "expo-camera",
+      {
+        cameraPermission: "Cozi usa la cámara para escanear el QR de tu pedido.",
+        microphonePermission: false,
+        recordAudioAndroid: false,
+      },
+    ],
     "expo-router",
     "expo-notifications",
     [

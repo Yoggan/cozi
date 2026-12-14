@@ -5,7 +5,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import type { DatabaseReader, MutationCtx } from "../_generated/server";
 import { enqueueMobileNotification } from "../mobileNotifications";
-import { applyAccountChange } from "../lib/bankAccounts";
+import { applyAccountChange, getReceivingBankAccount } from "../lib/bankAccounts";
+import { normalizeMxPhone } from "../lib/requestSplit";
 import {
   CLABE_LINK_UNAVAILABLE_MESSAGE,
   createSecurityAlert,
@@ -32,6 +33,7 @@ import {
   INVOICE_TRANSITIONS,
   isOrderOpen,
   isOrderPaid,
+  isTakingOrders,
   isTerminal,
   ORDER_TRANSITIONS,
   PAYMENT_TRANSITIONS,
@@ -275,6 +277,9 @@ async function settlePayment(
       await ctx.db.patch(order._id, {
         status: "draft",
         paymentId: undefined,
+        // A definitive rejection releases the attempt. Keep the buyer and QR
+        // so only that buyer can try again. Local timers never release scans.
+        scanPayment: undefined,
         updatedAt: now,
       });
     }
@@ -454,6 +459,14 @@ export const beginPayment = internalMutation({
     shareCharge: v.optional(v.boolean()),
     // The guest explicitly chose a bank notification (`codi_push` only).
     guestNotification: v.optional(v.boolean()),
+    scan: v.optional(
+      v.object({
+        token: v.string(),
+        buyerId: v.id("users"),
+        phone: v.string(),
+        merchant: v.string(),
+      }),
+    ),
   },
   handler: async (ctx, args) => {
     const order = await ctx.db.get(args.orderId);
@@ -464,6 +477,41 @@ export const beginPayment = internalMutation({
 
     if (args.guestNotification && args.method !== "codi_push") {
       throw new ConvexError("Método inválido");
+    }
+
+    // Claim the walk-in and reserve its only push in the same transaction. A concurrent
+    // seller charge clears the token, so a stale preview can never switch methods.
+    if (args.scan) {
+      const scan = args.scan;
+      const buyer = await ctx.db.get(scan.buyerId);
+      const business = order.businessId && (await ctx.db.get(order.businessId));
+
+      if (
+        args.method !== "codi_push" ||
+        order.paymentId ||
+        order.scanToken !== scan.token ||
+        !buyer?.phoneVerified ||
+        !buyer.phone ||
+        normalizeMxPhone(buyer.phone) !== "+52" + scan.phone ||
+        order.sellerId === buyer._id ||
+        (order.buyerId && order.buyerId !== buyer._id) ||
+        !business ||
+        !isTakingOrders(business) ||
+        business.name !== scan.merchant ||
+        (await getReceivingBankAccount(ctx.db, business))?._id !== args.bankAccountId
+      ) {
+        throw new ConvexError("Este QR Cozi ya no está disponible.");
+      }
+
+      await ctx.db.patch(order._id, {
+        buyerId: buyer._id,
+        scanPayment: true,
+        customer: order.buyerId ? order.customer : { name: buyer.displayName },
+      });
+    } else if (order.scanPayment) {
+      throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+    } else if (order.scanToken) {
+      await ctx.db.patch(order._id, { scanToken: undefined });
     }
 
     if (order.splitRole === "parent" || (order.splitRole === "share" && !args.shareCharge)) {
@@ -575,7 +623,7 @@ export const beginPayment = internalMutation({
       updatedAt: now,
     });
 
-    if (reservedItems?.length) {
+    if (reservedItems?.length && !args.scan) {
       const isPush = args.method === "codi_push";
 
       await ctx.scheduler.runAfter(
@@ -595,7 +643,11 @@ export const beginPayment = internalMutation({
     }
 
     // Fresh, in this transaction: the caller's earlier read may predate the owner's opt-in.
-    return { existing: false, payment, publicObligation: isPublicObligation(order) };
+    return {
+      existing: false,
+      payment,
+      publicObligation: isPublicObligation(order),
+    };
   },
 });
 

@@ -501,6 +501,8 @@ export default defineSchema({
    * improbable que se usa en cozi.mx/pagar/:publicId; no se expone el _id.
    */
   orders: defineTable({
+    scanToken: v.optional(v.string()),
+    scanPayment: v.optional(v.boolean()),
     publicId: v.string(),
     businessId: v.optional(v.id("businesses")), // ausente en P2P
     sellerId: v.id("users"), // receptor; en negocio es el dueño
@@ -565,6 +567,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_public_id", ["publicId"])
+    .index("by_scan_token", ["scanToken"])
     .index("by_business_created", ["businessId", "createdAt"])
     .index("by_business_paid_at", ["businessId", "paidAt"])
     .index("by_business_status_paid_at", ["businessId", "status", "paidAt"])

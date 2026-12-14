@@ -41,7 +41,13 @@ export const claimReconciliationBatch = internalMutation({
         .take(RECONCILIATION_BATCH_PER_STATUS);
 
       for (const payment of [...fresh, ...retries]) {
-        const lookup = getPaymentLookup(payment);
+        const bankAccount = payment.bankAccountId ? await ctx.db.get(payment.bankAccountId) : null;
+
+        const lookup = getPaymentLookup({
+          ...payment,
+          peyBankAccountId: bankAccount?.peyBankAccountId,
+        });
+
         const attempts = payment.reconciliationAttempts ?? 0;
         const delayMinutes = RECONCILIATION_DELAYS_MINUTES[attempts];
 

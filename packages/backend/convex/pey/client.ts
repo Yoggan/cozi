@@ -148,9 +148,17 @@ async function peyFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     );
   }
 
+  const text = await response.text();
+
+  if (!text.trim()) {
+    // SAFETY: algunos endpoints (p. ej. POST /codi/pn) pueden responder 200 sin cuerpo.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return {} as T;
+  }
+
   // SAFETY: el cliente confía en el contrato de Pey; los campos se validan al mapear.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return (await response.json()) as T;
+  return JSON.parse(text) as T;
 }
 
 function requireString(value: unknown, field: string): string {
@@ -222,8 +230,9 @@ function findPaidTransaction(transactions: Array<PeyTransactionRaw>, expectedAmo
   return fallback;
 }
 
-function mapCodiCharge(raw: PeyCodiChargeRaw): PeyCodiChargeResult {
-  const id = requireString(raw.codiQrId ?? raw.id ?? raw.transactionId, "id");
+function mapCodiCharge(raw: PeyCodiChargeRaw, fallbackId?: string): PeyCodiChargeResult {
+  const id =
+    optionalString(raw.codiQrId ?? raw.id ?? raw.transactionId) ?? requireString(fallbackId, "id");
 
   const expiresAt =
     toEpochMs(raw.expiresAt ?? raw.expires_at) ??
@@ -363,7 +372,7 @@ export const pey: PeyClient = {
         }),
       });
 
-      const charge = mapCodiCharge(raw);
+      const charge = mapCodiCharge(raw, input.externalMetadata?.reference ?? input.reference);
 
       // Without an expiry the push would stay the order's active charge forever.
       return { ...charge, expiresAt: charge.expiresAt ?? Date.now() + CODI_PUSH_WINDOW_MS };
@@ -410,7 +419,9 @@ export const pey: PeyClient = {
   async listBankAccountTransactions(
     id: string,
     options?: PaymentLookupOptions,
-  ): Promise<Array<PeyPaymentUpdate & { transactionId?: string }>> {
+  ): Promise<
+    Array<PeyPaymentUpdate & { transactionId?: string; externalMetadata?: Record<string, string> }>
+  > {
     if (isMockMode() || id.startsWith("mock_")) {
       return [];
     }
@@ -423,6 +434,7 @@ export const pey: PeyClient = {
     return (raw.items ?? []).map((transaction) => ({
       ...mapPaymentUpdate(transaction),
       transactionId: optionalString(transaction.transactionId ?? transaction.id),
+      externalMetadata: transaction.metadata?.externalMetadata,
     }));
   },
 
@@ -474,6 +486,22 @@ export async function getPaymentStatus(
       return toUpdate(await pey.getTransaction(lookup.id, options.signal));
     case "link":
       return toUpdate(await pey.getPaymentLink(lookup.id, options));
+    case "bank_account_push": {
+      if (isMockMode() || lookup.id.startsWith("mock_")) {
+        return { status: "succeeded" };
+      }
+
+      const transactions = await pey.listBankAccountTransactions(lookup.id, options);
+
+      const paid = transactions.find(
+        (transaction) =>
+          transaction.status === "succeeded" &&
+          transaction.externalMetadata?.reference === lookup.attemptId,
+      );
+
+      return paid ? toUpdate(paid) : { status: "pending" };
+    }
+
     case "codi": {
       const charge = await pey.getCodiCharge(lookup.id, options);
 

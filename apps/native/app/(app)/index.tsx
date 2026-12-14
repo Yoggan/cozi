@@ -345,6 +345,11 @@ function ImmersivePersonalHome({
             <Animated.View entering={ENTER.delay(40)} className="mt-5 flex-row justify-evenly px-4">
               <GlassAction icon="arrow-up" label="Enviar" onPress={() => router.push("/send")} />
               <GlassAction
+                icon="scan-outline"
+                label="Escanear"
+                onPress={() => router.push("/scan")}
+              />
+              <GlassAction
                 icon="arrow-down"
                 label="Cobrar"
                 onPress={() => router.push("/request")}
