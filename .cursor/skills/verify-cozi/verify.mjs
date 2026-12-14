@@ -192,10 +192,9 @@ async function profile(page) {
     await visit(page, name, "/accounts");
     await page.getByRole("heading", { name: "Cuenta bancaria", exact: true }).waitFor();
     await page.getByLabel("CLABE de 18 dígitos").waitFor();
+    await page.getByLabel("Nombre de la persona titular").waitFor();
+    assert.equal(await page.getByRole("combobox", { name: /Tipo de cuenta/ }).count(), 0);
     await shot(page, proof);
-    await page.getByRole("combobox", { name: /Tipo de cuenta/ }).selectOption("card");
-    await page.getByLabel("Número de tarjeta de débito").waitFor();
-    await shot(page, proof + "-card");
     await visit(page, "Inicio", "/dashboard");
   }
 }
