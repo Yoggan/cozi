@@ -2,8 +2,16 @@ import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { ImpactFeedbackStyle, impactAsync, selectionAsync } from "expo-haptics";
 import { useThemeColor } from "heroui-native";
-import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { TextInputProps } from "react-native";
 import Animated, {
   Easing,
@@ -194,12 +202,15 @@ export function HeroAmount({
   amountCents,
   kind,
   minimumCents,
+  problem,
 }: {
   value: string;
   onChangeText: (value: string) => void;
   amountCents: number | null;
   kind: "send" | "request";
   minimumCents?: number;
+  /** A limit the guidance doesn't cover, such as the maximum. */
+  problem?: string | null;
 }) {
   const theme = usePaymentTheme();
 
@@ -208,7 +219,16 @@ export function HeroAmount({
       ? null
       : amountGuidance({ kind, input: value, cents: amountCents, minimumCents }, formatMxn);
 
+  const isInvalid = Boolean(guidance?.invalid || problem);
+  const hint = guidance?.invalid ? guidance.text : (problem ?? guidance?.text);
   const [valueWidth, setValueWidth] = useState(0);
+  const correction = isInvalid ? hint : null;
+
+  useEffect(() => {
+    if (correction) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(correction, { queue: true });
+    }
+  }, [correction]);
 
   return (
     <View style={styles.hero}>
@@ -231,6 +251,7 @@ export function HeroAmount({
       </View>
       <Text
         accessible={false}
+        importantForAccessibility="no"
         numberOfLines={1}
         onLayout={(event) => setValueWidth(event.nativeEvent.layout.width)}
         pointerEvents="none"
@@ -239,22 +260,62 @@ export function HeroAmount({
         {value || "0.00"}
       </Text>
       <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         style={[styles.mxnPill, { backgroundColor: theme.pillFill, borderColor: theme.pillBorder }]}
       >
         <Text style={[styles.mxnLabel, { color: theme.textMuted }]}>MXN</Text>
       </View>
-      {guidance && (
+      {hint && (
         <Text
-          accessibilityLiveRegion="polite"
           style={[
             styles.amountHint,
-            { color: guidance.invalid ? theme.dangerText : theme.caption },
+            { color: isInvalid ? theme.dangerText : theme.caption },
+            theme.isImmersive ? styles.photoTextShadow : undefined,
           ]}
         >
-          {guidance.text}
+          {hint}
         </Text>
       )}
     </View>
+  );
+}
+
+export function SelectablePill({
+  label,
+  accessibilityLabel = label,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const theme = usePaymentTheme();
+
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={() => {
+        void selectionAsync();
+        onSelect();
+      }}
+      style={({ pressed }) => [
+        styles.selectablePill,
+        {
+          backgroundColor: selected ? theme.ctaFill : theme.pillFill,
+          borderColor: selected ? theme.ctaFill : theme.pillBorder,
+          opacity: pressed ? 0.82 : 1,
+        },
+      ]}
+    >
+      <Text style={[styles.selectableLabel, { color: selected ? theme.ctaText : theme.text }]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -265,38 +326,17 @@ export function QuickAmountPicker({
   amountCents: number | null;
   onSelect: (amount: number) => void;
 }) {
-  const theme = usePaymentTheme();
-
   return (
     <View style={styles.quickRow}>
-      {QUICK_AMOUNTS.map((amount) => {
-        const selected = amountCents === amount * 100;
-
-        return (
-          <Pressable
-            key={amount}
-            accessibilityLabel={`${amount} pesos`}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            onPress={() => {
-              void selectionAsync();
-              onSelect(amount);
-            }}
-            style={({ pressed }) => [
-              styles.quickPill,
-              {
-                backgroundColor: selected ? theme.ctaFill : theme.pillFill,
-                borderColor: selected ? theme.ctaFill : theme.pillBorder,
-                opacity: pressed ? 0.82 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.quickLabel, { color: selected ? theme.ctaText : theme.text }]}>
-              ${amount.toLocaleString("es-MX")}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {QUICK_AMOUNTS.map((amount) => (
+        <SelectablePill
+          key={amount}
+          accessibilityLabel={`${amount} pesos`}
+          label={`$${amount.toLocaleString("es-MX")}`}
+          selected={amountCents === amount * 100}
+          onSelect={() => onSelect(amount)}
+        />
+      ))}
     </View>
   );
 }
@@ -441,12 +481,6 @@ const styles = StyleSheet.create({
     marginRight: 6,
     includeFontPadding: false,
   },
-  amountHint: {
-    marginTop: 8,
-    textAlign: "center",
-    fontSize: 13,
-    lineHeight: 18,
-  },
   amountInput: {
     flexShrink: 1,
     fontSize: 54,
@@ -476,6 +510,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
   },
+  amountHint: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
   mxnLabel: {
     fontSize: 10,
     fontWeight: "600",
@@ -483,17 +524,23 @@ const styles = StyleSheet.create({
   },
   quickRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
-  quickPill: {
-    flex: 1,
+  selectablePill: {
+    flexGrow: 1,
+    maxWidth: "100%",
+    minWidth: 48,
     minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 24,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  quickLabel: {
+  selectableLabel: {
+    textAlign: "center",
     fontSize: 13,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],

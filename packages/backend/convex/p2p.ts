@@ -19,7 +19,12 @@ import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { requestTotalPatch, sendMinimumCents, validateP2pAmount } from "./lib/p2pAmount";
 import { closeUnpublishedAttempts } from "./pey/mutations";
-import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
+import {
+  findActivePayment,
+  findBlockingPayment,
+  findExposedAttempt,
+  findUnresolvedPayment,
+} from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderStatusValidator } from "./schema";
 
@@ -587,12 +592,9 @@ export const getOrder = query({
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id);
     const deadline = orderDeadline(order);
 
-    // An attempt that may still settle on a public obligation: never offer to renew or issue
-    // another charge for it, only wait and keep checking with Pey.
-    const unresolved =
-      isPublicObligation(order) && !isOrderPaid(order.status)
-        ? await findUnresolvedPayment(ctx.db, order._id)
-        : null;
+    // While one blocks a replacement, never offer to renew or issue another charge: only wait
+    // and keep checking with Pey.
+    const unresolved = isOrderPaid(order.status) ? null : await findBlockingPayment(ctx.db, order);
 
     const status = effectiveOrderStatus(order.status, deadline, Date.now());
 

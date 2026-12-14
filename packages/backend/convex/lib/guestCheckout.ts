@@ -85,28 +85,29 @@ export function holdsPublicAttemptOpen(
 
 /** Public payment details shared by full checkout and verified split shares. */
 export function guestPaymentView(active: Doc<"payments"> | null, pending: Doc<"payments"> | null) {
-  const status = active && {
-    confirming: active.status === "processing",
-    expiresAt: active.expiresAt ?? null,
-  };
+  // The bank is already moving this payment: a QR can be paid twice, so it is never payable.
+  const processing = active?.status === "processing";
+  const payable = processing ? null : active;
+  const status = payable && { expiresAt: payable.expiresAt ?? null };
 
   const attempt =
-    active?.method === "codi_qr" && active.qrString && status
-      ? { ...status, qrString: active.qrString }
+    payable?.method === "codi_qr" && payable.qrString && status
+      ? { ...status, qrString: payable.qrString }
       : null;
 
   const pushAvailable = guestPushEnabled();
 
   const push =
-    active?.method === "codi_push" && active.guestNotification && pushAvailable ? status : null;
+    payable?.method === "codi_push" && payable.guestNotification && pushAvailable ? status : null;
 
-  const unresolved = pending !== null && !(pending._id === active?._id && (attempt || push));
+  const unresolved =
+    processing || (pending !== null && !(pending._id === payable?._id && (attempt || push)));
 
   return {
     attempt,
     push,
     unresolved,
-    unresolvedMethod: unresolved ? (pending?.method ?? null) : null,
+    unresolvedMethod: unresolved ? ((pending ?? active)?.method ?? null) : null,
     pushAvailable,
   };
 }

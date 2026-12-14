@@ -21,7 +21,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { Container } from "@/components/container";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { resizeForUpload } from "@/lib/image-resize";
-import { parseAmountToCents } from "@/lib/money";
+import { centsFromInput } from "../../shared/amount";
 
 export type CatalogProduct = FunctionReturnType<typeof api.products.listByBusiness>[number];
 
@@ -130,7 +130,7 @@ export function CatalogProductEditor({
       return;
     }
 
-    const priceCents = parseAmountToCents(price);
+    const priceCents = centsFromInput(price);
 
     if (!name.trim()) {
       setFormError("Escribe el nombre del producto");

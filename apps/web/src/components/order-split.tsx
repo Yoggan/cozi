@@ -17,7 +17,8 @@ import { Amount, Field, Form, Loading, field } from "@/components/cozi";
 import { buyerOrderLabels } from "../../../shared/business-orders";
 import { receivingAccountGuidance, splitConstraints } from "../../../shared/transfer-guidance";
 import { bankAccountState } from "@/lib/bank-accounts";
-import { centsFromInput, money } from "@/lib/cozi";
+import { money } from "@/lib/cozi";
+import { centsFromInput } from "../../../shared/amount";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 

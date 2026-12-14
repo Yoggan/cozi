@@ -12,7 +12,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
 import { Amount, Form } from "@/components/cozi";
-import { centsFromInput } from "@/lib/cozi";
+import { centsFromInput } from "../../../shared/amount";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
 
 const sizes = Array.from(

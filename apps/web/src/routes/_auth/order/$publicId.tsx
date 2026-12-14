@@ -14,7 +14,8 @@ import { Activity, OrderRefund } from "@/components/order-refund";
 import OrderSplit from "@/components/order-split";
 import RequestClosure from "@/components/request-closure";
 import SplitRequest from "@/components/split-request";
-import { centsFromInput, dateTime, paid, payable } from "@/lib/cozi";
+import { dateTime, paid, payable } from "@/lib/cozi";
+import { centsFromInput } from "../../../../../shared/amount";
 import { personalPaymentText } from "../../../../../shared/payment-bubble";
 import {
   buyerOrderLabels,
@@ -161,6 +162,9 @@ function OrderDetail({
           </p>
           {payable(status) && order.expiresAt > 0 && (
             <p className="text-sm text-muted-foreground">Vence {dateTime(order.expiresAt)}</p>
+          )}
+          {payable(status) && order.p2pKind === "request" && order.expiresAt === 0 && (
+            <p className="text-sm text-muted-foreground">Sin vencimiento</p>
           )}
         </div>
       )}

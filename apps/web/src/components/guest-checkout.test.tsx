@@ -63,7 +63,7 @@ void it("leads with the requester, total, confirmed and outstanding amounts and 
 
 void it("shows the saveable QR, exact amount, bank reference and beneficiary guidance", async () => {
   const html = await render({
-    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+    attempt: { qrString: '{"IDC":"qr_test"}', expiresAt: null },
   });
 
   assert.match(html, /Guardar QR para pagar/);
@@ -74,14 +74,7 @@ void it("shows the saveable QR, exact amount, bank reference and beneficiary gui
   assert.doesNotMatch(html, /Cobro pagado/);
 });
 
-void it("distinguishes a payment being confirmed from a confirmed one", async () => {
-  const confirming = await render({
-    attempt: { confirming: true, qrString: '{"IDC":"qr_test"}', expiresAt: null },
-  });
-
-  assert.match(confirming, /Estamos confirmando tu pago/);
-  assert.doesNotMatch(confirming, /Cobro pagado/);
-
+void it("celebrates a confirmed payment and offers no way to pay it again", async () => {
   const paid = await render({ state: "paid", confirmedCents: 75_000, outstandingCents: 0 });
 
   assert.match(paid, /Cobro pagado/);
@@ -144,9 +137,9 @@ void it("offers a verified phone only when supplied and keeps opt-in explicit", 
   assert.ok(!split.includes(verifiedPhone));
 });
 
-void it("derives waiting and confirming only from the attempt, never from the checkout click", async () => {
+void it("derives waiting only from the attempt, never from the checkout click", async () => {
   const waiting = await render({
-    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+    attempt: { qrString: '{"IDC":"qr_test"}', expiresAt: null },
   });
 
   assert.match(waiting, /Esperando tu pago/);
@@ -219,13 +212,18 @@ void it("split: a claimed share is shown apart from the group balance and starts
     ...noClaim,
     share: {
       ...share,
-      attempt: { confirming: true, qrString: '{"IDC":"qr_share"}', expiresAt: null },
+      attempt: { qrString: '{"IDC":"qr_share"}', expiresAt: null },
     },
   });
 
   assert.match(qr, /Guardar QR para pagar/);
   assert.match(qr, /Cozi P2P · 0F0F0F0F/);
-  assert.match(qr, /Estamos confirmando tu pago/);
+
+  const waiting = await render(splitData, { ...noClaim, share: { ...share, unresolved: true } });
+
+  assert.match(waiting, /Estamos verificando un pago anterior/);
+  assert.match(waiting, /ni debes pagar de nuevo/);
+  assert.doesNotMatch(waiting, /Guardar QR|Usar un código QR|Guarda la imagen/);
 });
 
 void it("split: a confirmed share is paid while the group Request stays open", async () => {
@@ -349,7 +347,7 @@ void it("split: a non-payable Request still shows the guest's pending or confirm
       ...pending,
       state: "open" as const,
       unresolved: false,
-      attempt: { confirming: false, qrString: '{"IDC":"qr_share"}', expiresAt: null },
+      attempt: { qrString: '{"IDC":"qr_share"}', expiresAt: null },
     };
 
     for (const share of [pending, previous]) {
@@ -438,10 +436,10 @@ void it("offers a bank notification only as an explicit opt-in, and only when it
   assert.doesNotMatch(await render({ live: true, pushAvailable: false }), /Pide una notificación/);
 });
 
-void it("after a notification: what to do, no QR, no second method, and honest waiting vs confirming", async () => {
+void it("after a notification: what to do, no QR, no second method, and honest waiting", async () => {
   const waiting = await render({
     pushAvailable: true,
-    push: { confirming: false, expiresAt: null },
+    push: { expiresAt: null },
   });
 
   assert.match(waiting, /Aprueba el pago en tu banco/);
@@ -453,17 +451,12 @@ void it("after a notification: what to do, no QR, no second method, and honest w
     waiting,
     /Usar un código QR|Guardar QR|Celular activo|Cobro pagado|confirmando/,
   );
-
-  const confirming = await render({ push: { confirming: true, expiresAt: null } });
-
-  assert.match(confirming, /Estamos confirmando tu pago/);
-  assert.doesNotMatch(confirming, /Cobro pagado/);
 });
 
 void it("a QR already out explains why it cannot switch to a notification", async () => {
   const html = await render({
     pushAvailable: true,
-    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+    attempt: { qrString: '{"IDC":"qr_test"}', expiresAt: null },
   });
 
   assert.match(html, /no podemos cambiar a una notificación de tu banco/);
@@ -505,7 +498,7 @@ void it("split: a restored session can enter its CoDi number without a verified-
 
   const sent = await render(splitData, {
     ...noClaim,
-    share: { ...share, push: { confirming: false, expiresAt: null } },
+    share: { ...share, push: { expiresAt: null } },
   });
 
   assert.match(sent, /Aprueba el pago en tu banco/);
@@ -520,7 +513,7 @@ void it("split: a restored session can enter its CoDi number without a verified-
 
 void it("offers plain-Spanish CoDi activation help beside the saved QR and returns to the same Request", async () => {
   const html = await render({
-    attempt: { confirming: false, qrString: '{"IDC":"qr_test"}', expiresAt: null },
+    attempt: { qrString: '{"IDC":"qr_test"}', expiresAt: null },
   });
 
   assert.match(html, /¿No encuentras CoDi o tu banco no te deja pagar\?/);
@@ -535,10 +528,5 @@ void it("offers plain-Spanish CoDi activation help beside the saved QR and retur
 
 void it("hides activation help before a QR exists and once the payment is being confirmed", async () => {
   assert.doesNotMatch(await render({}), /¿No encuentras CoDi/);
-  assert.doesNotMatch(
-    await render({
-      attempt: { confirming: true, qrString: '{"IDC":"qr_test"}', expiresAt: null },
-    }),
-    /¿No encuentras CoDi/,
-  );
+  assert.doesNotMatch(await render({ unresolved: true }), /¿No encuentras CoDi/);
 });

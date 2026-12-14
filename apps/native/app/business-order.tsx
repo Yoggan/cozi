@@ -21,7 +21,8 @@ import { ProductQuantity } from "@/components/product-quantity";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
+import { formatMxn } from "@/lib/money";
+import { INVALID_AMOUNT, centsFromInput } from "../../shared/amount";
 
 import { counterOrderGuidance, stockLabel } from "../../shared/business-orders";
 
@@ -62,7 +63,7 @@ export default function BusinessOrderScreen() {
     0,
   );
 
-  const tipCents = tipText.trim() ? parseAmountToCents(tipText) : 0;
+  const tipCents = tipText.trim() ? centsFromInput(tipText) : 0;
   const totalCents = subtotalCents + (tipCents ?? 0);
 
   const orderBlocked =
@@ -290,6 +291,7 @@ export default function BusinessOrderScreen() {
                     icon="heart-outline"
                     keyboardType="decimal-pad"
                     label="Propina (opcional)"
+                    hint={tipCents === null ? INVALID_AMOUNT : undefined}
                     onChangeText={setTipText}
                     placeholder="0.00"
                     value={tipText}

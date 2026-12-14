@@ -1,8 +1,8 @@
-import { MIN_P2P_AMOUNT_CENTS } from "@cozi/backend/convex/lib/p2pAmount";
 import { api } from "@cozi/backend/convex/_generated/api";
+import { DEFAULT_EXPIRY_MINUTES, expiryOptions } from "@cozi/backend/convex/lib/expiry";
+import { MIN_P2P_AMOUNT_CENTS, p2pAmountProblem } from "@cozi/backend/convex/lib/p2pAmount";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
-import { selectionAsync } from "expo-haptics";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useToast } from "heroui-native";
@@ -18,32 +18,16 @@ import {
   PaymentHeader,
   PrimaryPillButton,
   QuickAmountPicker,
+  SelectablePill,
   usePaymentTheme,
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
-import { parseAmountToCents } from "@/lib/money";
 import { receivingAccountGuidance } from "../../shared/transfer-guidance";
 import { firstParam } from "@/lib/search-params";
-
-const EXPIRY_OPTIONS = [
-  { label: "1 h", minutes: 60 },
-  { label: "24 h", minutes: 1440 },
-  { label: "3 días", minutes: 4320 },
-  { label: "7 días", minutes: 10_080 },
-  { label: "Nunca", minutes: 0 },
-];
-
-function formatExpiry(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString("es-MX", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+import { INVALID_AMOUNT, centsFromInput } from "../../shared/amount";
 
 export default function RequestScreen() {
   const profile = useProfile();
@@ -67,21 +51,25 @@ export default function RequestScreen() {
   const [payer, setPayer] = useState(initialHandle?.replace(/^@/, "") ?? "");
   const [amountText, setAmountText] = useState("");
   const [note, setNote] = useState("");
-  const [expiryMinutes, setExpiryMinutes] = useState(1440);
-  const [expiryAt, setExpiryAt] = useState<number | null>(null);
+  const [expiryMinutes, setExpiryMinutes] = useState(DEFAULT_EXPIRY_MINUTES);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [handleFocused, setHandleFocused] = useState(false);
   const [suppressSuggestions, setSuppressSuggestions] = useState(false);
 
-  const amountCents = parseAmountToCents(amountText);
+  const amountCents = centsFromInput(amountText);
+  let amountError: string | null = null;
+
+  if (amountCents !== null) {
+    amountError = p2pAmountProblem(amountCents);
+  } else if (amountText.trim()) {
+    amountError = INVALID_AMOUNT;
+  }
+
   const cleanPayer = payer.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const canSubmit =
-    profile.hasReceivingAccount &&
-    amountCents !== null &&
-    amountCents >= MIN_P2P_AMOUNT_CENTS &&
-    !isSubmitting;
+    profile.hasReceivingAccount && amountCents !== null && amountError === null && !isSubmitting;
 
   function handlePayerChange(value: string) {
     setPayer(value);
@@ -209,6 +197,18 @@ export default function RequestScreen() {
               </Pressable>
             ) : null}
 
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              kind="request"
+              amountCents={amountCents}
+              minimumCents={MIN_P2P_AMOUNT_CENTS}
+              problem={amountError}
+            />
+            <QuickAmountPicker
+              amountCents={amountCents}
+              onSelect={(amount) => setAmountText(String(amount))}
+            />
             <GlassField
               autoCapitalize="none"
               autoCorrect={false}
@@ -227,18 +227,6 @@ export default function RequestScreen() {
                 query={cleanPayer}
               />
             ) : null}
-
-            <HeroAmount
-              value={amountText}
-              onChangeText={setAmountText}
-              kind="request"
-              amountCents={amountCents}
-              minimumCents={MIN_P2P_AMOUNT_CENTS}
-            />
-            <QuickAmountPicker
-              amountCents={amountCents}
-              onSelect={(amount) => setAmountText(String(amount))}
-            />
             <GlassField
               icon="chatbubble-outline"
               label="Nota (opcional)"
@@ -249,55 +237,19 @@ export default function RequestScreen() {
             />
 
             <View style={{ gap: 10 }}>
-              <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>Vence</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {EXPIRY_OPTIONS.map((option) => {
-                  const selected = option.minutes === expiryMinutes;
-
-                  return (
-                    <Pressable
-                      key={option.label}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        void selectionAsync();
-                        setExpiryMinutes(option.minutes);
-                        setExpiryAt(
-                          option.minutes === 0 ? null : Date.now() + option.minutes * 60 * 1000,
-                        );
-                      }}
-                      style={({ pressed }) => ({
-                        paddingHorizontal: 14,
-                        minHeight: 48,
-                        justifyContent: "center",
-                        paddingVertical: 9,
-                        borderRadius: 999,
-                        backgroundColor: selected ? theme.ctaFill : theme.pillFill,
-                        borderWidth: 1,
-                        borderColor: selected ? theme.ctaFill : theme.pillBorder,
-                        opacity: pressed ? 0.82 : 1,
-                      })}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? theme.ctaText : theme.text,
-                          fontSize: 13,
-                          fontWeight: "600",
-                        }}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Text style={{ color: theme.caption, fontSize: 12, lineHeight: 18 }}>
-                {expiryMinutes === 0
-                  ? "El cobro no vence."
-                  : expiryAt
-                    ? `El cobro vence el ${formatExpiry(expiryAt)}.`
-                    : "El cobro vence 24 horas después de crearlo."}
+              <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>
+                Vigencia desde que creas el cobro
               </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {expiryOptions.map(({ minutes, label }) => (
+                  <SelectablePill
+                    key={minutes}
+                    label={label}
+                    selected={minutes === expiryMinutes}
+                    onSelect={() => setExpiryMinutes(minutes)}
+                  />
+                ))}
+              </View>
             </View>
           </View>
 

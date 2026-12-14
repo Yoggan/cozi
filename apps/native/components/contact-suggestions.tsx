@@ -51,7 +51,7 @@ export function ContactSuggestions({
       {matches.map((contact, index) => (
         <Pressable
           key={contact.handle}
-          accessibilityLabel={`Usar ${contactLabel(contact)}${contact.canReceive ? "" : ", aún no recibe pagos"}`}
+          accessibilityLabel={`Usar ${contactLabel(contact)}`}
           accessibilityRole="button"
           onPress={() => onSelect(contact)}
           style={({ pressed }) => ({
@@ -87,7 +87,6 @@ export function ContactSuggestions({
             </Text>
             <Text numberOfLines={2} style={{ color: theme.textMuted, fontSize: 13 }}>
               @{contact.handle}
-              {contact.canReceive ? "" : " · aún no recibe pagos"}
             </Text>
           </View>
           {contact.source === "recent" ? (

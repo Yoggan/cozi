@@ -9,11 +9,12 @@ import {
   receivingAccountLabel,
   splitGuidance,
 } from "../../shared/transfer-guidance";
-import { formatMxn, parseAmountToCents } from "./money";
+import { centsFromInput } from "../../shared/amount";
+import { formatMxn } from "./money";
 
 function guidance(kind: "send" | "request", input: string) {
   return amountGuidance(
-    { kind, input, cents: parseAmountToCents(input), minimumCents: 1000 },
+    { kind, input, cents: centsFromInput(input), minimumCents: 1000 },
     formatMxn,
   );
 }
@@ -33,8 +34,10 @@ void it("explains the existing request minimum before and during entry", () => {
 void it("shows how a comma was read and helps correct an invalid amount", () => {
   assert.equal(
     guidance("send", "100,50").text,
-    "El monto es $10,050.00 MXN. Usa un punto para los decimales.",
+    "El monto es $100.50 MXN. Usa un punto para los decimales.",
   );
+  // A comma marks the centavos, so a thousands separator is refused instead of guessed.
+  assert.equal(guidance("send", "1,000").invalid, true);
   assert.equal(guidance("send", ".").invalid, true);
   assert.match(guidance("send", ".").text, /10\.50/);
 });

@@ -17,7 +17,7 @@ export function QrPayment({
   pushAvailable,
   onRefresh,
 }: {
-  attempt: { confirming: boolean; qrString: string };
+  attempt: { qrString: string };
   amountCents: number;
   reference: string;
   requesterName: string;
@@ -58,15 +58,9 @@ export function QrPayment({
         Si el nombre del beneficiario no te suena, confirma directamente con {requesterName} antes
         de pagar.
       </p>
-      {attempt.confirming ? (
-        <p role="status" className="font-semibold">
-          Estamos confirmando tu pago
-        </p>
-      ) : (
-        <p role="status" className="text-sm text-muted-foreground">
-          Esperando tu pago. Cuando lo confirmes en tu banco, aquí aparecerá el resultado.
-        </p>
-      )}
+      <p role="status" className="text-sm text-muted-foreground">
+        Esperando tu pago. Cuando lo confirmes en tu banco, aquí aparecerá el resultado.
+      </p>
       <Form
         className="stack"
         submit="Ya pagué, revisar estado"
@@ -74,15 +68,13 @@ export function QrPayment({
         fallback="No pudimos revisar el pago. Intenta de nuevo."
         onSubmit={onRefresh}
       />
-      {!attempt.confirming && pushAvailable && (
+      {pushAvailable && (
         <p className="text-sm text-muted-foreground">
           Ya generamos este código y no podemos cambiar a una notificación de tu banco mientras
           todavía pueda pagarse. Usa este QR o espera la confirmación.
         </p>
       )}
-      {!attempt.confirming && (
-        <CodiActivationHelp requesterName={requesterName} returnTo="#pago-codi" />
-      )}
+      <CodiActivationHelp requesterName={requesterName} returnTo="#pago-codi" />
     </section>
   );
 }
@@ -146,13 +138,11 @@ export function NotificationOptIn({
 
 /** What the guest does next after asking for a bank notification. */
 export function NotificationStatus({
-  push,
   amountCents,
   reference,
   requesterName,
   onRefresh,
 }: {
-  push: { confirming: boolean };
   amountCents: number;
   reference: string;
   requesterName: string;
@@ -176,15 +166,9 @@ export function NotificationStatus({
         </li>
         <li>Aprueba el pago en tu banco y vuelve a esta página.</li>
       </ol>
-      {push.confirming ? (
-        <p role="status" className="font-semibold">
-          Estamos confirmando tu pago
-        </p>
-      ) : (
-        <p role="status" className="text-sm text-muted-foreground">
-          Notificación enviada. Esperando tu aprobación; aquí aparecerá el resultado.
-        </p>
-      )}
+      <p role="status" className="text-sm text-muted-foreground">
+        Notificación enviada. Esperando tu aprobación; aquí aparecerá el resultado.
+      </p>
       <Form
         className="stack"
         submit="Ya aprobé, revisar estado"

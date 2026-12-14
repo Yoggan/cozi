@@ -17,10 +17,31 @@ void it("distinguishes a pending bank check from a missing account", () => {
 });
 
 void it("announces the recipient-specific minimum and doesn't quote one before lookup", async () => {
-  const unknown = await renderSection(<TransferAmountField kind="send" />);
-  const known = await renderSection(<TransferAmountField kind="send" minimumCents={1} />);
+  const unknown = await renderSection(
+    <TransferAmountField kind="send" value="" onChange={() => {}} />,
+  );
+
+  const known = await renderSection(
+    <TransferAmountField kind="send" minimumCents={1} value="" onChange={() => {}} />,
+  );
+
   assert.doesNotMatch(unknown, /mínimo de/);
   assert.match(known, /Envío mínimo de \$0\.01 MXN\./);
   assert.match(known, /aria-live="polite"/);
   assert.doesNotMatch(known, /\$10\.00/);
+});
+
+void it("flags a limit the guidance doesn't cover, such as the maximum", async () => {
+  const html = await renderSection(
+    <TransferAmountField
+      kind="send"
+      minimumCents={1000}
+      value="20000.01"
+      onChange={() => {}}
+      problem="El monto máximo es de $20,000 MXN"
+    />,
+  );
+
+  assert.match(html, /El monto máximo es de \$20,000 MXN/);
+  assert.match(html, /aria-invalid="true"/);
 });

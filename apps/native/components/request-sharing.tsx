@@ -27,7 +27,9 @@ import type { ViewStyle } from "react-native";
 import { Icon } from "@/components/icon";
 import { cobroUrl } from "@/lib/cobro-links";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
+import { formatMxn } from "@/lib/money";
+
+import { centsFromInput } from "../../shared/amount";
 
 type Order = NonNullable<FunctionReturnType<typeof api.orders.getByPublicId>>;
 
@@ -191,7 +193,7 @@ function ShareRequest({
     );
   }
 
-  const typedCents = total === undefined ? null : parseAmountToCents(total);
+  const typedCents = total === undefined ? null : centsFromInput(total);
 
   return (
     <>
@@ -290,12 +292,12 @@ function SplitRequest({
   const [typed, setTyped] = useState<Array<string>>(["", ""]);
   const [typedTotal, setTypedTotal] = useState<string>();
   const inputTotal = typedTotal ?? (totalCents / 100).toFixed(2);
-  const newTotal = parseAmountToCents(inputTotal);
+  const newTotal = centsFromInput(inputTotal);
   const preview = newTotal === null ? null : allocateEqual(newTotal, size);
   const locked = progress?.hasClaim ?? false;
 
   // An empty or malformed box counts as nothing yet, so the remainder shown is what is still open.
-  const custom = typed.map((value) => parseAmountToCents(value));
+  const custom = typed.map((value) => centsFromInput(value));
   const customAmounts = custom.filter((cents): cents is number => cents !== null);
   const complete = custom.every((cents) => cents !== null);
   const unassigned = unassignedCents(newTotal ?? 0, customAmounts);
