@@ -18,9 +18,12 @@ const form = (items: number, subtotal: number) =>
     />,
   );
 
-void it("explains an empty counter order without adding a new submission rule", async () => {
+void it("explains an empty counter order and keeps both submit buttons disabled before hydration", async () => {
   const empty = await form(0, 0);
   assert.match(empty, /Agrega al menos un producto para crear el pedido\./);
-  assert.doesNotMatch(empty, /<button[^>]*\sdisabled(?:=|\s|>)/);
-  assert.doesNotMatch(await form(1, 4500), /Agrega al menos un producto/);
+  const populated = await form(1, 4500);
+  const disabledSubmit = /<button[^>]*type="submit"[^>]*\sdisabled(?:=|\s|>)/;
+  assert.match(empty, disabledSubmit);
+  assert.match(populated, disabledSubmit);
+  assert.doesNotMatch(populated, /Agrega al menos un producto/);
 });
