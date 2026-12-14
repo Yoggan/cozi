@@ -138,7 +138,7 @@ test("Actividad y Mensajes muestran el mismo cobro pendiente", async ({ screen, 
   await expect(send).toBeEnabled();
 });
 
-test("Perfil muestra el nombre, la cuenta activa y el tipo de cuenta bancaria", async ({
+test("Perfil muestra el nombre, la cuenta activa y los datos para vincular una CLABE", async ({
   screen,
   device,
 }) => {
@@ -164,14 +164,12 @@ test("Perfil muestra el nombre, la cuenta activa y el tipo de cuenta bancaria", 
   const add = screen.getByRole("button", "Agregar cuenta bancaria");
   await screen.scrollUntilVisible(add);
   await add.tap();
-  const card = screen.getByRole("button", "Tarjeta");
-  await screen.scrollUntilVisible(card);
-  await expect(screen.getByRole("button", "CLABE", { exact: true })).toBeSelected();
-  await card.tap();
-  await expect(card).toBeSelected();
-  const number = screen.getByRole("textbox", "Número de tarjeta de débito");
+  const number = screen.getByRole("textbox", "CLABE de 18 dígitos");
   await screen.scrollUntilVisible(number);
   await expect(number).toBeVisible();
+  const holder = screen.getByRole("textbox", "Nombre del titular");
+  await screen.scrollUntilVisible(holder);
+  await expect(holder).toBeVisible();
 });
 
 test("Pedidos del negocio distingue los pedidos por cobrar y abre su detalle", async ({

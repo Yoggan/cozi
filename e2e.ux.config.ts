@@ -5,8 +5,9 @@ import type { E2EConfig } from "e2e";
 
 import { readSlot, slotPorts } from "./tools/worktree-ports";
 
-const device = env.COZI_UX_DEVICE;
 const ports = slotPorts(readSlot(".dev-slot"));
+const device = `emulator-${ports.emulator}`;
+const bundleId: unknown = env.COZI_UX_PACKAGE ?? "com.anonymous.cozi";
 const backend = readFileSync(".dev-wt/backend.env", "utf8").split(/\r?\n/);
 
 if (
@@ -16,8 +17,12 @@ if (
   throw new Error("Start pnpm dev:wt --seed-ux first.");
 }
 
-if (device !== `emulator-${ports.emulator}`) {
+if (env.COZI_UX_DEVICE !== device) {
   throw new Error("Set COZI_UX_DEVICE to the isolated dev:wt emulator serial.");
+}
+
+if (typeof bundleId !== "string" || !bundleId.trim()) {
+  throw new Error("Expected an Android package name in COZI_UX_PACKAGE.");
 }
 
 export default {
@@ -26,7 +31,7 @@ export default {
     {
       name: "android-ux",
       engine: mobile({ platform: "android", device }),
-      app: { bundleId: env.COZI_UX_PACKAGE ?? "com.anonymous.cozi" },
+      app: { bundleId },
     },
   ],
   // Includes Expo startup and account switching on the emulator.

@@ -20,6 +20,7 @@ import {
 import { SharedBillSplit } from "@/components/shared-bill-split";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
+import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn, parseAmountToCents } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
@@ -67,6 +68,14 @@ export default function SplitScreen() {
   const shared = useQuery(
     api.splits.getSharedForOrder,
     order ? { sourceOrderId: order.orderId, displayNow } : "skip",
+  );
+
+  const bankAccounts = useQuery(api.users.listBankAccounts);
+  const ownershipPending = bankAccounts?.find(canCheckOwnership);
+
+  const accountGuidance = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    Boolean(ownershipPending),
   );
 
   const sharedSplit = shared?.split;
@@ -248,7 +257,6 @@ export default function SplitScreen() {
     );
   }
 
-  const accountGuidance = receivingAccountGuidance(profile.hasPendingBankAccount);
   const sourceLabel = order.business?.name ?? order.note ?? "Cuenta Cozi";
   const canCancel = split?.status === "open";
   const equalDivisor = participants.length + (includeCreator ? 1 : 0);
@@ -324,7 +332,22 @@ export default function SplitScreen() {
             {!profile.hasReceivingAccount ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.replace("/profile")}
+                accessibilityLabel={`${accountGuidance.title}. ${accountGuidance.detail}`}
+                accessibilityHint={
+                  ownershipPending ? "Abre la comprobación de tu cuenta" : "Abre tu perfil"
+                }
+                onPress={() => {
+                  if (ownershipPending) {
+                    router.push({
+                      pathname: "/bank-ownership",
+                      params: { id: ownershipPending._id },
+                    });
+
+                    return;
+                  }
+
+                  router.replace("/profile");
+                }}
                 style={({ pressed }) => ({
                   flexDirection: "row",
                   alignItems: "center",

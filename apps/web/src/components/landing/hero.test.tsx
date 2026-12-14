@@ -25,6 +25,7 @@ void it("introduces the app with its Negro screen and links to the steps", async
 
 void it("enables signup only when the waitlist opens", async () => {
   const open = await renderHero(true);
+  assert.match(open, /<form\b[^>]*method="post"/);
   assert.match(open, /name="handle"/);
   assert.match(open, /type="email"/);
   assert.doesNotMatch(open, /<fieldset[^>]+disabled/);

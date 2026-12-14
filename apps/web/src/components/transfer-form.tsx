@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Empty, Field, Form, Page, field } from "@/components/cozi";
 import { contactLabel } from "../../../shared/identity";
 import { amountGuidance, receivingAccountGuidance } from "../../../shared/transfer-guidance";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { centsFromInput, money } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 
@@ -57,7 +58,17 @@ export default function TransferForm({
   initialHandle?: string;
 }) {
   const profile = useProfile();
-  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
+
+  const bankAccounts = useQuery(
+    api.users.listBankAccounts,
+    request && !profile.hasReceivingAccount && profile.hasPendingBankAccount ? {} : "skip",
+  );
+
+  const account = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    bankAccounts?.some((bank) => bankAccountState(bank).canCheck),
+  );
+
   const navigate = useNavigate();
   const createTransfer = useMutation(api.p2p.createTransfer);
   const createRequest = useMutation(api.p2p.createRequest);

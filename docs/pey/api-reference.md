@@ -76,6 +76,7 @@ Creates a CoDi QR code via Banxico to receive CoDi payments.
 - `numRef` _(string, optional)_: Numeric reference sent to Banxico.
 - `bankAccountId` _(string, optional)_: ULID of an `ACTIVE` registered bank account. Omit to use the API key's default CoDi account.
 - `generateImage` _(boolean, optional)_: When `true`, Pey also returns `qrImage` (base64 PNG).
+- `externalMetadata` _(object, optional)_: Custom key/value pairs that Pey returns as `metadata.externalMetadata` in the payment webhook and transaction lookups. Cozi uses it to tag the $0.01 CLABE ownership checks (`{ "purpose": "clabe_ownership", "checkId": "..." }`).
 
 **Response (`201 Created`):**
 
@@ -115,6 +116,7 @@ Sends a CoDi push notification to a Mexican mobile phone number via Banxico.
 - `concept` _(string, required)_: Description shown in the payer's banking app.
 - `numRef` _(string, optional)_: Numeric reference.
 - `bankAccountId` _(string, optional)_: ULID of an `ACTIVE` bank account.
+- `externalMetadata` _(object, optional)_: Custom key/value pairs returned as `metadata.externalMetadata` in the payment webhook.
 
 **Status codes:** `200`, `400`, `500`, `503`.
 

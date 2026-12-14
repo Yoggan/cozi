@@ -7,6 +7,8 @@ import {
   claimConversation,
   consolidationStatus,
   isPersonal,
+  conversationKey,
+  conversationMuted,
   readPairPage,
   schedulePairMerge,
 } from "./lib/conversationThreads";
@@ -74,8 +76,8 @@ export const backfillThreadUnreadCounters = internalMutation({
  * `npx convex run messageMigration:consolidatePersonalThreads`.
  */
 export const consolidatePersonalThreads = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
+  args: { cursor: v.optional(v.string()), includeBusiness: v.optional(v.boolean()) },
+  handler: async (ctx, { cursor, includeBusiness }) => {
     const { page, isDone, continueCursor } = await ctx.db
       .query("messageThreads")
       .paginate({ numItems: MERGE_BATCH, cursor: cursor ?? null });
@@ -84,10 +86,13 @@ export const consolidatePersonalThreads = internalMutation({
       page
         .filter(
           (thread) =>
-            !thread.redirectTo && !thread.businessId && thread.consolidation !== "complete",
+            !thread.redirectTo &&
+            (includeBusiness || !thread.businessId) &&
+            thread.consolidation !== "complete",
         )
         .map((thread) =>
           ctx.scheduler.runAfter(0, internal.messageMigration.mergePersonalThread, {
+            includeBusiness,
             threadId: thread._id,
           }),
         ),
@@ -95,6 +100,7 @@ export const consolidatePersonalThreads = internalMutation({
 
     if (!isDone) {
       await ctx.scheduler.runAfter(0, internal.messageMigration.consolidatePersonalThreads, {
+        includeBusiness,
         cursor: continueCursor,
       });
     }
@@ -104,11 +110,11 @@ export const consolidatePersonalThreads = internalMutation({
 // The discovery sweep may visit every legacy row, but only the canonical row holds
 // the job. The status and scheduled mutation are written atomically.
 export const mergePersonalThread = internalMutation({
-  args: { threadId: v.id("messageThreads") },
-  handler: async (ctx, { threadId }) => {
+  args: { threadId: v.id("messageThreads"), includeBusiness: v.optional(v.boolean()) },
+  handler: async (ctx, { threadId, includeBusiness }) => {
     const thread = await ctx.db.get(threadId);
 
-    if (!thread || thread.redirectTo || !(await isPersonal(ctx, thread))) {
+    if (!thread || thread.redirectTo || (!includeBusiness && !(await isPersonal(ctx, thread)))) {
       return;
     }
 
@@ -125,8 +131,8 @@ export const mergePersonalThread = internalMutation({
 });
 
 export const personalThreadConsolidationProgress = internalQuery({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
+  args: { cursor: v.optional(v.string()), includeBusiness: v.optional(v.boolean()) },
+  handler: async (ctx, { cursor, includeBusiness }) => {
     const { page, isDone, continueCursor } = await ctx.db
       .query("messageThreads")
       .paginate({ cursor: cursor ?? null, numItems: MERGE_BATCH });
@@ -134,11 +140,15 @@ export const personalThreadConsolidationProgress = internalQuery({
     const counts = { running: 0, deferred: 0, failed: 0, complete: 0, unclassifiedThreads: 0 };
 
     for (const thread of page) {
+      if (thread.redirectTo || (!includeBusiness && !(await isPersonal(ctx, thread)))) {
+        continue;
+      }
+
       const status = await consolidationStatus(ctx, thread);
 
       if (status) {
         counts[status] += 1;
-      } else if (!thread.redirectTo && (await isPersonal(ctx, thread))) {
+      } else {
         counts.unclassifiedThreads += 1;
       }
     }
@@ -169,7 +179,7 @@ export const runPersonalThreadMerge = internalMutation({
         after,
       });
     } catch (error) {
-      console.error("Personal thread consolidation failed", { threadId, error });
+      console.error("Conversation consolidation failed", { threadId, error });
       await ctx.db.patch(threadId, { consolidation: "failed", consolidationJobId: undefined });
 
       return;
@@ -213,9 +223,26 @@ export const advancePersonalThreadMerge = internalMutation({
 
     const { ownerId, customerId } = canonical;
     const { page, next } = await readPairPage(ctx, ownerId, customerId, after);
-    const personal = await Promise.all(page.map((thread) => isPersonal(ctx, thread)));
-    const [first, second] = page.filter((_, index) => personal[index]);
-    const source = first?._id === threadId ? second : first;
+    const key = await conversationKey(ctx, target);
+
+    // Reports on a profile (or the chosen order) stay put, but their old key was the thread ID.
+    if (target.businessId) {
+      const oldReports = await ctx.db
+        .query("messageReports")
+        .withIndex("by_conversation_reporter_status", (q) => q.eq("conversationKey", threadId))
+        .take(MERGE_BATCH);
+
+      await Promise.all(
+        oldReports.map((report) => ctx.db.patch(report._id, { conversationKey: key ?? threadId })),
+      );
+
+      if (oldReports.length === MERGE_BATCH) {
+        return { kind: "more", after };
+      }
+    }
+
+    const keys = await Promise.all(page.map((thread) => conversationKey(ctx, thread)));
+    const source = page.find((row, index) => row._id !== threadId && keys[index] === key);
 
     if (!source) {
       if (next !== null) {
@@ -289,22 +316,20 @@ export const advancePersonalThreadMerge = internalMutation({
 
     await Promise.all([
       ...rows.map((row) => ctx.db.patch(row._id, { threadId: canonical._id })),
-      ...reports.map((row) => ctx.db.patch(row._id, { threadId: canonical._id })),
+      ...reports.map((row) =>
+        ctx.db.patch(row._id, { threadId: canonical._id, conversationKey: key ?? canonical._id }),
+      ),
     ]);
 
     if (rows.length === MERGE_BATCH || reports.length === MERGE_BATCH) {
       return { kind: "more", after };
     }
 
-    await ctx.db.patch(source._id, { redirectTo: canonical._id });
+    await ctx.db.patch(source._id, { redirectTo: canonical._id, businessId: target.businessId });
     await ctx.db.patch(canonical._id, {
       lastMessageAt: Math.max(canonical.lastMessageAt, source.lastMessageAt),
-      ownerMuted:
-        canonical.ownerMuted ??
-        (source.ownerId === canonical.ownerId ? source.ownerMuted : source.customerMuted),
-      customerMuted:
-        canonical.customerMuted ??
-        (source.ownerId === canonical.ownerId ? source.customerMuted : source.ownerMuted),
+      ownerMuted: conversationMuted([canonical, source], ownerId),
+      customerMuted: conversationMuted([canonical, source], customerId),
     });
 
     return { kind: "more", after };

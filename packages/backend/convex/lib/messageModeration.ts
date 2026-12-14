@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { conversationKey } from "./conversationThreads";
+import { conversationKey, threadBusinessId } from "./conversationThreads";
 
 const REPORT_EVIDENCE_LIMIT = 20;
 const MESSAGING_UNAVAILABLE = "No se pueden enviar mensajes en esta conversación";
@@ -64,7 +64,8 @@ async function readReportState(
   reporterId: Id<"users">,
   counterpartId: Id<"users">,
 ) {
-  const key = await conversationKey(ctx, await ctx.db.get(threadIds[0]));
+  const thread = await ctx.db.get(threadIds[0]);
+  const key = await conversationKey(ctx, thread);
 
   if (!key) {
     throw new ConvexError("Conversación no encontrada");
@@ -80,6 +81,12 @@ async function readReportState(
       return status ? pair.eq("status", status) : pair;
     });
 
+  // Old business reports used each thread ID until consolidation rewrote their keys.
+  const includeLegacyKeys =
+    thread && thread.consolidation !== "complete" && (await threadBusinessId(ctx, thread));
+
+  const keys = includeLegacyKeys ? [key, ...threadIds] : [key];
+
   const [sources, pending, reviewed, legacy] = await Promise.all([
     Promise.all(
       threadIds.map((threadId) =>
@@ -92,8 +99,8 @@ async function readReportState(
           .first(),
       ),
     ),
-    reports(key, "pending").first(),
-    reports(key, "reviewed").order("desc").first(),
+    Promise.all(keys.map((id) => reports(id, "pending").first())),
+    Promise.all(keys.map((id) => reports(id, "reviewed").order("desc").first())),
     reports(undefined).first(),
   ]);
 
@@ -101,7 +108,7 @@ async function readReportState(
     .filter((message) => message !== null)
     .sort((a, b) => b._creationTime - a._creationTime)[0];
 
-  if (pending) {
+  if (pending.some(Boolean)) {
     return { status: "pending" as const, source, key };
   }
 
@@ -109,7 +116,7 @@ async function readReportState(
     return { status: "syncing" as const, source, key };
   }
 
-  if (reviewed && reviewed.sourceMessageId === source?._id) {
+  if (reviewed.some((report) => report && report.sourceMessageId === source?._id)) {
     return { status: "reviewed" as const, source, key };
   }
 
