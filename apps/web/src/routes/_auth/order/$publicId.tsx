@@ -361,8 +361,8 @@ function ShareRequest({
     return (
       <section className="panel stack">
         <details className="group">
-          <summary className="section-title flex cursor-pointer list-none items-center justify-between gap-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-            Comparte el cobro
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            <h2 className="section-title">Comparte el cobro</h2>
             <CaretDownIcon
               aria-hidden="true"
               className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"

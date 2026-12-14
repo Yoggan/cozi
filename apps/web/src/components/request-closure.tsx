@@ -43,9 +43,11 @@ export default function RequestClosure({ orderId }: { orderId: Id<"orders"> }) {
       }}
       onRefresh={async () => {
         // Asks Pey about each payment still being confirmed; settlement closes the Request.
-        for (const paymentId of progress.closure?.pendingPaymentIds ?? []) {
-          await refreshPayment({ paymentId });
-        }
+        await Promise.all(
+          (progress.closure?.pendingPaymentIds ?? []).map((paymentId) =>
+            refreshPayment({ paymentId }),
+          ),
+        );
       }}
       onReplace={async () => {
         const created = await replace({ orderId });

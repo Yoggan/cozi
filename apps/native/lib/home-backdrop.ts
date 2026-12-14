@@ -18,19 +18,12 @@ export type BackdropTransform = {
  * speed and clamps once fully off-screen. Pulling down (scrollY < 0 on iOS)
  * zooms gently while offsetting translateY so the top edge stays anchored at 0.
  */
-export function computeBackdropTransform(
-  scrollY: number,
-  height: number = HOME_BACKDROP_HEIGHT,
-): BackdropTransform {
+export function computeBackdropTransform(scrollY: number): BackdropTransform {
   "worklet";
-
-  if (!Number.isFinite(scrollY) || !Number.isFinite(height) || height <= 0) {
-    return { translateY: 0, scale: 1 };
-  }
 
   if (scrollY > 0) {
     return {
-      translateY: Math.max(-scrollY * PARALLAX_FACTOR, -height),
+      translateY: Math.max(-scrollY * PARALLAX_FACTOR, -HOME_BACKDROP_HEIGHT),
       scale: 1,
     };
   }
@@ -39,7 +32,7 @@ export function computeBackdropTransform(
     const scale = 1 + Math.min(-scrollY / OVERSCROLL_SCALE_DIVISOR, MAX_OVERSCROLL_SCALE_DELTA);
 
     return {
-      translateY: ((scale - 1) * height) / 2,
+      translateY: ((scale - 1) * HOME_BACKDROP_HEIGHT) / 2,
       scale,
     };
   }
@@ -54,7 +47,7 @@ export function computeBackdropTransform(
 export function computeHeaderScrimOpacity(scrollY: number): number {
   "worklet";
 
-  if (!Number.isFinite(scrollY) || scrollY <= 0) {
+  if (scrollY <= 0) {
     return 0;
   }
 
