@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
+import { env } from "node:process";
 import { mobile } from "@e2e-dev/mobile";
 import type { E2EConfig } from "e2e";
 
 import { readSlot, slotPorts } from "./tools/worktree-ports";
 
-const device = process.env.COZI_UX_DEVICE;
+const device = env.COZI_UX_DEVICE;
 const ports = slotPorts(readSlot(".dev-slot"));
 const backend = readFileSync(".dev-wt/backend.env", "utf8").split(/\r?\n/);
 
@@ -25,7 +26,7 @@ export default {
     {
       name: "android-ux",
       engine: mobile({ platform: "android", device }),
-      app: { bundleId: process.env.COZI_UX_PACKAGE ?? "com.anonymous.cozi" },
+      app: { bundleId: env.COZI_UX_PACKAGE ?? "com.anonymous.cozi" },
     },
   ],
   // Includes Expo startup and account switching on the emulator.
