@@ -4,6 +4,8 @@
 
 ## Verification
 
+These comparisons and Android timings predate the merge of master at 68097a0. The card selector screenshots are historical. New account links now require a CLABE and holder name, with SMS and ownership checks from master. Existing cards remain supported. The Android profile test now checks the new fields.
+
 - Chromium at 320, 390 and 1280 CSS pixels includes narrow screens, long names and dark and light themes. The keyboard check covered 208 in-page focus stops on 19 pages. It found no covered controls, missing rings or undersized stops under the test criteria. This is not a screen reader audit.
 - The [reusable verification skill](../../.cursor/skills/verify-cozi/SKILL.md) drives Enviar and Cobrar from the dashboard. Entering 5 and then 100 changes the minimum guidance. The browser observed Convex query traffic and no transfer or request creation calls.
 - **Android verification.** On the isolated Android emulator, the full run passed Enviar/Cobrar (165 s), Actividad/Mensajes (169 s) and Pedidos (153 s), including the add/remove quantity checks. Perfil returned to Inicio before the edit field appeared. After adding explicit screen checks, the isolated Perfil rerun passed (117 s), including the name, selected account, appearance and bank controls. These are separate runs. A single uninterrupted four-test pass remains unconfirmed.

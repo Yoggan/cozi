@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   createTestBackend,
   createUser,
+  linkReceivingClabe,
   sendSignedPeyWebhook,
   setupMealBusiness,
 } from "../test-utils/harness";
@@ -421,6 +422,12 @@ describe("E2E: User paying a meal business", () => {
         discountCents: 1000,
       }),
     ).rejects.toThrow("Solo el negocio puede aplicar descuentos");
+
+    // A Business cannot fall back to its owner's personal Receiving account.
+    await linkReceivingClabe(owner.client, {
+      clabe: "012180015826225713",
+      holderName: "Elena Soto",
+    });
 
     // Crea orden válida, pero falla al cobrar porque el negocio no tiene cuenta bancaria verificada.
     const order = await buyer.client.mutation(api.orders.createBusinessOrder, {

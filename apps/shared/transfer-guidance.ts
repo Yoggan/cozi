@@ -5,7 +5,14 @@ type AmountEntry = {
   minimumCents: number;
 };
 
-export function receivingAccountGuidance(pending: boolean | undefined) {
+export function receivingAccountGuidance(pending: boolean | undefined, ownershipPending = false) {
+  if (ownershipPending) {
+    return {
+      title: "Falta comprobar tu cuenta",
+      detail: "Paga $0.01 desde tu CLABE para comprobarla y recibir pagos.",
+    };
+  }
+
   return pending
     ? {
         title: "Tu cuenta está en validación",

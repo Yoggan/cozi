@@ -2,9 +2,9 @@ name: Nightly Mobile Release
 
 on:
   schedule:
-    # Daily at 03:00 Mexico City time (UTC-6) -> 09:17 UTC
+    # Every six hours at 03:17, 09:17, 15:17 and 21:17 Mexico City time (UTC-6).
     # Offset from :00 to avoid GitHub Actions top-of-hour cron queue delays.
-    - cron: "17 9 * * *"
+    - cron: "17 3,9,15,21 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -372,8 +372,29 @@ jobs:
     name: Publish rolling nightly release
     needs: [check-changes, build-android, build-ios]
     if: needs.check-changes.outputs.should_build == 'true'
+    permissions:
+      contents: write
+      deployments: read
     runs-on: ubuntu-latest
     steps:
+      - name: Require a successful production Convex deployment for this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.check-changes.outputs.head_sha }}
+          MOBILE_URL: ${{ vars.EXPO_PUBLIC_CONVEX_URL }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          deployment=$(gh api "$repo/deployments?environment=convex-production&sha=$HEAD_SHA&per_page=1" --jq '.[0].id // empty')
+          deployed_url=""
+          if [[ -n "$deployment" ]]; then
+            deployed_url=$(gh api "$repo/deployments/$deployment/statuses?per_page=1" --jq '.[0] | select(.state == "success") | .environment_url')
+          fi
+          if [[ -z "$deployed_url" || "$deployed_url" != "$MOBILE_URL" ]]; then
+            echo "::error::No successful production Convex deployment for $HEAD_SHA. Check Deploy web before retrying."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:

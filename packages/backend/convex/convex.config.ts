@@ -5,6 +5,7 @@ import { v } from "convex/values";
 
 const app = defineApp({
   env: {
+    CLABE_FINGERPRINT_SECRET: v.optional(v.string()),
     COZI_BILLING_ENABLED: v.optional(v.string()),
     COZI_BILLING_PEY_BANK_ACCOUNT_ID: v.optional(v.string()),
     COZI_GUEST_CHECKOUT_LIVE: v.optional(v.string()),

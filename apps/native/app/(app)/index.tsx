@@ -1,4 +1,5 @@
 import { tabBarClearance } from "@/components/glass-tab-bar";
+import { canCheckOwnership } from "@/lib/bank-account-state";
 import { paymentLink } from "@/lib/cobro-links";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
@@ -29,6 +30,7 @@ import { BusinessModeHome } from "@/components/business-mode-home";
 import { ContactsStrip } from "@/components/contacts-strip";
 import { Container } from "@/components/container";
 import { FrostedFill } from "@/components/frosted-fill";
+import { SecurityAlertsBanner } from "@/components/security-alert-card";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
@@ -42,6 +44,13 @@ import type { BackdropOption } from "@/lib/themes";
 
 const PRESS_TIMING = { duration: 100, easing: Easing.out(Easing.quad) };
 const ENTER = FadeInDown.duration(360);
+
+type ReceivingPrompt = {
+  title: string;
+  detail: string;
+  actionLabel: string;
+  icon: IconName;
+};
 
 function usePressScale() {
   const scale = useSharedValue(1);
@@ -189,6 +198,7 @@ export default function HomeScreen() {
 function ImmersivePersonalHome({
   backdrop,
   activity,
+  receivingPrompt,
   receivingAccountDisabled,
   onOpenReceivingAccount,
   onCopyHandle,
@@ -196,13 +206,13 @@ function ImmersivePersonalHome({
 }: {
   backdrop: BackdropOption;
   activity: Array<ActivityItem> | undefined;
+  receivingPrompt: ReceivingPrompt | null;
   receivingAccountDisabled: boolean;
   onOpenReceivingAccount: () => void;
   onCopyHandle: () => void;
   onShareHandle: () => Promise<void>;
 }) {
   const profile = useProfile();
-  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { baseColor, cardColor, cardBorder, accent } = useAppTheme();
@@ -350,7 +360,9 @@ function ImmersivePersonalHome({
 
           {/* Translucent Tinted Cards */}
           <View className="mt-5 gap-4 px-4">
-            {!profile.hasReceivingAccount ? (
+            <SecurityAlertsBanner />
+
+            {receivingPrompt ? (
               <Animated.View
                 entering={ENTER.delay(80)}
                 style={{
@@ -372,21 +384,17 @@ function ImmersivePersonalHome({
                       justifyContent: "center",
                     }}
                   >
-                    <Icon
-                      name={profile.hasPendingBankAccount ? "time-outline" : "warning-outline"}
-                      size={20}
-                      color="#FFFFFF"
-                    />
+                    <Icon name={receivingPrompt.icon} size={20} color="#FFFFFF" />
                   </View>
                   <View className="flex-1">
                     <Text style={{ color: "#FFFFFF" }} className="text-base font-semibold">
-                      {account.title}
+                      {receivingPrompt.title}
                     </Text>
                     <Text
                       style={{ color: "rgba(255,255,255,0.72)" }}
                       className="mt-1 text-sm leading-5"
                     >
-                      {account.detail}
+                      {receivingPrompt.detail}
                     </Text>
                   </View>
                 </View>
@@ -405,7 +413,7 @@ function ImmersivePersonalHome({
                   }}
                 >
                   <Text style={{ color: "#09090B" }} className="text-sm font-semibold">
-                    {profile.hasPendingBankAccount ? "Ver progreso" : "Agregar CLABE"}
+                    {receivingPrompt.actionLabel}
                   </Text>
                 </Pressable>
               </Animated.View>
@@ -570,16 +578,11 @@ function ImmersivePersonalHome({
 
 function PersonalHome() {
   const profile = useProfile();
-  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isImmersive, backdrop } = useAppTheme();
   const activity = useQuery(api.p2p.listActivity, { limit: 4 });
-
-  const bankAccounts = useQuery(
-    api.users.listBankAccounts,
-    profile.hasPendingBankAccount ? {} : "skip",
-  );
+  const bankAccounts = useQuery(api.users.listBankAccounts, {});
 
   const success = useThemeColor("success");
   const successForeground = useThemeColor("success-foreground");
@@ -587,14 +590,32 @@ function PersonalHome() {
 
   const firstName = profile.displayName.split(/\s+/)[0] ?? profile.displayName;
 
-  const receivingAccountDisabled =
-    Boolean(profile.hasPendingBankAccount) && bankAccounts === undefined;
+  const checkingAccount = bankAccounts?.find(canCheckOwnership);
+  const activatingAccount = bankAccounts?.find((account) => account.status === "pending");
+
+  const receivingPrompt: ReceivingPrompt | null = profile.hasReceivingAccount
+    ? null
+    : {
+        ...receivingAccountGuidance(Boolean(activatingAccount), Boolean(checkingAccount)),
+        actionLabel: checkingAccount
+          ? "Comprobar"
+          : activatingAccount
+            ? "Ver progreso"
+            : "Agregar CLABE",
+        icon: checkingAccount
+          ? "shield-checkmark-outline"
+          : activatingAccount
+            ? "time-outline"
+            : "warning-outline",
+      };
+
+  const receivingAccountDisabled = bankAccounts === undefined;
 
   function openReceivingAccount() {
-    const pendingAccount = bankAccounts?.find((account) => account.status === "pending");
-
-    if (pendingAccount) {
-      router.push({ pathname: "/bank-account-status", params: { id: pendingAccount._id } });
+    if (checkingAccount) {
+      router.push({ pathname: "/bank-ownership", params: { id: checkingAccount._id } });
+    } else if (activatingAccount) {
+      router.push({ pathname: "/bank-account-status", params: { id: activatingAccount._id } });
     } else {
       router.push("/profile");
     }
@@ -622,6 +643,7 @@ function PersonalHome() {
         key={profile._id}
         backdrop={backdrop}
         activity={activity}
+        receivingPrompt={receivingPrompt}
         receivingAccountDisabled={receivingAccountDisabled}
         onOpenReceivingAccount={openReceivingAccount}
         onCopyHandle={copyHandle}
@@ -712,7 +734,11 @@ function PersonalHome() {
         <ContactsStrip />
 
         <View className="px-4">
-          {!profile.hasReceivingAccount ? (
+          <View className="mt-4">
+            <SecurityAlertsBanner />
+          </View>
+
+          {receivingPrompt ? (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ disabled: receivingAccountDisabled }}
@@ -720,14 +746,10 @@ function PersonalHome() {
               onPress={openReceivingAccount}
               className="mt-4 flex-row items-center gap-3 rounded-2xl bg-surface-secondary p-4"
             >
-              <Icon
-                name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
-                size={22}
-                color={success}
-              />
+              <Icon name={receivingPrompt.icon} size={22} color={success} />
               <View className="flex-1">
-                <Text className="text-sm font-medium text-foreground">{account.title}</Text>
-                <Text className="mt-0.5 text-xs text-muted">{account.detail}</Text>
+                <Text className="text-sm font-medium text-foreground">{receivingPrompt.title}</Text>
+                <Text className="mt-0.5 text-xs text-muted">{receivingPrompt.detail}</Text>
               </View>
               <Icon name="chevron-forward" size={18} color={foreground} />
             </Pressable>

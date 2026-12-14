@@ -50,6 +50,12 @@ void it("calls a pending receiving account 'en validación' in guidance", () => 
   assert.doesNotMatch(receivingAccountGuidance(true).detail, /activando/);
 });
 
+void it("shows the ownership check when a CLABE is ready to verify", () => {
+  const guidance = receivingAccountGuidance(true, true);
+  assert.match(guidance.title, /comprobar/);
+  assert.match(guidance.detail, /\$0\.01 desde tu CLABE/);
+});
+
 void it("makes no fee claim in receiving-account guidance", () => {
   for (const pending of [true, false]) {
     const { title, detail } = receivingAccountGuidance(pending);

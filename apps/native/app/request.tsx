@@ -22,6 +22,7 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
+import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { parseAmountToCents } from "@/lib/money";
 import { receivingAccountGuidance } from "../../shared/transfer-guidance";
@@ -46,7 +47,6 @@ function formatExpiry(timestamp: number): string {
 
 export default function RequestScreen() {
   const profile = useProfile();
-  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
   const router = useRouter();
   const params = useLocalSearchParams<{ handle?: string }>();
   const initialHandle = firstParam(params.handle);
@@ -56,6 +56,13 @@ export default function RequestScreen() {
   const createRequest = useMutation(api.p2p.createRequest);
   const contactData = useQuery(api.contacts.suggestions);
   const contacts = contactData ? [...contactData.saved, ...contactData.recent] : [];
+  const bankAccounts = useQuery(api.users.listBankAccounts);
+  const ownershipPending = bankAccounts?.find(canCheckOwnership);
+
+  const account = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    Boolean(ownershipPending),
+  );
 
   const [payer, setPayer] = useState(initialHandle?.replace(/^@/, "") ?? "");
   const [amountText, setAmountText] = useState("");
@@ -150,8 +157,21 @@ export default function RequestScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${account.title}. ${account.detail}`}
-                accessibilityHint="Abre tu perfil"
-                onPress={() => router.replace("/profile")}
+                accessibilityHint={
+                  ownershipPending ? "Abre la comprobación de tu cuenta" : "Abre tu perfil"
+                }
+                onPress={() => {
+                  if (ownershipPending) {
+                    router.push({
+                      pathname: "/bank-ownership",
+                      params: { id: ownershipPending._id },
+                    });
+
+                    return;
+                  }
+
+                  router.replace("/profile");
+                }}
                 style={({ pressed }) => ({
                   flexDirection: "row",
                   alignItems: "center",

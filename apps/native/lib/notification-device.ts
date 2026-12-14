@@ -157,6 +157,10 @@ export function notificationIdFromData(data: unknown) {
 }
 
 export function notificationHref(target: NotificationTarget) {
+  if (target.kind === "securityAlert") {
+    return { pathname: "/security-alerts" as const };
+  }
+
   return target.kind === "businessMessage"
     ? { pathname: "/messages/[threadId]" as const, params: { threadId: target.threadId } }
     : { pathname: "/order/[publicId]" as const, params: { publicId: target.publicId } };

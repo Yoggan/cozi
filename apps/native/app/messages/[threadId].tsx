@@ -1,6 +1,6 @@
+import type { ThreadOrder } from "@cozi/backend/client/use-conversation";
 import { useConversation } from "@cozi/backend/client/use-conversation";
 import { api } from "@cozi/backend/convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
 import { Icon } from "@/components/icon";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -54,8 +54,7 @@ export default function ConversationScreen() {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [following, setFollowing] = useState(true);
   const [hasNewItems, setHasNewItems] = useState(false);
-  const newestItem = thread?.timeline.at(-1);
-  const newestId = newestItem?.kind === "message" ? newestItem.messageId : newestItem?.publicId;
+  const newestId = thread?.newestId;
   const previousNewest = useRef<typeof newestId>(undefined);
   // RN's KeyboardAvoidingView misses the keyboard under KeyboardProvider (edge-to-edge),
   // so reserve the keyboard's height here; this screen's bottom is the window's bottom.
@@ -458,10 +457,6 @@ export default function ConversationScreen() {
     </View>
   );
 }
-
-type ThreadOrder = NonNullable<
-  NonNullable<FunctionReturnType<typeof api.messages.getThread>>["order"]
->;
 
 /** The thread's payment as a chat bubble, on the side of whoever started it. */
 function PaymentBubble({ order, onPress }: { order: ThreadOrder; onPress: () => void }) {

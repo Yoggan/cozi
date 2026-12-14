@@ -1,7 +1,6 @@
-import { receivingAccountLabel } from "../../shared/transfer-guidance";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Button,
@@ -20,17 +19,41 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
-import { BankAccountFields, OptionButton } from "@/components/bank-account-fields";
-import type { AccountType } from "@/components/bank-account-fields";
+import { BankAccountForm } from "@/components/bank-account-form";
+import { BankAccountRow } from "@/components/bank-account-row";
 import { Container } from "@/components/container";
-import { SecurityCodeSheet } from "@/components/security-code-sheet";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
+import { bankAccountDestination } from "@/lib/bank-account-state";
+import type { BankAccountView } from "@/lib/bank-account-state";
 import { firstParam } from "@/lib/search-params";
 
 type Status = "active" | "paused";
 
 type SaleToggle = "acceptingOrders" | "tipsEnabled";
+
+function OptionButton({
+  active,
+  label,
+  onPress,
+}: {
+  active: boolean;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      className={`min-h-12 flex-1 items-center justify-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
+    >
+      <Text className={`text-sm font-medium ${active ? "text-foreground" : "text-muted"}`}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
 export default function BusinessScreen() {
   const profile = useProfile();
@@ -39,7 +62,6 @@ export default function BusinessScreen() {
   const params = useLocalSearchParams<{ section?: string }>();
   const section = firstParam(params.section);
   const updateBusiness = useMutation(api.businesses.update);
-  const linkBankAccount = useAction(api.pey.actions.linkBankAccount);
 
   const accounts = useQuery(
     api.businesses.listBankAccounts,
@@ -51,7 +73,6 @@ export default function BusinessScreen() {
   const { toast } = useToast();
   const { accent, isImmersive, cardColor, cardBorder } = useAppTheme();
   const muted = useThemeColor("muted");
-  const warning = useThemeColor("warning");
 
   const [name, setName] = useState(business?.name ?? "");
   const [category, setCategory] = useState(business?.category ?? "");
@@ -59,11 +80,6 @@ export default function BusinessScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [pendingToggle, setPendingToggle] = useState<SaleToggle | null>(null);
   const [showAccountForm, setShowAccountForm] = useState(section === "receiving-account");
-  const [accountType, setAccountType] = useState<AccountType>("clabe");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [holderName, setHolderName] = useState(business?.name ?? "");
-  const [isLinking, setIsLinking] = useState(false);
-  const [showCodeSheet, setShowCodeSheet] = useState(false);
 
   const glass = isImmersive
     ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
@@ -132,53 +148,13 @@ export default function BusinessScreen() {
     }
   }
 
-  function handleLinkAccount() {
-    if (!business) {
-      return;
-    }
+  function openAccount(account: BankAccountView) {
+    const destination = bankAccountDestination(account);
 
-    const digits = accountNumber.replaceAll(/[\s-]/g, "");
-
-    if (!digits) {
-      toast.show({ variant: "danger", label: "Escribe el número de cuenta" });
-
-      return;
-    }
-
-    setShowCodeSheet(true);
-  }
-
-  async function linkAccount() {
-    if (!business) {
-      return;
-    }
-
-    const digits = accountNumber.replaceAll(/[\s-]/g, "");
-
-    setIsLinking(true);
-
-    try {
-      const result = await linkBankAccount({
-        accountType,
-        accountNumber: digits,
-        holderName: holderName.trim(),
-        businessId: business._id,
-        setDefault: true,
-      });
-
-      setAccountNumber("");
-      setShowAccountForm(false);
-
-      if (result.status === "pending") {
-        router.push({
-          pathname: "/bank-account-status",
-          params: { id: result.bankAccountId },
-        });
-      } else {
-        toast.show({ variant: "success", label: "Cuenta del negocio vinculada" });
-      }
-    } finally {
-      setIsLinking(false);
+    if (destination === "ownership") {
+      router.push({ pathname: "/bank-ownership", params: { id: account._id } });
+    } else if (destination === "status") {
+      router.push({ pathname: "/bank-account-status", params: { id: account._id } });
     }
   }
 
@@ -328,29 +304,18 @@ export default function BusinessScreen() {
           className={cn("mt-3 gap-3 rounded-2xl p-4", !isImmersive && "bg-surface")}
           style={glass}
         >
-          <BankAccountFields
-            accountType={accountType}
-            setAccountType={setAccountType}
-            accountNumber={accountNumber}
-            setAccountNumber={setAccountNumber}
-            holderName={holderName}
-            setHolderName={setHolderName}
+          <BankAccountForm
+            businessId={business._id}
+            initialHolderName={business.name}
+            onLinked={(result) => {
+              setShowAccountForm(false);
+              router.push({
+                pathname: "/bank-ownership",
+                params: { id: result.bankAccountId },
+              });
+            }}
+            submitLabel="Vincular cuenta del negocio"
           />
-
-          <Button
-            accessibilityLabel={
-              isLinking ? "Vinculando cuenta del negocio" : "Vincular cuenta del negocio"
-            }
-            accessibilityState={{ busy: isLinking }}
-            onPress={handleLinkAccount}
-            isDisabled={isLinking}
-          >
-            {isLinking ? (
-              <Spinner size="sm" color="default" />
-            ) : (
-              <Button.Label>Vincular cuenta del negocio</Button.Label>
-            )}
-          </Button>
         </Animated.View>
       ) : null}
 
@@ -378,74 +343,16 @@ export default function BusinessScreen() {
               Sin cuenta de negocio
             </Text>
             <Text className="mt-1 text-center text-xs text-muted" style={textSecondary}>
-              Vincula una CLABE o tarjeta de débito para que tus clientes puedan pagarte.
+              Vincula y comprueba tu CLABE para que tus clientes puedan pagarte.
             </Text>
           </View>
         ) : (
           accounts.map((account, index) => (
             <View key={account._id} className={index > 0 ? "border-t border-border" : undefined}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
-                  router.push({
-                    pathname: "/bank-account-status",
-                    params: { id: account._id },
-                  })
-                }
-                className="flex-row items-center gap-3 py-3"
-              >
-                <View className="h-9 w-9 items-center justify-center rounded-full bg-surface-secondary">
-                  <Icon name="card-outline" size={18} color={iconMuted} />
-                </View>
-                <View className="flex-1">
-                  <Text className="text-sm font-medium text-foreground" style={textPrimary}>
-                    {account.institution ?? (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
-                    · {account.accountNumberMasked}
-                  </Text>
-                  <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-                    {account.holderName}
-                  </Text>
-                  {account.isActive ? (
-                    <Text className="mt-0.5 text-xs font-semibold text-success">
-                      Aquí recibes tus pagos
-                    </Text>
-                  ) : null}
-                </View>
-                <Chip
-                  size="sm"
-                  variant="soft"
-                  color={
-                    account.isActive
-                      ? "success"
-                      : account.status === "rejected"
-                        ? "danger"
-                        : account.status === "pending"
-                          ? "warning"
-                          : "default"
-                  }
-                >
-                  <Chip.Label>{receivingAccountLabel(account)}</Chip.Label>
-                </Chip>
-                <Icon name="chevron-forward" size={16} color={iconMuted} />
-              </Pressable>
-
-              {account.status === "pending" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/bank-account-status",
-                      params: { id: account._id },
-                    })
-                  }
-                  className="mb-3 flex-row items-center gap-2 rounded-xl bg-warning-soft px-3 py-2"
-                >
-                  <Icon name="time-outline" size={14} color={warning} />
-                  <Text className="flex-1 text-xs font-medium text-warning-soft-foreground">
-                    Activación CoDi con Banxico (1–5 días hábiles) · Toca para ver el progreso
-                  </Text>
-                </Pressable>
-              ) : null}
+              <BankAccountRow
+                account={account}
+                onPress={bankAccountDestination(account) ? () => openAccount(account) : undefined}
+              />
             </View>
           ))
         )}
@@ -608,13 +515,6 @@ export default function BusinessScreen() {
           cambiar por ahora.
         </Text>
       </View>
-
-      <SecurityCodeSheet
-        visible={showCodeSheet}
-        mode="confirm"
-        onClose={() => setShowCodeSheet(false)}
-        onVerified={linkAccount}
-      />
     </Container>
   );
 }

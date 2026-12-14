@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
 import { buyerOrderLabels } from "../../../shared/business-orders";
 import { receivingAccountGuidance, splitConstraints } from "../../../shared/transfer-guidance";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { centsFromInput, money } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
@@ -37,7 +38,17 @@ export default function OrderSplit({
   totalCents: number;
 }) {
   const profile = useProfile();
-  const account = receivingAccountGuidance(profile.hasPendingBankAccount);
+
+  const bankAccounts = useQuery(
+    api.users.listBankAccounts,
+    canSplit && !profile.hasReceivingAccount && profile.hasPendingBankAccount ? {} : "skip",
+  );
+
+  const account = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    bankAccounts?.some((bank) => bankAccountState(bank).canCheck),
+  );
+
   const displayNow = useDisplayTime();
   const [shareByLink, setShareByLink] = useState<boolean | null>(null);
 

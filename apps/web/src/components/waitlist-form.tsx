@@ -88,6 +88,7 @@ export function WaitlistForm({ disabled }: { disabled: boolean }) {
 
   return (
     <form
+      method="post"
       onSubmit={handleSubmit}
       onChange={() => {
         if (error) {

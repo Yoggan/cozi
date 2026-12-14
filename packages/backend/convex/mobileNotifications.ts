@@ -12,6 +12,8 @@ import {
   mockRefundWorkflowEnabled,
 } from "../refundWorkflow/records";
 
+import { conversationMuted, readConversation, threadBusinessId } from "./lib/conversationThreads";
+
 const defaults = { businessMessages: false, paidOrders: false };
 const deviceVersion = { installationKey: v.string(), revision: v.number() };
 const MAX_DEVICES = 100;
@@ -248,6 +250,21 @@ async function getTarget(
     return { kind: source.kind, publicId: order.publicId };
   }
 
+  if (source.kind === "securityAlert") {
+    const alert = await ctx.db.get(source.id);
+
+    if (!alert || alert.userId !== recipientId) {
+      return null;
+    }
+
+    // Descartar solo oculta el aviso en la app: el push de seguridad igual se entrega.
+    if (forDelivery && alert.handledAt !== undefined) {
+      return null;
+    }
+
+    return { kind: source.kind, alertId: alert._id };
+  }
+
   if (source.kind === "refundUpdate") {
     if (!mockRefundWorkflowEnabled()) {
       return null;
@@ -309,7 +326,7 @@ async function getTarget(
     return null;
   }
 
-  if (!thread.businessId && !(thread.orderId && (await ctx.db.get(thread.orderId))?.businessId)) {
+  if (!(await threadBusinessId(ctx, thread))) {
     return null;
   }
 
@@ -319,15 +336,22 @@ async function getTarget(
     return null;
   }
 
-  if (forDelivery && (isOwner ? thread.ownerMuted : thread.customerMuted)) {
+  const { threads, incomplete } = await readConversation(ctx, thread);
+
+  if (!threads.length || (forDelivery && conversationMuted(threads, recipientId, incomplete))) {
     return null;
   }
 
-  return { kind: source.kind, threadId: thread._id };
+  return { kind: source.kind, threadId: threads[0]._id };
 }
 
 async function canDeliver(ctx: MutationCtx, recipientId: Id<"users">, source: NotificationSource) {
   const settings = await readPreferences(ctx, recipientId);
+
+  // Un cambio de cuenta bancaria es seguridad, no una preferencia que se pueda apagar.
+  if (source.kind === "securityAlert") {
+    return Boolean(await getTarget(ctx, recipientId, source, true));
+  }
 
   const preference = {
     paidOrder: "paidOrders",
@@ -463,6 +487,7 @@ export const claimDelivery = internalMutation({
               businessMessage: "Tienes un mensaje nuevo.",
               refundProposalReminder:
                 "Revisa la propuesta para resolver tu solicitud de reembolso.",
+              securityAlert: "Revisa los cambios en tus cuentas bancarias.",
             }[event.source.kind],
       devices: devices.flatMap((device) =>
         device.token && device.boundAt !== undefined && device.boundAt <= event._creationTime

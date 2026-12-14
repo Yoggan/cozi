@@ -66,6 +66,8 @@ export interface PeyPaymentDetails extends PeyRawResponse {
   paid_at?: string | number;
   failureReason?: string;
   failure_reason?: string;
+  // CoDi transactions carry the payer's CLABE here. It is never persisted.
+  metadata?: { clabe?: string; externalMetadata?: Record<string, string> };
 }
 
 /** Payload sin validar que llega a POST /webhooks/pey. */
@@ -89,6 +91,12 @@ export interface NormalizedPeyWebhook {
   amountCents: number | null;
   paidAt: number | null;
   currency: string | null;
+  /** `numRef` que Pey manda de vuelta; identifica el intento aunque falte `externalMetadata`. */
+  numRef: string | null;
+  /** CLABE real del pagador que reporta el CoDi. Solo se usa en memoria para comparar. */
+  payerClabe: string | null;
+  /** Pares que Cozi mandó al crear el cobro (p. ej. `purpose: "clabe_ownership"`). */
+  externalMetadata: Record<string, string>;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -107,9 +115,12 @@ export interface CreateCodiChargeInput {
   currency: "MXN";
   description: string;
   reference: string;
-  bankAccountId: string;
+  /** Si falta, Pey deposita en la cuenta CoDi por defecto de la API key (la de Cozi). */
+  bankAccountId?: string;
   method: "qr" | "push";
   payerPhone?: string;
+  /** Se devuelve tal cual en `metadata.externalMetadata` del pago. */
+  externalMetadata?: Record<string, string>;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -122,6 +133,8 @@ export interface PeyBankAccountResult {
   providerStatus?: string;
   errorMessage?: string;
   institution?: string;
+  /** Solo la devuelve `GET /bank-account/:id`; nunca se persiste. */
+  clabe?: string;
 }
 
 export interface PeyCodiChargeResult extends PeyPaymentUpdate {
@@ -149,6 +162,7 @@ export interface PeyPaymentUpdate {
   paidAt?: number;
   failureReason?: string;
   transactionId?: string;
+  payerClabe?: string;
 }
 
 /** Referencias mínimas para consultar el estado real de un pago. */
@@ -168,6 +182,11 @@ export interface PeyClient {
   getBankAccount(id: string): Promise<PeyBankAccountResult>;
   createCodiCharge(input: CreateCodiChargeInput): Promise<PeyCodiChargeResult>;
   getCodiCharge(id: string, options?: PaymentLookupOptions): Promise<PeyCodiChargeResult>;
+  /** Transacciones CoDi de un push o de una cuenta, para "ya pagué" sin usar el endpoint de QR. */
+  listBankAccountTransactions(
+    id: string,
+    options?: PaymentLookupOptions,
+  ): Promise<Array<PeyPaymentUpdate & { transactionId?: string }>>;
   getPaymentLink(id: string, options?: PaymentLookupOptions): Promise<PeyPaymentLinkResult>;
   getTransaction(id: string, signal?: AbortSignal): Promise<PeyTransactionResult>;
 }

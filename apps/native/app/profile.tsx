@@ -1,16 +1,16 @@
-import { receivingAccountLabel } from "../../shared/transfer-guidance";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { useQuery } from "convex/react";
 import { useState } from "react";
-import { Button, Chip, cn, Text, useThemeColor, useToast } from "heroui-native";
+import { Button, cn, Text, useThemeColor } from "heroui-native";
 import { Icon } from "@/components/icon";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Pressable, View } from "react-native";
 import Animated, { FadeInDown, FadeOutUp, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AccountsAvatar } from "@/components/accounts-avatar";
 import { BankAccountForm } from "@/components/bank-account-form";
+import { BankAccountRow } from "@/components/bank-account-row";
 import { Container } from "@/components/container";
 import { NotificationPreferences } from "@/components/notification-preferences";
 import { ProfileCodeCard } from "@/components/profile-code-card";
@@ -21,6 +21,9 @@ import { useAppLock } from "@/contexts/app-lock-context";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useMobileNotifications } from "@/contexts/mobile-notifications-context";
 import { useProfile } from "@/contexts/profile-context";
+import { bankAccountDestination } from "@/lib/bank-account-state";
+import type { BankAccountView } from "@/lib/bank-account-state";
+import { firstParam } from "@/lib/search-params";
 
 export default function ProfileScreen() {
   const { signOut: handleSignOut } = useMobileNotifications();
@@ -31,9 +34,8 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { preset, backdrop, accent, isImmersive, cardColor, cardBorder } = useAppTheme();
   const { isEnabled: isLockEnabled } = useAppLock();
-  const { toast } = useToast();
+  const params = useLocalSearchParams<{ add?: string }>();
   const muted = useThemeColor("muted");
-  const warning = useThemeColor("warning");
 
   const glass = isImmersive
     ? { backgroundColor: cardColor, borderColor: cardBorder, borderWidth: 1 }
@@ -43,8 +45,18 @@ export default function ProfileScreen() {
   const textSecondary = isImmersive ? { color: "rgba(255,255,255,0.70)" } : undefined;
   const iconMuted = isImmersive ? "rgba(255,255,255,0.70)" : muted;
 
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(firstParam(params.add) === "1");
   const [showSecuritySheet, setShowSecuritySheet] = useState(false);
+
+  function openAccount(account: BankAccountView) {
+    const destination = bankAccountDestination(account);
+
+    if (destination === "ownership") {
+      router.push({ pathname: "/bank-ownership", params: { id: account._id } });
+    } else if (destination === "status") {
+      router.push({ pathname: "/bank-account-status", params: { id: account._id } });
+    }
+  }
 
   return (
     <Container className="px-5" style={{ paddingTop: insets.top }}>
@@ -374,15 +386,10 @@ export default function ProfileScreen() {
           <BankAccountForm
             onLinked={(result) => {
               setShowForm(false);
-
-              if (result.status === "pending") {
-                router.push({
-                  pathname: "/bank-account-status",
-                  params: { id: result.bankAccountId },
-                });
-              } else {
-                toast.show({ variant: "success", label: "Cuenta vinculada" });
-              }
+              router.push({
+                pathname: "/bank-ownership",
+                params: { id: result.bankAccountId },
+              });
             }}
           />
         </Animated.View>
@@ -414,75 +421,16 @@ export default function ProfileScreen() {
                 Sin cuentas todavía
               </Text>
               <Text className="mt-1 text-center text-xs text-muted" style={textSecondary}>
-                Agrega una CLABE o tarjeta de débito para recibir pagos.
+                Agrega una CLABE para recibir pagos.
               </Text>
             </View>
           ) : (
             accounts.map((account, index) => (
               <View key={account._id} className={index > 0 ? "border-t border-border" : undefined}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/bank-account-status",
-                      params: { id: account._id },
-                    })
-                  }
-                  className="flex-row items-center gap-3 py-3"
-                >
-                  <View className="h-9 w-9 items-center justify-center rounded-full bg-surface-secondary">
-                    <Icon name="card-outline" size={18} color={iconMuted} />
-                  </View>
-                  <View className="flex-1">
-                    <Text className="text-sm font-medium text-foreground" style={textPrimary}>
-                      {account.institution ??
-                        (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
-                      · {account.accountNumberMasked}
-                    </Text>
-                    <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-                      {account.holderName}
-                    </Text>
-                    {account.isActive ? (
-                      <Text className="mt-0.5 text-xs font-semibold text-success">
-                        Aquí recibes tus pagos
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Chip
-                    size="sm"
-                    variant="soft"
-                    color={
-                      account.isActive
-                        ? "success"
-                        : account.status === "rejected"
-                          ? "danger"
-                          : account.status === "pending"
-                            ? "warning"
-                            : "default"
-                    }
-                  >
-                    <Chip.Label>{receivingAccountLabel(account)}</Chip.Label>
-                  </Chip>
-                  <Icon name="chevron-forward" size={16} color={iconMuted} />
-                </Pressable>
-
-                {account.status === "pending" ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      router.push({
-                        pathname: "/bank-account-status",
-                        params: { id: account._id },
-                      })
-                    }
-                    className="mb-3 flex-row items-center gap-2 rounded-xl bg-warning-soft px-3 py-2"
-                  >
-                    <Icon name="time-outline" size={14} color={warning} />
-                    <Text className="flex-1 text-xs font-medium text-warning-soft-foreground">
-                      Activación CoDi con Banxico (1–5 días hábiles) · Toca para ver el progreso
-                    </Text>
-                  </Pressable>
-                ) : null}
+                <BankAccountRow
+                  account={account}
+                  onPress={bankAccountDestination(account) ? () => openAccount(account) : undefined}
+                />
               </View>
             ))
           )}
