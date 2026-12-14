@@ -299,7 +299,7 @@ export function SecurityCodeSheet({
         <BottomSheet.Content keyboardBehavior="extend">
           {status === undefined ? (
             <View className="items-center py-8">
-              <Spinner />
+              <Spinner accessibilityLabel="Consultando el teléfono de seguridad" />
             </View>
           ) : (
             <View className="gap-5">
@@ -314,7 +314,10 @@ export function SecurityCodeSheet({
                 <BottomSheet.Title className="text-center text-lg font-semibold">
                   {title}
                 </BottomSheet.Title>
-                <BottomSheet.Description className="text-center text-sm text-muted">
+                <BottomSheet.Description
+                  accessibilityLiveRegion="polite"
+                  className="text-center text-sm text-muted"
+                >
                   {body}
                 </BottomSheet.Description>
               </View>
@@ -323,6 +326,7 @@ export function SecurityCodeSheet({
                 <TextField>
                   <Label>Celular (10 dígitos)</Label>
                   <Input
+                    accessibilityLabel="Celular (10 dígitos)"
                     value={phone}
                     onChangeText={(value) => setPhone(value.replaceAll(/\D/g, "").slice(0, 10))}
                     placeholder="5512345678"
@@ -337,6 +341,7 @@ export function SecurityCodeSheet({
                 <TextField>
                   <Label>Código de 6 dígitos</Label>
                   <Input
+                    accessibilityLabel="Código de 6 dígitos"
                     value={code}
                     onChangeText={(value) => setCode(value.replaceAll(/\D/g, "").slice(0, 6))}
                     placeholder="000000"
@@ -351,7 +356,7 @@ export function SecurityCodeSheet({
 
               {mode === "change" && step === "code" && purpose === "currentPhone" ? (
                 <Text className="-mt-2 text-center text-xs text-muted">
-                  ¿Ya no tienes ese número? Escríbenos a soporte
+                  ¿Ya no tienes ese número? Escríbenos a soporte.
                 </Text>
               ) : null}
 
@@ -364,6 +369,8 @@ export function SecurityCodeSheet({
                       void handleVerify();
                     }
                   }}
+                  accessibilityLabel={isBusy ? "Espera un momento…" : submitLabel}
+                  accessibilityState={{ busy: isBusy }}
                   isDisabled={isBusy}
                   testID="security-code-submit"
                 >
@@ -375,7 +382,13 @@ export function SecurityCodeSheet({
                 </Button>
 
                 {step === "code" ? (
-                  <Button variant="ghost" size="sm" isDisabled={isBusy} onPress={handleResend}>
+                  <Button
+                    className="min-h-12"
+                    variant="ghost"
+                    size="sm"
+                    isDisabled={isBusy}
+                    onPress={handleResend}
+                  >
                     <Button.Label>
                       {sendError ? "Intentar de nuevo" : "Reenviar código"}
                     </Button.Label>

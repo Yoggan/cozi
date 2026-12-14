@@ -10,6 +10,7 @@ import { FrostedFill } from "@/components/frosted-fill";
 import { usePaymentTheme } from "@/components/payment-controls";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import type { Contact } from "@/lib/contacts";
+import { contactLabel } from "../../shared/identity";
 import { initials } from "@/lib/money";
 
 function ContactAvatar({ contact, size = 54 }: { contact: Contact; size?: number }) {
@@ -75,7 +76,12 @@ export function ContactsStrip() {
         }}
       >
         <Text style={{ color: titleColor, fontSize: 16, fontWeight: "600" }}>Contactos</Text>
-        <Pressable onPress={() => router.push("/contacts")} hitSlop={8}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={contacts.length ? "Gestionar contactos" : "Agregar contactos"}
+          onPress={() => router.push("/contacts")}
+          hitSlop={12}
+        >
           <Text style={{ color: actionColor, fontSize: 12, fontWeight: "600" }}>
             {contacts.length > 0 ? "Gestionar" : "Agregar"}
           </Text>
@@ -133,11 +139,12 @@ export function ContactsStrip() {
           {contacts.map((contact) => (
             <Pressable
               key={contact.contactId ?? `recent:${contact.handle}`}
-              accessibilityLabel={`${contact.nickname ?? contact.displayName}, @${contact.handle}`}
+              accessibilityLabel={contactLabel(contact)}
               accessibilityRole="button"
               onPress={() => openContact(contact)}
               style={({ pressed }) => ({
-                width: 76,
+                minWidth: 76,
+                maxWidth: 104,
                 alignItems: "center",
                 opacity: pressed ? 0.75 : 1,
               })}
@@ -154,14 +161,17 @@ export function ContactsStrip() {
               >
                 {contact.nickname ?? contact.displayName.split(/\s+/)[0]}
               </Text>
-              <Text numberOfLines={1} style={{ color: mutedColor, fontSize: 10, marginTop: 1 }}>
+              <Text
+                numberOfLines={2}
+                style={{ color: mutedColor, fontSize: 12, textAlign: "center", marginTop: 1 }}
+              >
                 @{contact.handle}
               </Text>
               {contact.source === "recent" ? (
                 <Text
                   style={{
                     color: mutedColor,
-                    fontSize: 8,
+                    fontSize: 10,
                     fontWeight: "700",
                     letterSpacing: 0.5,
                     textTransform: "uppercase",
@@ -307,7 +317,11 @@ export function ContactsStrip() {
                   <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>Cobrar</Text>
                 </Pressable>
 
-                <Pressable onPress={() => setSelected(null)} style={{ alignItems: "center" }}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setSelected(null)}
+                  style={{ alignItems: "center", justifyContent: "center", minHeight: 48 }}
+                >
                   <Text style={{ color: theme.textMuted, fontSize: 13 }}>Cancelar</Text>
                 </Pressable>
               </>

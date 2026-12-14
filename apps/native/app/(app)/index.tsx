@@ -1,4 +1,5 @@
 import { tabBarClearance } from "@/components/glass-tab-bar";
+import { canCheckOwnership } from "@/lib/bank-account-state";
 import { paymentLink } from "@/lib/cobro-links";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
@@ -19,6 +20,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { receivingAccountGuidance } from "../../../shared/transfer-guidance";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { AccountsAvatar } from "@/components/accounts-avatar";
@@ -45,7 +47,7 @@ const ENTER = FadeInDown.duration(360);
 
 type ReceivingPrompt = {
   title: string;
-  body: string;
+  detail: string;
   actionLabel: string;
   icon: IconName;
 };
@@ -150,6 +152,8 @@ function GlassAction({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}
@@ -390,12 +394,14 @@ function ImmersivePersonalHome({
                       style={{ color: "rgba(255,255,255,0.72)" }}
                       className="mt-1 text-sm leading-5"
                     >
-                      {receivingPrompt.body}
+                      {receivingPrompt.detail}
                     </Text>
                   </View>
                 </View>
 
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: receivingAccountDisabled }}
                   disabled={receivingAccountDisabled}
                   onPress={onOpenReceivingAccount}
                   style={{
@@ -429,7 +435,12 @@ function ImmersivePersonalHome({
                 <Text style={{ color: "#FFFFFF" }} className="text-base font-semibold">
                   Actividad reciente
                 </Text>
-                <Pressable onPress={() => router.push("/activity")}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver toda la actividad"
+                  hitSlop={12}
+                  onPress={() => router.push("/activity")}
+                >
                   <Text style={{ color: accent.hex }} className="text-xs font-semibold">
                     Ver todo
                   </Text>
@@ -437,9 +448,15 @@ function ImmersivePersonalHome({
               </View>
 
               {activity === undefined ? (
-                <View className="py-6">
+                <View
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Cargando movimientos"
+                  accessibilityState={{ busy: true }}
+                  className="py-6"
+                >
                   <Text style={{ color: "rgba(255,255,255,0.65)" }} className="text-center text-sm">
-                    Cargando movimientos...
+                    Cargando movimientos…
                   </Text>
                 </View>
               ) : activity.length === 0 ? (
@@ -547,7 +564,8 @@ function ImmersivePersonalHome({
 
             <Pressable
               onPress={() => setIsHandleSheetOpen(false)}
-              className="mt-4 items-center py-2"
+              accessibilityRole="button"
+              className="mt-4 min-h-12 items-center justify-center py-2"
             >
               <Text className="text-sm font-medium text-muted">Cancelar</Text>
             </Pressable>
@@ -572,38 +590,24 @@ function PersonalHome() {
 
   const firstName = profile.displayName.split(/\s+/)[0] ?? profile.displayName;
 
-  const checkingAccount = bankAccounts?.find(
-    (account) =>
-      account.ownership === "pending" &&
-      account.status === "verified" &&
-      !account.frozen &&
-      !account.removedReason,
-  );
-
+  const checkingAccount = bankAccounts?.find(canCheckOwnership);
   const activatingAccount = bankAccounts?.find((account) => account.status === "pending");
 
   const receivingPrompt: ReceivingPrompt | null = profile.hasReceivingAccount
     ? null
-    : checkingAccount
-      ? {
-          title: "Comprueba tu cuenta",
-          body: "Paga $0.01 desde tu CLABE para que sepamos que es tuya. Hasta entonces no recibe pagos.",
-          actionLabel: "Comprobar",
-          icon: "shield-checkmark-outline",
-        }
-      : activatingAccount
-        ? {
-            title: "Tu cuenta está en activación",
-            body: "Banxico está activando tu CLABE en CoDi (1 a 5 días hábiles).",
-            actionLabel: "Ver progreso",
-            icon: "time-outline",
-          }
-        : {
-            title: "Vincula tu cuenta bancaria",
-            body: "Agrega tu CLABE una sola vez para recibir pagos y cobrar por CoDi sin comisiones.",
-            actionLabel: "Agregar CLABE",
-            icon: "warning-outline",
-          };
+    : {
+        ...receivingAccountGuidance(Boolean(activatingAccount), Boolean(checkingAccount)),
+        actionLabel: checkingAccount
+          ? "Comprobar"
+          : activatingAccount
+            ? "Ver progreso"
+            : "Agregar CLABE",
+        icon: checkingAccount
+          ? "shield-checkmark-outline"
+          : activatingAccount
+            ? "time-outline"
+            : "warning-outline",
+      };
 
   const receivingAccountDisabled = bankAccounts === undefined;
 
@@ -686,11 +690,20 @@ function PersonalHome() {
               <Text className="text-xs font-medium uppercase tracking-widest text-success-foreground opacity-70">
                 Tu @handle
               </Text>
-              <Pressable onPress={shareHandle} hitSlop={10}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Compartir mi @handle"
+                onPress={shareHandle}
+                hitSlop={15}
+              >
                 <Icon name="share-outline" size={18} color={successForeground} />
               </Pressable>
             </View>
-            <Pressable accessibilityLabel="Copiar handle" onPress={copyHandle}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copiar mi @handle"
+              onPress={copyHandle}
+            >
               <Text className="mt-1 text-3xl font-bold tracking-tight text-success-foreground">
                 @{profile.handle ?? "cozi"}
               </Text>
@@ -701,14 +714,16 @@ function PersonalHome() {
 
             <View className="mt-5 flex-row gap-3">
               <Pressable
+                accessibilityRole="button"
                 onPress={() => router.push("/send")}
-                className="flex-1 items-center rounded-2xl bg-foreground py-3"
+                className="min-h-12 flex-1 items-center justify-center rounded-2xl bg-foreground py-3"
               >
                 <Text className="font-semibold text-background">Enviar</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 onPress={() => router.push("/request")}
-                className="flex-1 items-center rounded-2xl bg-black/10 py-3"
+                className="min-h-12 flex-1 items-center justify-center rounded-2xl bg-black/10 py-3"
               >
                 <Text className="font-semibold text-success-foreground">Cobrar</Text>
               </Pressable>
@@ -725,6 +740,8 @@ function PersonalHome() {
 
           {receivingPrompt ? (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: receivingAccountDisabled }}
               disabled={receivingAccountDisabled}
               onPress={openReceivingAccount}
               className="mt-4 flex-row items-center gap-3 rounded-2xl bg-surface-secondary p-4"
@@ -732,7 +749,7 @@ function PersonalHome() {
               <Icon name={receivingPrompt.icon} size={22} color={success} />
               <View className="flex-1">
                 <Text className="text-sm font-medium text-foreground">{receivingPrompt.title}</Text>
-                <Text className="mt-0.5 text-xs text-muted">{receivingPrompt.body}</Text>
+                <Text className="mt-0.5 text-xs text-muted">{receivingPrompt.detail}</Text>
               </View>
               <Icon name="chevron-forward" size={18} color={foreground} />
             </Pressable>
@@ -740,7 +757,12 @@ function PersonalHome() {
 
           <View className="mt-7 flex-row items-center justify-between">
             <Text className="text-lg font-semibold text-foreground">Actividad reciente</Text>
-            <Pressable onPress={() => router.push("/activity")}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ver toda la actividad"
+              hitSlop={12}
+              onPress={() => router.push("/activity")}
+            >
               <Text className="text-sm font-medium text-success-soft-foreground">Ver todo</Text>
             </Pressable>
           </View>
@@ -748,7 +770,7 @@ function PersonalHome() {
           <View className="mt-1 rounded-2xl bg-surface px-4">
             {activity === undefined ? (
               <View className="py-8">
-                <Text className="text-center text-sm text-muted">Cargando movimientos...</Text>
+                <Text className="text-center text-sm text-muted">Cargando movimientos…</Text>
               </View>
             ) : activity.length === 0 ? (
               <View className="items-center py-10">

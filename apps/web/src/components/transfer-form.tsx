@@ -1,13 +1,16 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { DEFAULT_EXPIRY_MINUTES, expiryOptions } from "@cozi/backend/convex/lib/expiry";
 import { HANDLE_PATTERN, normalizeHandle } from "@cozi/backend/convex/lib/identifiers";
-import { p2pAmountProblem, p2pAmountRange } from "@cozi/backend/convex/lib/p2pAmount";
+import { MIN_P2P_AMOUNT_CENTS, p2pAmountProblem } from "@cozi/backend/convex/lib/p2pAmount";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
 import { Empty, Field, Form, Page, field } from "@/components/cozi";
+import { contactLabel } from "../../../shared/identity";
+import { amountGuidance, receivingAccountGuidance } from "../../../shared/transfer-guidance";
+import { bankAccountState } from "@/lib/bank-accounts";
 import { money } from "@/lib/cozi";
 import { useProfile } from "@/lib/profile";
 import { INVALID_AMOUNT, centsFromInput } from "../../../shared/amount";
@@ -18,6 +21,42 @@ export function paymentSearch(search: { handle?: unknown }): PaymentSearch {
   return { handle: typeof search.handle === "string" ? normalizeHandle(search.handle) : undefined };
 }
 
+export function TransferAmountField({
+  kind,
+  minimumCents,
+  value,
+  onChange,
+  problem,
+}: {
+  kind: "request" | "send";
+  minimumCents?: number;
+  value: string;
+  onChange: (value: string) => void;
+  /** A limit the guidance doesn't cover, such as the maximum. */
+  problem?: string | null;
+}) {
+  const guidance =
+    minimumCents === undefined
+      ? null
+      : amountGuidance({ kind, input: value, cents: centsFromInput(value), minimumCents }, money);
+
+  return (
+    <Field
+      name="amount"
+      label="Monto en MXN"
+      inputMode="decimal"
+      placeholder="0.00"
+      className="h-16 text-3xl font-bold tabular-nums"
+      required
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      hint={guidance?.invalid ? guidance.text : (problem ?? guidance?.text)}
+      announceHint
+      aria-invalid={Boolean(guidance?.invalid || problem)}
+    />
+  );
+}
+
 export default function TransferForm({
   request,
   initialHandle,
@@ -26,6 +65,17 @@ export default function TransferForm({
   initialHandle?: string;
 }) {
   const profile = useProfile();
+
+  const bankAccounts = useQuery(
+    api.users.listBankAccounts,
+    request && !profile.hasReceivingAccount && profile.hasPendingBankAccount ? {} : "skip",
+  );
+
+  const account = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    bankAccounts?.some((bank) => bankAccountState(bank).canCheck),
+  );
+
   const navigate = useNavigate();
   const createTransfer = useMutation(api.p2p.createTransfer);
   const createRequest = useMutation(api.p2p.createRequest);
@@ -76,7 +126,7 @@ export default function TransferForm({
 
   if (recipient && !recipient.isSelf) {
     recipientHint = recipient.canReceive
-      ? recipient.displayName
+      ? `Para ${recipient.displayName}`
       : `${recipient.displayName} aún no puede recibir pagos.`;
   }
 
@@ -87,7 +137,9 @@ export default function TransferForm({
     >
       {request && !profile.hasReceivingAccount ? (
         <>
-          <Empty>Vincula y activa tu cuenta bancaria para recibir pagos.</Empty>
+          <Empty>
+            <strong>{account.title}.</strong> {account.detail}
+          </Empty>
           <Link to="/accounts" className={buttonVariants()}>
             Ver cuenta bancaria
           </Link>
@@ -122,22 +174,18 @@ export default function TransferForm({
             });
           }}
         >
-          <Field
-            name="amount"
-            label="Monto en MXN"
-            inputMode="decimal"
-            placeholder="0.00"
-            value={amountText}
-            onChange={(event) => setAmountText(event.target.value)}
-            hint={
-              amountError ??
-              (amountCents === null
-                ? p2pAmountRange(recipient?.sendMinimumCents)
-                : `${money(amountCents)} MXN`)
+          <TransferAmountField
+            kind={request ? "request" : "send"}
+            minimumCents={
+              request
+                ? MIN_P2P_AMOUNT_CENTS
+                : recipient?.canReceive && !recipient.isSelf
+                  ? recipient.sendMinimumCents
+                  : undefined
             }
-            aria-invalid={amountError !== null}
-            className="h-16 text-3xl font-bold tabular-nums"
-            required
+            value={amountText}
+            onChange={setAmountText}
+            problem={amountError}
           />
           <Field
             name="handle"
@@ -148,8 +196,8 @@ export default function TransferForm({
             maxLength={21}
             autoCapitalize="none"
             autoCorrect="off"
+            announceHint
             hint={recipientHint}
-            announceHint={recipient !== undefined}
             aria-invalid={recipient !== undefined && !canSendToRecipient}
           />
           {suggestions.length > 0 && (
@@ -161,6 +209,7 @@ export default function TransferForm({
                 <li key={contact.handle}>
                   <Button
                     type="button"
+                    aria-label={`Usar ${contactLabel(contact)}`}
                     variant="secondary"
                     size="sm"
                     onClick={() => setHandle(`@${contact.handle}`)}

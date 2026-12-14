@@ -257,7 +257,14 @@ export default function AccountsScreen() {
 
               return (
                 <Pressable
+                  accessibilityRole="button"
                   key={item.session.id}
+                  accessibilityLabel={`${item.user.name}, ${item.user.email}, ${personal ? "Personal" : "Negocio"}`}
+                  accessibilityState={{
+                    selected: active,
+                    disabled: active || isSwitching,
+                    busy: switching,
+                  }}
                   disabled={active || isSwitching}
                   onPress={() => void handleSwitch(item.session.token)}
                   style={({ pressed }) => ({
@@ -318,6 +325,7 @@ export default function AccountsScreen() {
 
         {!isEnabled && sessions.some((item) => isBusinessSession(item.session.token)) ? (
           <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/security")}
             style={{
               flexDirection: "row",
@@ -413,6 +421,7 @@ export default function AccountsScreen() {
             </View>
 
             <TextInput
+              accessibilityLabel="PIN de la cuenta"
               autoFocus
               keyboardType="number-pad"
               maxLength={4}
@@ -453,7 +462,11 @@ export default function AccountsScreen() {
             />
 
             {biometricEnabled && biometricAvailable ? (
-              <Pressable onPress={() => void enterWithBiometrics()} style={{ paddingVertical: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void enterWithBiometrics()}
+                style={{ minHeight: 48, justifyContent: "center" }}
+              >
                 <Text
                   style={{
                     color: theme.text,
@@ -467,7 +480,11 @@ export default function AccountsScreen() {
               </Pressable>
             ) : null}
 
-            <Pressable onPress={() => setPendingToken(null)} style={{ paddingVertical: 4 }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPendingToken(null)}
+              style={{ minHeight: 48, justifyContent: "center" }}
+            >
               <Text
                 style={{
                   color: theme.textMuted,

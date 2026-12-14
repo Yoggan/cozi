@@ -67,8 +67,9 @@ export function BankAccountForm({
   return (
     <View className="gap-3">
       <TextField>
-        <Label>CLABE (18 dígitos)</Label>
+        <Label>CLABE de 18 dígitos</Label>
         <Input
+          accessibilityLabel="CLABE de 18 dígitos"
           autoCapitalize="none"
           keyboardType="number-pad"
           maxLength={18}
@@ -82,6 +83,7 @@ export function BankAccountForm({
       <TextField>
         <Label>Nombre del titular</Label>
         <Input
+          accessibilityLabel="Nombre del titular"
           autoCapitalize="words"
           onChangeText={setHolderName}
           testID="bank-account-holder"
@@ -89,7 +91,19 @@ export function BankAccountForm({
         />
       </TextField>
 
-      <Button isDisabled={isLinking} onPress={handleLink} testID="bank-account-submit">
+      <Button
+        accessibilityLabel={
+          isLinking
+            ? businessId
+              ? "Vinculando cuenta del negocio"
+              : "Vinculando cuenta"
+            : submitLabel
+        }
+        accessibilityState={{ busy: isLinking }}
+        isDisabled={isLinking}
+        onPress={handleLink}
+        testID="bank-account-submit"
+      >
         {isLinking ? (
           <Spinner color="default" size="sm" />
         ) : (

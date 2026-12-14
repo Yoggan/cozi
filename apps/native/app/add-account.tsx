@@ -139,7 +139,9 @@ export default function AddAccountScreen() {
 
               return (
                 <Pressable
+                  accessibilityRole="button"
                   key={value}
+                  accessibilityState={{ selected }}
                   onPress={() => setMode(value)}
                   style={{
                     flex: 1,
@@ -175,7 +177,9 @@ export default function AddAccountScreen() {
 
                 return (
                   <Pressable
+                    accessibilityRole="button"
                     key={option.value}
+                    accessibilityState={{ selected }}
                     onPress={() => setAccountType(option.value)}
                     style={{
                       flex: 1,
@@ -212,6 +216,7 @@ export default function AddAccountScreen() {
 
           {businessBlocked ? (
             <Pressable
+              accessibilityRole="button"
               onPress={() => router.push("/security")}
               style={{
                 flexDirection: "row",

@@ -1,5 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
-import { p2pAmountProblem, p2pAmountRange } from "@cozi/backend/convex/lib/p2pAmount";
+import { MIN_P2P_AMOUNT_CENTS, p2pAmountProblem } from "@cozi/backend/convex/lib/p2pAmount";
 import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
@@ -22,7 +22,6 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
 import { INVALID_AMOUNT, centsFromInput } from "../../shared/amount";
 
@@ -102,7 +101,16 @@ function RecipientBadge({ status }: { status: RecipientStatus }) {
       }}
     >
       <Icon name={status.icon} size={13} color={palette.text} />
-      <Text style={{ color: palette.text, fontSize: 12, fontWeight: "600", letterSpacing: 0.1 }}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={{
+          flexShrink: 1,
+          color: palette.text,
+          fontSize: 13,
+          fontWeight: "600",
+          letterSpacing: 0.1,
+        }}
+      >
         {status.label}
       </Text>
     </View>
@@ -145,7 +153,7 @@ export default function SendScreen() {
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const recipientEligible = recipientLookup?.canReceive === true && !recipientLookup.isSelf;
-  const minimumCents = recipientLookup?.sendMinimumCents;
+  const minimumCents = recipientLookup?.sendMinimumCents ?? MIN_P2P_AMOUNT_CENTS;
   let amountError: string | null = null;
 
   if (amountCents !== null) {
@@ -291,8 +299,9 @@ export default function SendScreen() {
                     </View>
                   ) : recipientLookup && !recipientLookup.isSelf ? (
                     <Pressable
-                      accessibilityLabel="Guardar contacto"
                       accessibilityRole="button"
+                      accessibilityState={{ busy: isSavingContact, disabled: isSavingContact }}
+                      accessibilityLabel="Guardar contacto"
                       disabled={isSavingContact}
                       onPress={handleSaveContact}
                       style={({ pressed }) => ({
@@ -310,7 +319,7 @@ export default function SendScreen() {
                     >
                       <Icon name="bookmark-outline" size={13} color={theme.textMuted} />
                       <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>
-                        {isSavingContact ? "Guardando..." : "Guardar"}
+                        {isSavingContact ? "Guardando…" : "Guardar"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -321,13 +330,10 @@ export default function SendScreen() {
             <HeroAmount
               value={amountText}
               onChangeText={setAmountText}
-              hint={
-                amountError ??
-                (amountCents === null
-                  ? p2pAmountRange(minimumCents)
-                  : `${formatMxn(amountCents)} MXN`)
-              }
-              isInvalid={amountError !== null}
+              kind="send"
+              amountCents={amountCents}
+              minimumCents={recipientEligible ? minimumCents : undefined}
+              problem={amountError}
             />
             <QuickAmountPicker
               amountCents={amountCents}
@@ -361,9 +367,9 @@ export default function SendScreen() {
             >
               {recipientLookup && !recipientLookup.isSelf
                 ? recipientLookup.canReceive
-                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta, sin comisiones.`
-                  : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi, sin comisiones."
-                : "Pagos directos por CoDi, sin comisiones."}
+                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta.`
+                  : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi."
+                : "Pagos directos por CoDi."}
             </Text>
           </View>
         </View>

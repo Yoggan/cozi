@@ -3,6 +3,7 @@ import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import {
   MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
+  MIN_SHARE_CENTS,
   reimbursementAllocation,
 } from "@cozi/backend/convex/lib/equalShares";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
@@ -13,7 +14,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Amount, Field, Form, Loading, field } from "@/components/cozi";
-import { orderLabels } from "@/lib/cozi";
+import { buyerOrderLabels } from "../../../shared/business-orders";
+import { receivingAccountGuidance, splitConstraints } from "../../../shared/transfer-guidance";
+import { bankAccountState } from "@/lib/bank-accounts";
+import { money } from "@/lib/cozi";
 import { centsFromInput } from "../../../shared/amount";
 import { useProfile } from "@/lib/profile";
 import { useDisplayTime, useLastQueryResult } from "@/lib/use-display-time";
@@ -35,6 +39,17 @@ export default function OrderSplit({
   totalCents: number;
 }) {
   const profile = useProfile();
+
+  const bankAccounts = useQuery(
+    api.users.listBankAccounts,
+    canSplit && !profile.hasReceivingAccount && profile.hasPendingBankAccount ? {} : "skip",
+  );
+
+  const account = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    bankAccounts?.some((bank) => bankAccountState(bank).canCheck),
+  );
+
   const displayNow = useDisplayTime();
   const [shareByLink, setShareByLink] = useState<boolean | null>(null);
 
@@ -117,7 +132,7 @@ export default function OrderSplit({
                   <p className="break-words">
                     {item.handle ? `@${item.handle}` : item.displayName}
                   </p>
-                  <p className="text-sm text-muted-foreground">{orderLabels[item.status]}</p>
+                  <p className="text-sm text-muted-foreground">{buyerOrderLabels[item.status]}</p>
                 </div>
                 {split.creator.userId === profile._id || item.buyerId === profile._id ? (
                   <Link
@@ -158,7 +173,11 @@ export default function OrderSplit({
       ) : canSplit ? (
         profile.hasReceivingAccount ? (
           <>
-            <div className="flex gap-2" role="group" aria-label="Cómo compartir la división">
+            <div
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-label="Cómo compartir la división"
+            >
               <Button
                 type="button"
                 variant={showLinkForm ? "default" : "secondary"}
@@ -188,7 +207,7 @@ export default function OrderSplit({
           </>
         ) : (
           <Link to="/accounts" className="underline underline-offset-4">
-            Activa tu cuenta bancaria para cobrar tu división.
+            {account.title}. {account.detail}
           </Link>
         )
       ) : (
@@ -235,13 +254,13 @@ function SharedSplitForm({
         </select>
       </label>
       {allocation ? (
-        <p>
+        <p role="status">
           Tu parte: <Amount cents={allocation.payerShareCents} />. Cada invitado paga{" "}
           <Amount cents={allocation.guestShareCents} />. A cobrar:{" "}
           <Amount cents={allocation.requestedCents} />.
         </p>
       ) : (
-        <p role="status">Cada parte debe ser de al menos $10 MXN.</p>
+        <p role="status">Cada parte debe ser de al menos {money(MIN_SHARE_CENTS)} MXN.</p>
       )}
       {!guestPaymentsAvailable && (
         <p className="text-muted-foreground">
@@ -309,6 +328,9 @@ function SplitForm({ orderId }: { orderId: Id<"orders"> }) {
           />
         </label>
       )}
+      <p className="text-sm tabular-nums text-muted-foreground">
+        {splitConstraints(money(MIN_SHARE_CENTS))}
+      </p>
       {participants.map((participant, index) => (
         <div key={participant} className="stack rounded-md border p-3">
           <Field
@@ -322,7 +344,7 @@ function SplitForm({ orderId }: { orderId: Id<"orders"> }) {
           {custom && (
             <Field
               name={`amount-${participant}`}
-              label="Monto en MXN"
+              label={`Monto de la persona ${index + 1} en MXN`}
               required
               inputMode="decimal"
               className="tabular-nums"

@@ -39,26 +39,22 @@ export function Field({
   hint?: string;
   announceHint?: boolean;
 }) {
-  const id = useId();
-  const invalid = Boolean(props["aria-invalid"]);
-  const announced = invalid || announceHint;
+  const generatedId = useId();
+  const id = props.id ?? generatedId;
+  const hintId = `${generatedId}-hint`;
+  const description = [props["aria-describedby"], hint && hintId].filter(Boolean).join(" ");
 
   return (
     <div className="field">
-      <label className="grid min-w-0 gap-2">
-        <span>{label}</span>
-        <Input {...props} aria-describedby={hint ? id : props["aria-describedby"]} />
-      </label>
-      {hint && (
-        <p
-          id={id}
-          className={`font-normal ${invalid ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {/* Only corrections and outcomes are announced, so the live region outlives each one. */}
-          <span aria-live="polite">{announced && hint}</span>
-          {!announced && hint}
-        </p>
-      )}
+      <label htmlFor={id}>{label}</label>
+      <Input {...props} id={id} aria-describedby={description || undefined} />
+      <span
+        id={hintId}
+        aria-live={announceHint ? "polite" : undefined}
+        className={`font-normal empty:hidden ${props["aria-invalid"] ? "text-destructive" : "text-muted-foreground"}`}
+      >
+        {hint}
+      </span>
     </div>
   );
 }

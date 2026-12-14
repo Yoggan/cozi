@@ -224,6 +224,7 @@ function ShareRequest({
           <TextField>
             <Label>Corregir el monto total (MXN)</Label>
             <Input
+              accessibilityLabel="Corregir el monto total (MXN)"
               keyboardType="decimal-pad"
               value={total ?? (fullTotalCents / 100).toFixed(2)}
               onChangeText={setTotal}
@@ -350,7 +351,12 @@ function SplitRequest({
           </View>
           <TextField>
             <Label>Total del cobro (MXN)</Label>
-            <Input keyboardType="decimal-pad" value={inputTotal} onChangeText={setTypedTotal} />
+            <Input
+              accessibilityLabel="Total del cobro (MXN)"
+              keyboardType="decimal-pad"
+              value={inputTotal}
+              onChangeText={setTypedTotal}
+            />
           </TextField>
           {mode === "equal" ? (
             <>
@@ -420,6 +426,7 @@ function SplitRequest({
                   <TextField className="flex-1">
                     <Label>Parte {index + 1} (MXN)</Label>
                     <Input
+                      accessibilityLabel={`Parte ${index + 1} (MXN)`}
                       keyboardType="decimal-pad"
                       value={value}
                       onChangeText={(text) =>

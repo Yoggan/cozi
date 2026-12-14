@@ -43,8 +43,10 @@ function OptionButton({
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
       onPress={onPress}
-      className={`flex-1 items-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
+      className={`min-h-12 flex-1 items-center justify-center rounded-xl py-2.5 ${active ? "bg-surface" : ""}`}
     >
       <Text className={`text-sm font-medium ${active ? "text-foreground" : "text-muted"}`}>
         {label}
@@ -172,12 +174,22 @@ export default function BusinessScreen() {
     >
       <TextField>
         <Label>Nombre del negocio</Label>
-        <Input value={name} onChangeText={setName} autoCapitalize="words" />
+        <Input
+          accessibilityLabel="Nombre del negocio"
+          value={name}
+          onChangeText={setName}
+          autoCapitalize="words"
+        />
       </TextField>
 
       <TextField>
         <Label>Categoría</Label>
-        <Input value={category} onChangeText={setCategory} placeholder="Ej. Cafetería" />
+        <Input
+          accessibilityLabel="Categoría"
+          value={category}
+          onChangeText={setCategory}
+          placeholder="Ej. Cafetería"
+        />
       </TextField>
 
       <View>
@@ -201,7 +213,12 @@ export default function BusinessScreen() {
         </Text>
       </View>
 
-      <Button isDisabled={isSaving} onPress={handleSave}>
+      <Button
+        accessibilityLabel={isSaving ? "Guardando cambios" : "Guardar cambios"}
+        accessibilityState={{ busy: isSaving }}
+        isDisabled={isSaving}
+        onPress={handleSave}
+      >
         {isSaving ? (
           <Spinner size="sm" color="default" />
         ) : (
@@ -264,10 +281,19 @@ export default function BusinessScreen() {
             Cuenta para recibir
           </Text>
           <Text className="mt-0.5 text-xs text-muted" style={textSecondary}>
-            Solo guardamos la máscara; la CLABE completa se queda con Pey.
+            Cozi solo guarda los últimos dígitos. Pey conserva el número completo.
           </Text>
         </View>
-        <Button size="sm" variant="secondary" onPress={() => setShowAccountForm((value) => !value)}>
+        <Button
+          className="min-h-12"
+          accessibilityLabel={
+            showAccountForm ? "Cerrar formulario de cuenta bancaria" : "Vincular cuenta bancaria"
+          }
+          accessibilityState={{ expanded: showAccountForm }}
+          size="sm"
+          variant="secondary"
+          onPress={() => setShowAccountForm((value) => !value)}
+        >
           <Button.Label>{showAccountForm ? "Cerrar" : "Vincular"}</Button.Label>
         </Button>
       </Animated.View>
@@ -299,9 +325,15 @@ export default function BusinessScreen() {
         style={glass}
       >
         {accounts === undefined ? (
-          <View className="py-6">
+          <View
+            className="py-6"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Cargando cuentas"
+            accessibilityState={{ busy: true }}
+          >
             <Text className="text-center text-sm text-muted" style={textSecondary}>
-              Cargando cuentas...
+              Cargando cuentas…
             </Text>
           </View>
         ) : accounts.length === 0 ? (
@@ -311,7 +343,7 @@ export default function BusinessScreen() {
               Sin cuenta de negocio
             </Text>
             <Text className="mt-1 text-center text-xs text-muted" style={textSecondary}>
-              Vincula una CLABE para que tus clientes puedan pagarte.
+              Vincula y comprueba tu CLABE para que tus clientes puedan pagarte.
             </Text>
           </View>
         ) : (
@@ -401,6 +433,7 @@ export default function BusinessScreen() {
       {billing?.enabled ? (
         <Animated.View entering={FadeInDown.duration(220).delay(120)}>
           <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/business-billing")}
             className={cn(
               "mt-4 flex-row items-center gap-3 rounded-2xl p-4",
@@ -435,6 +468,7 @@ export default function BusinessScreen() {
 
       <Animated.View entering={FadeInDown.duration(220).delay(120)}>
         <Pressable
+          accessibilityRole="button"
           onPress={() => router.push("/business-catalog")}
           className={cn(
             "mt-4 flex-row items-center gap-3 rounded-2xl p-4",

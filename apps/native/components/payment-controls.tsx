@@ -20,6 +20,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { amountGuidance } from "../../shared/transfer-guidance";
+import { formatMxn } from "@/lib/money";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { COZI_DARK_COLORS, COZI_LIGHT_COLORS } from "@/lib/themes";
 
@@ -50,7 +52,7 @@ export function usePaymentTheme() {
     textMuted: dark ? "rgba(255, 255, 255, 0.72)" : muted,
     caption: dark ? "rgba(255, 255, 255, 0.66)" : muted,
     icon: dark ? "rgba(255, 255, 255, 0.75)" : muted,
-    placeholder: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(9, 9, 11, 0.50)",
+    placeholder: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(9, 9, 11, 0.65)",
     fieldFill,
     fieldBorder: dark ? "rgba(255, 255, 255, 0.22)" : "rgba(9, 9, 11, 0.12)",
     fieldFocusFill,
@@ -172,6 +174,7 @@ export function GlassField({
         <TextInput
           {...props}
           accessibilityLabel={label}
+          accessibilityHint={hint}
           multiline={multiline}
           onBlur={() => {
             setFocused(false);
@@ -196,15 +199,28 @@ export function GlassField({
 export function HeroAmount({
   value,
   onChangeText,
-  hint,
-  isInvalid,
+  amountCents,
+  kind,
+  minimumCents,
+  problem,
 }: {
   value: string;
   onChangeText: (value: string) => void;
-  hint: string;
-  isInvalid: boolean;
+  amountCents: number | null;
+  kind: "send" | "request";
+  minimumCents?: number;
+  /** A limit the guidance doesn't cover, such as the maximum. */
+  problem?: string | null;
 }) {
   const theme = usePaymentTheme();
+
+  const guidance =
+    minimumCents === undefined
+      ? null
+      : amountGuidance({ kind, input: value, cents: amountCents, minimumCents }, formatMxn);
+
+  const isInvalid = Boolean(guidance?.invalid || problem);
+  const hint = guidance?.invalid ? guidance.text : (problem ?? guidance?.text);
   const [valueWidth, setValueWidth] = useState(0);
   const correction = isInvalid ? hint : null;
 
@@ -220,6 +236,8 @@ export function HeroAmount({
         <Text style={[styles.amountPrefix, { color: theme.text }]}>$</Text>
         <TextInput
           accessibilityLabel="Monto en pesos"
+          accessibilityHint={guidance?.text}
+          testID="transfer-amount"
           value={value}
           onChangeText={(next) => onChangeText(next.replaceAll(/[^\d.,\u2212-]/g, ""))}
           placeholder="0.00"
@@ -248,15 +266,17 @@ export function HeroAmount({
       >
         <Text style={[styles.mxnLabel, { color: theme.textMuted }]}>MXN</Text>
       </View>
-      <Text
-        style={[
-          styles.amountHint,
-          { color: isInvalid ? theme.dangerText : theme.caption },
-          theme.isImmersive ? styles.photoTextShadow : undefined,
-        ]}
-      >
-        {hint}
-      </Text>
+      {hint && (
+        <Text
+          style={[
+            styles.amountHint,
+            { color: isInvalid ? theme.dangerText : theme.caption },
+            theme.isImmersive ? styles.photoTextShadow : undefined,
+          ]}
+        >
+          {hint}
+        </Text>
+      )}
     </View>
   );
 }
@@ -359,7 +379,7 @@ export function PrimaryPillButton({
       onPressOut={() => {
         scale.value = withTiming(1, PRESS_TIMING);
       }}
-      style={{ opacity: isDisabled && !isSubmitting ? 0.45 : 1 }}
+      style={{ opacity: isDisabled && !isSubmitting ? 0.6 : 1 }}
       testID={testID}
     >
       <Animated.View style={[styles.cta, { backgroundColor: theme.ctaFill }, pressStyle]}>
@@ -401,13 +421,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   label: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "500",
     letterSpacing: 0.1,
   },
   hint: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     paddingHorizontal: 4,
   },
   photoTextShadow: {
@@ -423,7 +443,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   inputField: {
-    height: 52,
+    minHeight: 52,
     alignItems: "center",
   },
   noteField: {
@@ -462,6 +482,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   amountInput: {
+    flexShrink: 1,
     fontSize: 54,
     fontWeight: "700",
     letterSpacing: -1.5,
@@ -525,7 +546,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   cta: {
-    height: 54,
+    minHeight: 54,
     borderRadius: 27,
     alignItems: "center",
     justifyContent: "center",

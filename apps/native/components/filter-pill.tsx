@@ -25,7 +25,7 @@ export function FilterPill({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
-      className="min-h-9 justify-center rounded-full border px-4 py-2"
+      className="min-h-10 justify-center rounded-full border px-3.5 py-2"
       hitSlop={{ top: 4, bottom: 4 }}
       style={
         selected
