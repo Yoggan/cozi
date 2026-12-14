@@ -4,7 +4,7 @@ import type { IconName } from "@/components/icon";
 import { useMutation } from "convex/react";
 import { selectionAsync } from "expo-haptics";
 import { useRouter } from "expo-router";
-import { useToast } from "heroui-native";
+import { useThemeColor, useToast } from "heroui-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -41,13 +41,20 @@ const STEPS: Array<{
   {
     icon: "card-outline",
     title: "Vincula tu CLABE",
-    body: "Agrega tu CLABE una sola vez. Después comprobamos que es tuya con un pago de $0.01. El dinero llega directo a tu cuenta con CoDi, sin comisiones.",
+    body: "Agrega tu CLABE una sola vez. Después comprobamos que es tuya con un pago de $0.01. El dinero llega directo a tu cuenta con CoDi.",
   },
 ];
 
 export function AccountOnboarding() {
   const insets = useSafeAreaInsets();
-  const { backdrop, baseColor, cardColor, cardBorder, accent, isLight } = useAppTheme();
+  const { backdrop, accent, isLight: lightMode } = useAppTheme();
+  const background = useThemeColor("background");
+  const surface = useThemeColor("surface");
+  const border = useThemeColor("border");
+  const baseColor = backdrop?.baseColor ?? background;
+  const cardColor = backdrop?.cardColor ?? surface;
+  const cardBorder = backdrop?.cardBorder ?? border;
+  const isLight = lightMode && !backdrop;
   const titleColor = isLight ? "#09090B" : "#FFFFFF";
   const bodyColor = isLight ? "rgba(9, 9, 11, 0.65)" : "rgba(255, 255, 255, 0.72)";
   const mutedColor = isLight ? "rgba(9, 9, 11, 0.55)" : "rgba(255, 255, 255, 0.62)";

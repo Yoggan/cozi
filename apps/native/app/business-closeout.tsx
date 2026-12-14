@@ -253,7 +253,8 @@ export default function BusinessCloseout() {
                 <Icon name="chevron-forward" size={18} color={foreground} />
               </Button>
               <Button
-                accessibilityLabel="Actualizar corte"
+                accessibilityLabel={loadingSummary ? "Actualizando corte" : "Actualizar corte"}
+                accessibilityState={{ busy: loadingSummary }}
                 variant="secondary"
                 isIconOnly
                 isDisabled={loadingSummary || savingZone}
@@ -263,6 +264,7 @@ export default function BusinessCloseout() {
               </Button>
               <Button
                 className="ml-auto"
+                accessibilityState={{ busy: exporting }}
                 onPress={() => void shareCsv()}
                 isDisabled={
                   !summary || loadingSummary || draft !== undefined || exporting || savingZone
@@ -286,6 +288,7 @@ export default function BusinessCloseout() {
                   >
                     <Select.Trigger
                       accessibilityLabel="Zona horaria del negocio"
+                      accessibilityState={{ busy: savingZone }}
                       isDisabled={savingZone}
                     >
                       <Select.Value placeholder="Elige una zona horaria" />
@@ -332,7 +335,9 @@ export default function BusinessCloseout() {
               </>
             ) : summaryError ? (
               <View className="gap-3 rounded-2xl bg-surface p-4">
-                <Text className="text-sm text-danger">{summaryError}</Text>
+                <Text accessibilityRole="alert" className="text-sm text-danger">
+                  {summaryError}
+                </Text>
                 <Button
                   variant="secondary"
                   className="self-start"

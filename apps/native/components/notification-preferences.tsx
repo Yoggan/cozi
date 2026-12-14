@@ -62,9 +62,11 @@ export function NotificationPreferences() {
   return (
     <View className="mt-4 gap-2 rounded-2xl bg-surface p-4">
       <Text className="text-sm font-semibold text-foreground">Notificaciones</Text>
-      <View className="flex-row items-center justify-between gap-3">
+      <View className="min-h-12 flex-row items-center justify-between gap-3">
         <Text className="flex-1 text-sm text-foreground">Mensajes de negocio</Text>
         <Switch
+          hitSlop={8}
+          accessibilityState={{ busy: saving, disabled }}
           accessibilityLabel="Mensajes de negocio"
           disabled={disabled}
           value={settings.businessMessages}
@@ -73,9 +75,11 @@ export function NotificationPreferences() {
         />
       </View>
       {profile.business ? (
-        <View className="flex-row items-center justify-between gap-3">
+        <View className="min-h-12 flex-row items-center justify-between gap-3">
           <Text className="flex-1 text-sm text-foreground">Pedidos pagados por preparar</Text>
           <Switch
+            hitSlop={8}
+            accessibilityState={{ busy: saving, disabled }}
             accessibilityLabel="Pedidos pagados por preparar"
             disabled={disabled}
             value={settings.paidOrders}
@@ -85,9 +89,11 @@ export function NotificationPreferences() {
         </View>
       ) : null}
       {profile.refundAccess?.enabled && (
-        <View className="flex-row items-center justify-between gap-3">
+        <View className="min-h-12 flex-row items-center justify-between gap-3">
           <Text className="flex-1 text-sm text-foreground">Actualizaciones de reembolsos</Text>
           <Switch
+            hitSlop={8}
+            accessibilityState={{ busy: saving, disabled }}
             accessibilityLabel="Actualizaciones de reembolsos"
             disabled={disabled}
             value={"refundUpdates" in settings && settings.refundUpdates === true}

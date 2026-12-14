@@ -234,6 +234,7 @@ export function CodiPayment({
         <TextField>
           <Label>Celular de quien paga</Label>
           <Input
+            accessibilityLabel="Celular de quien paga"
             value={phone}
             onChangeText={(value) => setPhone(value.replaceAll(/\D/g, "").slice(0, 10))}
             placeholder="10 dígitos"

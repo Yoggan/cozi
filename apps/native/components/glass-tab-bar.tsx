@@ -71,7 +71,7 @@ export function GlassTabBar({
         activeBorder: "rgba(0, 0, 0, 0.08)",
         activeIcon: "#09090B",
         activeLabel: "#09090B",
-        inactive: "rgba(9, 9, 11, 0.50)",
+        inactive: "rgba(9, 9, 11, 0.65)",
       };
 
   const visibleRoutes = state.routes.filter((route) => !descriptors[route.key].options.hidden);

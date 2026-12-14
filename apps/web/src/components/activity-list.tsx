@@ -6,8 +6,9 @@ import { useQuery } from "convex/react";
 import { usePaginatedQuery } from "convex-helpers/react";
 import { ArrowDownLeftIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 
-import { Amount, Empty, Loading } from "@/components/cozi";
-import { dateTime, orderLabels, paid } from "@/lib/cozi";
+import { Empty, Loading } from "@/components/cozi";
+import { dateTime, money } from "@/lib/cozi";
+import { personalPaymentText } from "../../../shared/payment-bubble";
 
 export type Direction = "all" | "in" | "out";
 
@@ -60,7 +61,7 @@ export default function ActivityList({ direction }: { direction: Direction }) {
   );
 }
 
-function ActivityRows({
+export function ActivityRows({
   items,
   emptyMessage = "Tus envíos y cobros aparecerán aquí.",
 }: {
@@ -74,34 +75,38 @@ function ActivityRows({
   return (
     <ul className="panel divide-y py-0 sm:py-0">
       {items.map((item) => {
-        const received = item.direction === "in";
-        const Icon = received ? ArrowDownLeftIcon : ArrowUpRightIcon;
+        const payment = personalPaymentText(item);
+        const Icon = item.direction === "in" ? ArrowDownLeftIcon : ArrowUpRightIcon;
 
         return (
           <li key={item.publicId}>
             <Link
               to="/order/$publicId"
               params={{ publicId: item.publicId }}
-              className="list-row rounded-sm"
+              className="list-row rounded-sm max-sm:gap-2"
             >
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <span className="grid size-11 shrink-0 place-items-center rounded-full bg-muted">
                   <Icon aria-hidden="true" className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate font-semibold">
+                  <p className="line-clamp-2 wrap-anywhere font-semibold">
                     {item.counterpartHandle ? `@${item.counterpartHandle}` : item.counterpartName}
                   </p>
-                  <p className="truncate text-sm text-muted-foreground">{item.note}</p>
+                  <p className="line-clamp-2 break-words text-sm text-muted-foreground">
+                    {payment.title}
+                    {item.note && ` · ${item.note}`}
+                  </p>
                   <p className="text-xs text-muted-foreground">{dateTime(item.createdAt)}</p>
                 </div>
               </div>
               <div className="shrink-0 text-right">
-                <Amount
-                  cents={item.amountCents}
-                  className={received && paid(item.status) ? "text-success" : ""}
-                />
-                <p className="text-xs text-muted-foreground">{orderLabels[item.status]}</p>
+                <span
+                  className={`amount whitespace-nowrap max-sm:text-sm ${payment.received ? "text-success" : ""}`}
+                >
+                  {`${payment.sign}${money(item.amountCents)}`}
+                </span>
+                <p className="text-xs text-muted-foreground">{payment.status}</p>
               </div>
             </Link>
           </li>

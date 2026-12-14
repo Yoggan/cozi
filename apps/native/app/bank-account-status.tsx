@@ -160,7 +160,7 @@ export default function BankAccountStatusScreen() {
         className="flex-1 items-center justify-center bg-background"
         style={isImmersive ? { backgroundColor: baseColor } : undefined}
       >
-        <Spinner />
+        <Spinner accessibilityLabel="Cargando estado de la cuenta" />
       </View>
     );
   }
@@ -268,7 +268,7 @@ export default function BankAccountStatusScreen() {
               : isRejected
                 ? "Banxico no pudo activar esta cuenta"
                 : isDisabled
-                  ? "Esta cuenta está deshabilitada"
+                  ? "Esta cuenta está desactivada"
                   : isPending && account.providerStatus === "PENDING"
                     ? "Tu CLABE fue recibida por Pey"
                     : "Banxico está activando tu CLABE en CoDi";
@@ -334,7 +334,7 @@ export default function BankAccountStatusScreen() {
       } else if (result.status === "disabled") {
         toast.show({
           variant: "warning",
-          label: "Esta cuenta está deshabilitada",
+          label: "Esta cuenta está desactivada",
         });
       } else {
         toast.show({
@@ -363,7 +363,7 @@ export default function BankAccountStatusScreen() {
           <Icon name="card-outline" size={22} color={muted} />
         </View>
         <View className="flex-1">
-          <Text className="text-base font-semibold text-foreground">
+          <Text className="text-base font-semibold tabular-nums text-foreground">
             {account.institution ?? (account.accountType === "clabe" ? "CLABE" : "Tarjeta")} ·{" "}
             {account.accountNumberMasked}
           </Text>
@@ -444,14 +444,13 @@ export default function BankAccountStatusScreen() {
         ) : isDisabled ? (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
             {account.errorMessage ??
-              "Esta cuenta está deshabilitada y no puede recibir pagos por CoDi."}
+              "Esta cuenta está desactivada y no puede recibir pagos por CoDi."}
           </Text>
         ) : (
           <Text className={`mt-3 text-sm ${bannerTextClassName}`}>
-            Para recibir pagos por CoDi sin comisiones, Pey registra tu CLABE directamente ante
-            Banxico. Este proceso tarda entre{" "}
-            <Text className="font-semibold">1 y 5 días hábiles</Text>. Después te pediremos pagar
-            $0.01 desde esta CLABE para comprobarla.
+            Para recibir pagos por CoDi, Pey registra tu CLABE directamente ante Banxico. Este
+            proceso tarda entre <Text className="font-semibold">1 y 5 días hábiles</Text>. Después
+            te pediremos pagar $0.01 desde esta CLABE para comprobarla.
           </Text>
         )}
 
@@ -492,7 +491,7 @@ export default function BankAccountStatusScreen() {
               : isRejected
                 ? "La validación no se completó"
                 : isDisabled
-                  ? "Cuenta deshabilitada"
+                  ? "Cuenta desactivada"
                   : providerHint
           }
           state={
@@ -523,7 +522,7 @@ export default function BankAccountStatusScreen() {
                         : isVerified
                           ? "Esta cuenta aún no puede recibir pagos."
                           : isDisabled
-                            ? "No puede recibir pagos mientras esté deshabilitada."
+                            ? "No puede recibir pagos mientras esté desactivada."
                             : anotherIsActive
                               ? "Cuando Banxico apruebe tu CLABE, paga $0.01 desde ella para comprobarla y podrás elegirla como activa."
                               : "Cuando Banxico apruebe tu CLABE, paga $0.01 desde ella para comprobarla y empezar a recibir."
@@ -572,7 +571,12 @@ export default function BankAccountStatusScreen() {
           </Button>
         ) : null}
         {account.canActivate ? (
-          <Button onPress={() => setShowCodeSheet(true)} isDisabled={isActivating}>
+          <Button
+            accessibilityLabel={isActivating ? "Activando cuenta" : "Usar como cuenta activa"}
+            accessibilityState={{ busy: isActivating }}
+            onPress={() => setShowCodeSheet(true)}
+            isDisabled={isActivating}
+          >
             {isActivating ? (
               <Spinner size="sm" color="default" />
             ) : (
@@ -583,6 +587,8 @@ export default function BankAccountStatusScreen() {
         {!isRemoved && !isFrozen && !isOwnershipRejected && !isOwnershipPending ? (
           <Button
             variant={account.canActivate ? "secondary" : "primary"}
+            accessibilityLabel={isRefreshing ? "Verificando estado" : "Verificar estado ahora"}
+            accessibilityState={{ busy: isRefreshing }}
             onPress={handleRefresh}
             isDisabled={isRefreshing}
           >

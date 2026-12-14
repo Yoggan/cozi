@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { stockLabel } from "../../../../../shared/business-orders";
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { Id } from "@cozi/backend/convex/_generated/dataModel";
 import {
@@ -51,16 +52,16 @@ function Catalog() {
                     <div className="min-w-0">
                       <p className="font-bold break-words">{product.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {product.active ? "Visible" : "Oculto"} ·{" "}
-                        {product.stock === null
-                          ? "Sin límite de inventario"
-                          : `${product.stock} disponibles`}
+                        {product.active ? "Visible" : "Oculto"} · {stockLabel(product.stock)}
                       </p>
                     </div>
                     <Amount cents={product.priceCents} className="shrink-0" />
                   </div>
                   <details className="mt-3">
-                    <summary className="cursor-pointer py-2 text-sm font-semibold">
+                    <summary
+                      aria-label={`Editar producto, ${product.name}`}
+                      className="cursor-pointer py-3 text-sm font-semibold"
+                    >
                       Editar producto
                     </summary>
                     <ProductEditor businessId={business._id} product={product} />
@@ -322,6 +323,7 @@ function ProductEditor({
         type="number"
         min={0}
         step={1}
+        announceHint
         hint="Déjalo vacío para vender sin límite de inventario."
       />
       {stockDraft && stockDraft.expected !== currentStock && (

@@ -19,6 +19,7 @@ import {
 import { normalizeHistoryPaginationOpts } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
+import { MIN_ORDER_CENTS } from "./lib/orderAmount";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { coziAuthUserId } from "./lib/refundIdentity";
 import { readOrderRefundWorkflow, readParticipantRefundDetails } from "./lib/refundWorkflow";
@@ -28,7 +29,6 @@ import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 import type { OrderStatus } from "./schema";
 
-const MIN_ORDER_CENTS = 100;
 const MAX_ORDER_CENTS = 10_000_000;
 const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;

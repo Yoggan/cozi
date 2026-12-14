@@ -1,3 +1,4 @@
+import { MIN_P2P_AMOUNT_CENTS } from "@cozi/backend/convex/lib/p2pAmount";
 import { api } from "@cozi/backend/convex/_generated/api";
 import { Icon } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
@@ -24,6 +25,7 @@ import { useProfile } from "@/contexts/profile-context";
 import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { parseAmountToCents } from "@/lib/money";
+import { receivingAccountGuidance } from "../../shared/transfer-guidance";
 import { firstParam } from "@/lib/search-params";
 
 const EXPIRY_OPTIONS = [
@@ -57,6 +59,11 @@ export default function RequestScreen() {
   const bankAccounts = useQuery(api.users.listBankAccounts);
   const ownershipPending = bankAccounts?.find(canCheckOwnership);
 
+  const account = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    Boolean(ownershipPending),
+  );
+
   const [payer, setPayer] = useState(initialHandle?.replace(/^@/, "") ?? "");
   const [amountText, setAmountText] = useState("");
   const [note, setNote] = useState("");
@@ -71,7 +78,10 @@ export default function RequestScreen() {
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const canSubmit =
-    profile.hasReceivingAccount && amountCents !== null && amountCents >= 1000 && !isSubmitting;
+    profile.hasReceivingAccount &&
+    amountCents !== null &&
+    amountCents >= MIN_P2P_AMOUNT_CENTS &&
+    !isSubmitting;
 
   function handlePayerChange(value: string) {
     setPayer(value);
@@ -146,6 +156,10 @@ export default function RequestScreen() {
             {!profile.hasReceivingAccount ? (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`${account.title}. ${account.detail}`}
+                accessibilityHint={
+                  ownershipPending ? "Abre la comprobación de tu cuenta" : "Abre tu perfil"
+                }
                 onPress={() => {
                   if (ownershipPending) {
                     router.push({
@@ -171,10 +185,14 @@ export default function RequestScreen() {
                   opacity: pressed ? 0.82 : 1,
                 })}
               >
-                <Icon name="alert-circle" size={20} color={theme.warningText} />
+                <Icon
+                  name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
+                  size={20}
+                  color={theme.warningText}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
-                    {ownershipPending ? "Falta comprobar tu cuenta" : "Primero vincula tu cuenta"}
+                    {account.title}
                   </Text>
                   <Text
                     style={{
@@ -184,9 +202,7 @@ export default function RequestScreen() {
                       lineHeight: 17,
                     }}
                   >
-                    {ownershipPending
-                      ? "Paga $0.01 desde tu CLABE para comprobarla y recibir pagos."
-                      : "Necesitas una CLABE verificada para recibir pagos."}
+                    {account.detail}
                   </Text>
                 </View>
                 <Icon name="chevron-forward" size={16} color={theme.icon} />
@@ -198,7 +214,7 @@ export default function RequestScreen() {
               autoCorrect={false}
               icon="at"
               label="Para (opcional)"
-              hint={showSuggestions ? undefined : "Déjalo vacío para compartir el link"}
+              hint={showSuggestions ? undefined : "Déjalo vacío para compartir un enlace."}
               onChangeText={handlePayerChange}
               onFocusChange={setHandleFocused}
               placeholder="ej. sergio"
@@ -212,10 +228,16 @@ export default function RequestScreen() {
               />
             ) : null}
 
-            <HeroAmount value={amountText} onChangeText={setAmountText} />
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              kind="request"
+              amountCents={amountCents}
+              minimumCents={MIN_P2P_AMOUNT_CENTS}
+            />
             <QuickAmountPicker
               amountCents={amountCents}
-              onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}
+              onSelect={(amount) => setAmountText(String(amount))}
             />
             <GlassField
               icon="chatbubble-outline"
@@ -246,6 +268,8 @@ export default function RequestScreen() {
                       }}
                       style={({ pressed }) => ({
                         paddingHorizontal: 14,
+                        minHeight: 48,
+                        justifyContent: "center",
                         paddingVertical: 9,
                         borderRadius: 999,
                         backgroundColor: selected ? theme.ctaFill : theme.pillFill,
@@ -293,7 +317,7 @@ export default function RequestScreen() {
                 lineHeight: 18,
               }}
             >
-              Comparte el link por WhatsApp o Instagram. El dinero llega directo a tu cuenta.
+              Comparte el enlace por WhatsApp o Instagram. El dinero llega directo a tu cuenta.
             </Text>
           </View>
         </View>
