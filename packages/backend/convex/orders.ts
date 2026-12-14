@@ -8,7 +8,6 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mockRefundWorkflowEnabled } from "../refundWorkflow/records";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
-import { isPublicObligation } from "./lib/guestCheckout";
 import {
   canTransition,
   isOrderOpen,
@@ -19,16 +18,16 @@ import {
 import { normalizeHistoryPaginationOpts } from "./lib/historyPagination";
 import { HANDLE_PATTERN, makePublicId, normalizeHandle } from "./lib/identifiers";
 import { availableStock } from "./lib/inventory";
+import { MIN_ORDER_CENTS } from "./lib/orderAmount";
 import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { coziAuthUserId } from "./lib/refundIdentity";
 import { readOrderRefundWorkflow, readParticipantRefundDetails } from "./lib/refundWorkflow";
 import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
-import { findActivePayment, findExposedAttempt, findUnresolvedPayment } from "./pey/queries";
+import { findActivePayment, findBlockingPayment, findExposedAttempt } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 import type { OrderStatus } from "./schema";
 
-const MIN_ORDER_CENTS = 100;
 const MAX_ORDER_CENTS = 10_000_000;
 const MAX_ITEMS_PER_ORDER = 50;
 const MAX_ITEM_QUANTITY = 100;
@@ -435,12 +434,9 @@ export const getByPublicId = query({
     const businessSummary = await readOrderBusiness(ctx, order.businessId);
     const counterpart = await resolveOrderCounterpart(ctx, order, viewer.user._id, businessSummary);
 
-    // An attempt that may still settle on a public obligation: never offer to renew or issue
-    // another charge for it, only wait and keep checking with Pey.
-    const unresolved =
-      (isPublicObligation(order) || order.scanPayment) && !isOrderPaid(order.status)
-        ? await findUnresolvedPayment(ctx.db, order._id)
-        : null;
+    // While one blocks a replacement, never offer to renew or issue another charge: only wait
+    // and keep checking with Pey.
+    const unresolved = isOrderPaid(order.status) ? null : await findBlockingPayment(ctx.db, order);
 
     const splits = await ctx.db
       .query("billSplits")

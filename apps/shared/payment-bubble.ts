@@ -1,8 +1,9 @@
-type BubbleOrder = {
+type PersonalPayment = {
   kind: "send" | "request";
-  fromViewer: boolean;
   status: "draft" | "awaiting_payment" | "paid" | "fulfilled" | "cancelled" | "expired";
-};
+  /** The order's CoDi presentation kind, so detail status matches the payment panel. */
+  codi?: "closed" | "confirming" | "charge" | "active";
+} & ({ fromViewer: boolean } | { direction: "in" | "out" });
 
 const titles = {
   send: { mine: "Tu envío", theirs: "Envío para ti" },
@@ -11,25 +12,38 @@ const titles = {
 
 const closedLabels = { fulfilled: "Completado", cancelled: "Cancelado", expired: "Vencido" };
 
-/** Chat bubble title and status for a payment, from the viewer's side. */
-export function paymentBubbleText(order: BubbleOrder) {
-  // A request is received by whoever started it; a send by the other side.
-  const viewerReceives = (order.kind === "request") === order.fromViewer;
-  const title = titles[order.kind][order.fromViewer ? "mine" : "theirs"];
+/** Activity, order details and chat all describe the payment from the viewer's side. */
+export function personalPaymentText(order: PersonalPayment) {
+  const viewerReceives =
+    "direction" in order
+      ? order.direction === "in"
+      : (order.kind === "request") === order.fromViewer;
+
+  const fromViewer = order.kind === "request" ? viewerReceives : !viewerReceives;
+  const title = titles[order.kind][fromViewer ? "mine" : "theirs"];
 
   let status: string;
 
-  if (order.status === "draft" || order.status === "awaiting_payment") {
-    if (!viewerReceives) {
-      status = "Por pagar";
-    } else {
-      status = order.kind === "request" ? "Esperando pago" : "Pendiente";
-    }
+  if (
+    order.status === "awaiting_payment" ||
+    order.codi === "active" ||
+    order.codi === "confirming"
+  ) {
+    status = "Pago pendiente";
+  } else if (order.status === "draft") {
+    status = viewerReceives
+      ? order.kind === "request"
+        ? "Esperando pago"
+        : "Pendiente"
+      : "Por pagar";
   } else if (order.status === "paid") {
     status = viewerReceives ? "Recibido" : "Pagado";
   } else {
     status = closedLabels[order.status];
   }
 
-  return { title, status, viewerReceives };
+  const settled = order.status === "paid" || order.status === "fulfilled";
+  const received = settled && viewerReceives;
+
+  return { title, status, received, sign: received ? "+" : "" };
 }

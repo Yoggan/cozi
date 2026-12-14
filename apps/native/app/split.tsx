@@ -1,3 +1,4 @@
+import { MIN_SHARE_CENTS } from "@cozi/backend/convex/lib/equalShares";
 import { api } from "@cozi/backend/convex/_generated/api";
 import type { BillSplitStatus } from "@cozi/backend/convex/schema";
 import { Icon } from "@/components/icon";
@@ -21,8 +22,11 @@ import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
 import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
+import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { centsFromInput } from "../../shared/amount";
+
+import { receivingAccountGuidance, splitGuidance } from "../../shared/transfer-guidance";
 
 const SPLIT_STATUS_LABELS: Record<BillSplitStatus, string> = {
   open: "Abierta",
@@ -30,8 +34,6 @@ const SPLIT_STATUS_LABELS: Record<BillSplitStatus, string> = {
   settled: "Liquidada",
   cancelled: "Cancelada",
 };
-
-const MIN_SHARE_CENTS = 1000;
 
 type DraftParticipant = {
   handle: string;
@@ -71,6 +73,11 @@ export default function SplitScreen() {
 
   const bankAccounts = useQuery(api.users.listBankAccounts);
   const ownershipPending = bankAccounts?.find(canCheckOwnership);
+
+  const accountGuidance = receivingAccountGuidance(
+    profile.hasPendingBankAccount,
+    Boolean(ownershipPending),
+  );
 
   const sharedSplit = shared?.split;
   const guestPaymentsAvailable = shared?.guestPaymentsAvailable === true;
@@ -138,9 +145,7 @@ export default function SplitScreen() {
       return;
     }
 
-    const customAmounts = participants.map((participant) =>
-      parseAmountToCents(participant.amountText),
-    );
+    const customAmounts = participants.map((participant) => centsFromInput(participant.amountText));
 
     if (mode === "custom") {
       if (customAmounts.some((amount) => amount === null || amount < MIN_SHARE_CENTS)) {
@@ -168,9 +173,7 @@ export default function SplitScreen() {
         participants: participants.map((participant) => ({
           handle: participant.handle,
           amountCents:
-            mode === "custom"
-              ? (parseAmountToCents(participant.amountText) ?? undefined)
-              : undefined,
+            mode === "custom" ? (centsFromInput(participant.amountText) ?? undefined) : undefined,
         })),
         note: note.trim() || undefined,
       });
@@ -223,7 +226,13 @@ export default function SplitScreen() {
         className="flex-1 items-center justify-center"
         style={{ backgroundColor: theme.isImmersive ? theme.baseColor : theme.background }}
       >
-        <Text style={{ color: theme.textMuted, fontSize: 14 }}>Cargando cuenta...</Text>
+        <Text
+          accessibilityRole="progressbar"
+          accessibilityState={{ busy: true }}
+          style={{ color: theme.textMuted, fontSize: 14 }}
+        >
+          Cargando cuenta…
+        </Text>
       </View>
     );
   }
@@ -250,9 +259,7 @@ export default function SplitScreen() {
   const equalDivisor = participants.length + (includeCreator ? 1 : 0);
   const equalShare = equalDivisor > 0 ? Math.floor(order.totalCents / equalDivisor) : 0;
 
-  const customAmounts = participants.map((participant) =>
-    parseAmountToCents(participant.amountText),
-  );
+  const customAmounts = participants.map((participant) => centsFromInput(participant.amountText));
 
   const customValid =
     mode === "equal" ||
@@ -300,7 +307,14 @@ export default function SplitScreen() {
               <Text style={{ color: theme.text, fontSize: 17, fontWeight: "600" }}>
                 {sourceLabel}
               </Text>
-              <Text style={{ color: theme.text, fontSize: 30, fontWeight: "700" }}>
+              <Text
+                style={{
+                  color: theme.text,
+                  fontSize: 30,
+                  fontWeight: "700",
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
                 {formatMxn(order.totalCents)}
               </Text>
               {order.business?.handle ? (
@@ -313,6 +327,10 @@ export default function SplitScreen() {
             {!profile.hasReceivingAccount ? (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`${accountGuidance.title}. ${accountGuidance.detail}`}
+                accessibilityHint={
+                  ownershipPending ? "Abre la comprobación de tu cuenta" : "Abre tu perfil"
+                }
                 onPress={() => {
                   if (ownershipPending) {
                     router.push({
@@ -338,15 +356,17 @@ export default function SplitScreen() {
                   opacity: pressed ? 0.82 : 1,
                 })}
               >
-                <Icon name="alert-circle" size={20} color={theme.warningText} />
+                <Icon
+                  name={profile.hasPendingBankAccount ? "time-outline" : "alert-circle"}
+                  size={20}
+                  color={theme.warningText}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
-                    {ownershipPending ? "Falta comprobar tu cuenta" : "Primero vincula tu cuenta"}
+                    {accountGuidance.title}
                   </Text>
                   <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
-                    {ownershipPending
-                      ? "Paga $0.01 desde tu CLABE para comprobarla y cobrar tu parte."
-                      : "Necesitas una CLABE verificada para cobrar tu parte."}
+                    {accountGuidance.detail}
                   </Text>
                 </View>
                 <Icon name="chevron-forward" size={16} color={theme.icon} />
@@ -362,6 +382,7 @@ export default function SplitScreen() {
               <View className="flex-row gap-2">
                 <Button
                   className="flex-1"
+                  accessibilityState={{ selected: showLinkForm }}
                   variant={showLinkForm ? "primary" : "secondary"}
                   onPress={() => setShareByLink(true)}
                 >
@@ -369,6 +390,7 @@ export default function SplitScreen() {
                 </Button>
                 <Button
                   className="flex-1"
+                  accessibilityState={{ selected: !showLinkForm }}
                   variant={showLinkForm ? "secondary" : "primary"}
                   onPress={() => setShareByLink(false)}
                 >
@@ -378,7 +400,13 @@ export default function SplitScreen() {
             ) : null}
             {split === undefined || shared === undefined ? (
               <View style={[cardStyle, { alignItems: "center", paddingVertical: 28 }]}>
-                <Text style={{ color: theme.textMuted, fontSize: 13 }}>Cargando división...</Text>
+                <Text
+                  accessibilityRole="progressbar"
+                  accessibilityState={{ busy: true }}
+                  style={{ color: theme.textMuted, fontSize: 13 }}
+                >
+                  Cargando división…
+                </Text>
               </View>
             ) : order.billSplitId || order.splitRole ? (
               <View style={[cardStyle, { padding: 18, gap: 6 }]}>
@@ -473,7 +501,7 @@ export default function SplitScreen() {
                           </Text>
                         ) : (
                           <Pressable
-                            accessibilityLabel={`Cobrar ${formatMxn(share.amountCents)} por CoDi`}
+                            accessibilityLabel={`Cobrar ${formatMxn(share.amountCents)} a ${share.handle ? `@${share.handle}` : share.displayName} por CoDi`}
                             accessibilityRole="button"
                             onPress={() =>
                               router.push({
@@ -486,6 +514,7 @@ export default function SplitScreen() {
                               alignItems: "center",
                               gap: 6,
                               paddingHorizontal: 12,
+                              minHeight: 48,
                               paddingVertical: 7,
                               borderRadius: 999,
                               backgroundColor: theme.pillFill,
@@ -547,6 +576,8 @@ export default function SplitScreen() {
                           onPress={() => setMode(option)}
                           style={{
                             flex: 1,
+                            minHeight: 48,
+                            justifyContent: "center",
                             alignItems: "center",
                             paddingVertical: 10,
                             borderRadius: 12,
@@ -616,7 +647,7 @@ export default function SplitScreen() {
                 {participants.length > 0 ? (
                   <View style={[cardStyle, { overflow: "hidden" }]}>
                     {participants.map((participant, index) => {
-                      const amount = parseAmountToCents(participant.amountText);
+                      const amount = centsFromInput(participant.amountText);
 
                       return (
                         <View
@@ -669,7 +700,13 @@ export default function SplitScreen() {
                                 }
                                 placeholder="0.00"
                                 placeholderTextColor={theme.placeholder}
-                                style={{ flex: 1, color: theme.text, fontSize: 13, padding: 0 }}
+                                style={{
+                                  flex: 1,
+                                  color: theme.text,
+                                  fontSize: 15,
+                                  fontVariant: ["tabular-nums"],
+                                  padding: 0,
+                                }}
                                 value={participant.amountText}
                               />
                             </View>
@@ -677,7 +714,7 @@ export default function SplitScreen() {
                           <Pressable
                             accessibilityLabel={`Quitar a @${participant.handle}`}
                             accessibilityRole="button"
-                            hitSlop={8}
+                            hitSlop={14}
                             onPress={() => removeParticipant(participant.handle)}
                             style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
                           >
@@ -706,6 +743,7 @@ export default function SplitScreen() {
                     onPress={handleCreate}
                   />
                   <Text
+                    accessibilityLiveRegion="polite"
                     style={{
                       marginTop: 14,
                       textAlign: "center",
@@ -714,7 +752,11 @@ export default function SplitScreen() {
                       lineHeight: 18,
                     }}
                   >
-                    Cada persona recibe un cobro P2P para pagar directo a tu cuenta.
+                    {splitGuidance(
+                      participants.length,
+                      customValid && equalValid,
+                      formatMxn(MIN_SHARE_CENTS),
+                    )}
                   </Text>
                 </View>
               </>

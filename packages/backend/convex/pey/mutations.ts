@@ -49,7 +49,7 @@ import {
 import type { PaymentStatus, SettlementExceptionKind } from "../schema";
 import {
   findActivePayment,
-  findUnresolvedPayment,
+  findBlockingPayment,
   UNPUBLISHED_PAYMENT_MS,
   UNPUBLISHED_PUSH_PAYMENT_MS,
 } from "./queries";
@@ -132,7 +132,12 @@ async function settlePayment(
 
   if (status === "processing") {
     if (canTransition(PAYMENT_TRANSITIONS, payment.status, status)) {
-      await ctx.db.patch("payments", payment._id, { status, updatedAt: Date.now() });
+      // New activity restarts the checks, so a Payment once handed to support blocks again.
+      await ctx.db.patch("payments", payment._id, {
+        ...clearReconciliation,
+        status,
+        updatedAt: Date.now(),
+      });
     }
 
     return {};
@@ -552,7 +557,7 @@ export const beginPayment = internalMutation({
     if (args.requireOpenDeadline && deadline > 0 && deadline <= now) {
       // Never send anyone to ask for a new link while an earlier attempt may still settle.
       throw new ConvexError(
-        isPublicObligation(order) && (await findUnresolvedPayment(ctx.db, args.orderId, now))
+        (await findBlockingPayment(ctx.db, order, now))
           ? UNRESOLVED_ATTEMPT_MESSAGE
           : "Este cobro venció. Pide un enlace nuevo.",
       );
@@ -567,16 +572,9 @@ export const beginPayment = internalMutation({
       return { existing: true, payment: byAttempt };
     }
 
-    let active = await findActivePayment(ctx.db, args.orderId, now);
+    const active = await findActivePayment(ctx.db, args.orderId, now);
 
-    // Ya no hay enlaces de pago (ADR 0003): uno pendiente se cierra para cobrar por CoDi.
-    // Si aun así lo pagan, settlePayment lo concilia como pago tardío.
-    if (active?.method === "payment_link") {
-      await settlePayment(ctx, active, "expired");
-      active = null;
-    }
-
-    if (active) {
+    if (active && active.method !== "payment_link") {
       if (args.orderExpiresAt !== undefined) {
         await writeOrderExpiry(ctx, args.orderId, args.orderExpiresAt);
       }
@@ -584,13 +582,19 @@ export const beginPayment = internalMutation({
       return { existing: true, payment: active };
     }
 
-    // One payable attempt per public obligation, whoever asks (guest or owner). An older
-    // attempt that may still settle blocks a replacement; a lapsed timer cannot release it.
-    if (isPublicObligation(order)) {
-      if (await findUnresolvedPayment(ctx.db, args.orderId, now)) {
-        throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
-      }
+    // Whoever asks (guest or owner), an older attempt that may still settle blocks a
+    // replacement; a lapsed timer cannot release it.
+    if (await findBlockingPayment(ctx.db, order, now)) {
+      throw new ConvexError(UNRESOLVED_ATTEMPT_MESSAGE);
+    }
 
+    // Ya no hay enlaces de pago (ADR 0003): uno pendiente se cierra para cobrar por CoDi.
+    // Si aun así lo pagan, settlePayment lo concilia como pago tardío.
+    if (active) {
+      await settlePayment(ctx, active, "expired");
+    }
+
+    if (isPublicObligation(order)) {
       await closeUnpublishedAttempts(ctx, args.orderId);
     }
 

@@ -83,3 +83,61 @@
 .switch:checked::after {
   transform: translateX(1.25rem);
 }
+
+/* Keep keyboard focus clear of the fixed navigation on signed-in customer pages. */
+html:has([data-customer]) {
+  scroll-padding-top: 5.25rem;
+}
+
+@media (width < 40rem) {
+  html:has([data-customer]):has([data-tabbar]) {
+    scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+
+[data-customer] :is(button, summary, [data-slot="button"]) {
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+}
+
+[data-customer] [data-slot="button"] {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+[data-customer] :is(.page, .page-narrow, .panel, .menu-row, .list-row) {
+  overflow-wrap: anywhere;
+}
+
+[data-customer] input[type="date"]:focus-within,
+[data-customer] :focus-visible:not(.sr-only),
+body:has([data-customer]) header :focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+[data-customer] :is(.menu-row, .list-row):focus-visible {
+  outline-offset: -3px;
+}
+
+[data-customer] :is(button, input, select, textarea):disabled {
+  opacity: 0.68;
+}
+
+@media (pointer: coarse) {
+  [data-customer]
+    :is(
+      button,
+      summary,
+      [data-slot="button"],
+      .field-control,
+      [data-slot="input"],
+      label:has(.switch)
+    ) {
+    min-block-size: 3rem;
+  }
+
+  [data-customer] button {
+    min-inline-size: 3rem;
+  }
+}

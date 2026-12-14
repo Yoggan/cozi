@@ -1,4 +1,5 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { handleGuidance } from "../../shared/identity";
 import { HANDLE_PATTERN } from "@cozi/backend/convex/lib/identifiers";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -24,7 +25,8 @@ export function ChooseHandle() {
   const [saving, setSaving] = useState(false);
   const input = draft ?? reservedHandle ?? "";
   const handle = input.trim().replace(/^@/, "").toLowerCase();
-  const canSave = reservedHandle !== undefined && HANDLE_PATTERN.test(handle) && !saving;
+  const valid = HANDLE_PATTERN.test(handle);
+  const canSave = reservedHandle !== undefined && valid && !saving;
   const textPrimary = isImmersive ? { color: "#FFFFFF" } : undefined;
   const textSecondary = isImmersive ? { color: "rgba(255,255,255,0.70)" } : undefined;
 
@@ -72,7 +74,11 @@ export function ChooseHandle() {
           <GlassField
             autoCapitalize="none"
             autoCorrect={false}
-            hint="Usa de 3 a 20 letras, números o guiones bajos."
+            hint={
+              reservedHandle === undefined
+                ? "Buscando tu @handle reservado…"
+                : handleGuidance(handle, valid)
+            }
             icon="at"
             label="Tu @handle"
             onChangeText={(value) => {

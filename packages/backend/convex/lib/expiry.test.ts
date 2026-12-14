@@ -4,6 +4,7 @@ import {
   DEFAULT_EXPIRY_MINUTES,
   effectiveOrderStatus,
   expiryFromMinutes,
+  expiryOptions,
   MAX_EXPIRY_MINUTES,
   NEVER_EXPIRES,
   orderDeadline,
@@ -27,6 +28,16 @@ describe("expiryFromMinutes", () => {
   test("rejects durations outside the supported range", () => {
     expect(() => expiryFromMinutes(4, now)).toThrow();
     expect(() => expiryFromMinutes(MAX_EXPIRY_MINUTES + 1, now)).toThrow();
+  });
+});
+
+describe("expiryOptions", () => {
+  test("offers only durations a cobro accepts, the default among them", () => {
+    for (const { minutes } of expiryOptions) {
+      expect(() => expiryFromMinutes(minutes, 1_000_000)).not.toThrow();
+    }
+
+    expect(expiryOptions.map(({ minutes }) => minutes)).toContain(DEFAULT_EXPIRY_MINUTES);
   });
 });
 

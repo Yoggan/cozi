@@ -2,17 +2,18 @@ import { Icon } from "@/components/icon";
 import { ImpactFeedbackStyle, impactAsync } from "expo-haptics";
 import { Platform, Pressable } from "react-native";
 import Animated, { FadeOut, ZoomIn } from "react-native-reanimated";
-import { withUniwind } from "uniwind";
+import { useThemeColor } from "heroui-native";
 
 import { useAppTheme } from "@/contexts/app-theme-context";
 
-const StyledIcon = withUniwind(Icon);
-
 export function ThemeToggle() {
   const { toggleTheme, isLight } = useAppTheme();
+  const color = useThemeColor("foreground");
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={isLight ? "Cambiar a modo oscuro" : "Cambiar a modo claro"}
       onPress={() => {
         if (Platform.OS === "ios") {
           void impactAsync(ImpactFeedbackStyle.Light);
@@ -20,15 +21,15 @@ export function ThemeToggle() {
 
         toggleTheme();
       }}
-      className="px-2.5"
+      className="size-12 items-center justify-center"
     >
       {isLight ? (
         <Animated.View key="moon" entering={ZoomIn} exiting={FadeOut}>
-          <StyledIcon name="moon" size={20} colorClassName="accent-foreground" />
+          <Icon name="moon" size={20} color={color} />
         </Animated.View>
       ) : (
         <Animated.View key="sun" entering={ZoomIn} exiting={FadeOut}>
-          <StyledIcon name="sunny" size={20} colorClassName="accent-foreground" />
+          <Icon name="sunny" size={20} color={color} />
         </Animated.View>
       )}
     </Pressable>

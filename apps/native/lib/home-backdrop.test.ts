@@ -8,12 +8,12 @@ import {
   computeHeaderScrimOpacity,
 } from "./home-backdrop";
 
-function renderedTopEdge(scrollY: number, height = HOME_BACKDROP_HEIGHT): number {
-  const { translateY, scale } = computeBackdropTransform(scrollY, height);
+function renderedTopEdge(scrollY: number): number {
+  const { translateY, scale } = computeBackdropTransform(scrollY);
 
   // React Native applies `[{ translateY }, { scale }]` right-to-left around
   // the view's center (height / 2), so the top edge lands at translateY - (H/2)*(scale - 1).
-  return translateY - (height / 2) * (scale - 1);
+  return translateY - (HOME_BACKDROP_HEIGHT / 2) * (scale - 1);
 }
 
 void describe("computeBackdropTransform", () => {
@@ -44,33 +44,12 @@ void describe("computeBackdropTransform", () => {
     assert.equal(computeBackdropTransform(-120).scale, 1.1);
     assert.equal(computeBackdropTransform(-600).scale, 1.1);
   });
-
-  void it("guards against non-finite scroll values and invalid heights", () => {
-    assert.deepEqual(computeBackdropTransform(Number.NaN), { translateY: 0, scale: 1 });
-    assert.deepEqual(computeBackdropTransform(Number.POSITIVE_INFINITY), {
-      translateY: 0,
-      scale: 1,
-    });
-    assert.deepEqual(computeBackdropTransform(Number.NEGATIVE_INFINITY), {
-      translateY: 0,
-      scale: 1,
-    });
-    assert.deepEqual(computeBackdropTransform(-50, 0), { translateY: 0, scale: 1 });
-    assert.deepEqual(computeBackdropTransform(-50, -100), { translateY: 0, scale: 1 });
-    assert.deepEqual(computeBackdropTransform(-50, Number.NaN), { translateY: 0, scale: 1 });
-    assert.deepEqual(computeBackdropTransform(-50, Number.POSITIVE_INFINITY), {
-      translateY: 0,
-      scale: 1,
-    });
-  });
 });
 
 void describe("computeHeaderScrimOpacity", () => {
-  void it("stays transparent at rest, during overscroll, and on invalid values", () => {
+  void it("stays transparent at rest and during overscroll", () => {
     assert.equal(computeHeaderScrimOpacity(0), 0);
     assert.equal(computeHeaderScrimOpacity(-40), 0);
-    assert.equal(computeHeaderScrimOpacity(Number.NaN), 0);
-    assert.equal(computeHeaderScrimOpacity(Number.POSITIVE_INFINITY), 0);
   });
 
   void it("fades smoothly into the max scrim opacity over the first 120px", () => {

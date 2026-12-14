@@ -86,7 +86,7 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
                 className={`panel space-y-3 ${account.isActive ? "ring-2 ring-success" : ""}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0 break-words">
                     <p className="font-bold tabular-nums">
                       {account.institution ??
                         (account.accountType === "clabe" ? "CLABE" : "Tarjeta")}{" "}
@@ -203,6 +203,8 @@ export default function BankAccounts({ businessId }: { businessId?: Id<"business
           name="accountNumber"
           required
           label="CLABE de 18 dígitos"
+          announceHint
+          hint="Escribe los 18 dígitos seguidos, sin espacios."
           inputMode="numeric"
           autoComplete="off"
           pattern="[0-9]{18}"

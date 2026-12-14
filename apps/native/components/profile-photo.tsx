@@ -60,6 +60,7 @@ export function ProfilePhoto({
 
   return (
     <Pressable
+      accessibilityRole="button"
       accessibilityLabel="Cambiar foto de perfil"
       hitSlop={8}
       onPress={onPress}

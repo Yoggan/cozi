@@ -7,8 +7,10 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { Amount, Empty, Field, Form, field } from "@/components/cozi";
-import { centsFromInput } from "@/lib/cozi";
+import { centsFromInput } from "../../../shared/amount";
 import { quantityLimit } from "@/lib/storefront-cart";
+
+import { counterOrderGuidance, isSoldOut } from "../../../shared/business-orders";
 
 export type CatalogProduct = {
   _id: Id<"products">;
@@ -60,12 +62,12 @@ export function CatalogList({
                 {product.category && (
                   <p className="text-sm break-words text-muted-foreground">{product.category}</p>
                 )}
-                {product.stock === 0 && <p className="text-sm text-warning">Agotado</p>}
+                {isSoldOut(product.stock) && <p className="text-sm text-warning">Agotado</p>}
               </div>
             </div>
             <div className="grid justify-items-end gap-2">
               <Amount cents={product.priceCents} />
-              {onQuantity && product.stock !== 0 && (
+              {onQuantity && !isSoldOut(product.stock) && (
                 <input
                   aria-label={`Cantidad de ${product.name}`}
                   className="field-control w-20 tabular-nums"
@@ -92,6 +94,7 @@ export function OrderCartForm({
   onQuantity,
   subtotal,
   tipsEnabled,
+  sellerItemCount,
   showDetails = true,
   submit,
   submitDisabled = false,
@@ -103,6 +106,7 @@ export function OrderCartForm({
   onQuantity: (id: Id<"products">, value: number) => void;
   subtotal: number;
   tipsEnabled: boolean;
+  sellerItemCount?: number;
   showDetails?: boolean;
   submit: string;
   submitDisabled?: boolean;
@@ -142,6 +146,11 @@ export function OrderCartForm({
       <p className="flex items-baseline justify-between gap-2 border-t pt-4 font-bold">
         Total <Amount cents={subtotal + (tipCents ?? 0)} className="text-xl" />
       </p>
+      {sellerItemCount !== undefined && (
+        <p role="status" className="text-sm text-muted-foreground empty:hidden">
+          {counterOrderGuidance(sellerItemCount, subtotal, tipCents)}
+        </p>
+      )}
     </Form>
   );
 }
@@ -178,6 +187,7 @@ export default function OrderCart({
       }}
       subtotal={subtotal}
       tipsEnabled={tipsEnabled}
+      sellerItemCount={selected.length}
       submit="Crear pedido"
       onSubmit={async ({ data, tipCents }) => {
         if (!selected.length) {

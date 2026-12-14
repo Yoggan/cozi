@@ -12,6 +12,8 @@ import { copyIcon, copyLightIcon, shareIcon, shareLightIcon } from "@/lib/svg-xm
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 import { COZI_LIGHT_COLORS } from "@/lib/themes";
 
+import { profileCodeHint } from "../../shared/transfer-guidance";
+
 const FONTS = { PlusJakartaSansMedium: mediumFont, PlusJakartaSansSemiBold: semiboldFont };
 const QUIET_ZONE = 4;
 
@@ -65,7 +67,15 @@ function encodeProfileQr(url: string) {
   return { path: path.join(""), viewBox: `0 0 ${size} ${size}`, logoTransform };
 }
 
-export function ProfileCodeCard({ handle, canReceive }: { handle: string; canReceive: boolean }) {
+export function ProfileCodeCard({
+  handle,
+  canReceive,
+  pending,
+}: {
+  handle: string;
+  canReceive: boolean;
+  pending?: boolean;
+}) {
   const palette = useCoziGlassPalette();
   const { toast } = useToast();
   const [fontsLoaded] = useFonts(FONTS);
@@ -129,9 +139,7 @@ export function ProfileCodeCard({ handle, canReceive }: { handle: string; canRec
           fontFamily: fontsLoaded ? "PlusJakartaSansMedium" : undefined,
         }}
       >
-        {canReceive
-          ? "Muéstralo para que te paguen desde Cozi."
-          : "Vincula una cuenta para recibir pagos con este código."}
+        {profileCodeHint(canReceive, pending)}
       </Text>
       <View className="w-full flex-row flex-wrap gap-3">
         <Button

@@ -1,12 +1,13 @@
 import { api } from "@cozi/backend/convex/_generated/api";
+import { MIN_P2P_AMOUNT_CENTS, p2pAmountProblem } from "@cozi/backend/convex/lib/p2pAmount";
 import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useToast } from "heroui-native";
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Pressable, Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -21,8 +22,8 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { getErrorMessage } from "@/lib/errors";
-import { formatMxn, parseAmountToCents } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
+import { INVALID_AMOUNT, centsFromInput } from "../../shared/amount";
 
 type RecipientLookup = {
   displayName: string;
@@ -74,6 +75,10 @@ function getRecipientStatus(
 function RecipientBadge({ status }: { status: RecipientStatus }) {
   const theme = usePaymentTheme();
 
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibilityWithOptions(status.label, { queue: true });
+  }, [status.label]);
+
   const palette = {
     success: { fill: theme.successFill, border: theme.successBorder, text: theme.successText },
     warning: { fill: theme.warningFill, border: theme.warningBorder, text: theme.warningText },
@@ -96,7 +101,16 @@ function RecipientBadge({ status }: { status: RecipientStatus }) {
       }}
     >
       <Icon name={status.icon} size={13} color={palette.text} />
-      <Text style={{ color: palette.text, fontSize: 12, fontWeight: "600", letterSpacing: 0.1 }}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={{
+          flexShrink: 1,
+          color: palette.text,
+          fontSize: 13,
+          fontWeight: "600",
+          letterSpacing: 0.1,
+        }}
+      >
         {status.label}
       </Text>
     </View>
@@ -113,7 +127,10 @@ export default function SendScreen() {
   const createTransfer = useMutation(api.p2p.createTransfer);
   const saveContact = useMutation(api.contacts.save);
   const contactData = useQuery(api.contacts.suggestions);
-  const contacts = contactData ? [...contactData.saved, ...contactData.recent] : [];
+
+  const contacts = contactData
+    ? [...contactData.saved, ...contactData.recent].filter((contact) => contact.canSend)
+    : [];
 
   const [recipient, setRecipient] = useState(initialHandle?.replace(/^@/, "") ?? "");
   const [amountText, setAmountText] = useState("");
@@ -123,7 +140,7 @@ export default function SendScreen() {
   const [handleFocused, setHandleFocused] = useState(false);
   const [suppressSuggestions, setSuppressSuggestions] = useState(false);
 
-  const amountCents = parseAmountToCents(amountText);
+  const amountCents = centsFromInput(amountText);
   const cleanRecipient = recipient.replace(/^@/, "").replaceAll(/\s/g, "").toLowerCase();
 
   const recipientLookup = useQuery(
@@ -136,18 +153,17 @@ export default function SendScreen() {
   const showSuggestions = handleFocused && !suppressSuggestions && contacts.length > 0;
 
   const recipientEligible = recipientLookup?.canReceive === true && !recipientLookup.isSelf;
-  const minimumCents = recipientLookup?.sendMinimumCents ?? 1000;
-  const amountBelowMinimum = amountCents !== null && amountCents < minimumCents;
-  const invalidAmount = amountText.trim() !== "" && amountCents === null;
+  const minimumCents = recipientLookup?.sendMinimumCents ?? MIN_P2P_AMOUNT_CENTS;
+  let amountError: string | null = null;
 
-  const amountHint = invalidAmount
-    ? "Ingresa un monto válido, por ejemplo 10.50."
-    : amountBelowMinimum
-      ? `Ingresa al menos ${formatMxn(minimumCents)} MXN para continuar.`
-      : `Envío mínimo: ${formatMxn(minimumCents)} MXN`;
+  if (amountCents !== null) {
+    amountError = p2pAmountProblem(amountCents, minimumCents);
+  } else if (amountText.trim()) {
+    amountError = INVALID_AMOUNT;
+  }
 
   const canSubmit =
-    recipientEligible && amountCents !== null && !amountBelowMinimum && !isSubmitting;
+    recipientEligible && amountCents !== null && amountError === null && !isSubmitting;
 
   function handleRecipientChange(value: string) {
     setRecipient(value);
@@ -244,7 +260,7 @@ export default function SendScreen() {
                 autoCorrect={false}
                 icon="at"
                 label="Para"
-                hint={status || showSuggestions ? undefined : "Ejemplo: @sergio"}
+                hint={status ? undefined : "Ejemplo: @sergio"}
                 onChangeText={handleRecipientChange}
                 onFocusChange={setHandleFocused}
                 placeholder="ej. sergio"
@@ -283,8 +299,9 @@ export default function SendScreen() {
                     </View>
                   ) : recipientLookup && !recipientLookup.isSelf ? (
                     <Pressable
-                      accessibilityLabel="Guardar contacto"
                       accessibilityRole="button"
+                      accessibilityState={{ busy: isSavingContact, disabled: isSavingContact }}
+                      accessibilityLabel="Guardar contacto"
                       disabled={isSavingContact}
                       onPress={handleSaveContact}
                       style={({ pressed }) => ({
@@ -302,7 +319,7 @@ export default function SendScreen() {
                     >
                       <Icon name="bookmark-outline" size={13} color={theme.textMuted} />
                       <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600" }}>
-                        {isSavingContact ? "Guardando..." : "Guardar"}
+                        {isSavingContact ? "Guardando…" : "Guardar"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -310,22 +327,17 @@ export default function SendScreen() {
               ) : null}
             </View>
 
-            <HeroAmount value={amountText} onChangeText={setAmountText} />
-            {recipientEligible ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={{
-                  color: invalidAmount || amountBelowMinimum ? theme.dangerText : theme.caption,
-                  textAlign: "center",
-                  fontSize: 13,
-                }}
-              >
-                {amountHint}
-              </Text>
-            ) : null}
+            <HeroAmount
+              value={amountText}
+              onChangeText={setAmountText}
+              kind="send"
+              amountCents={amountCents}
+              minimumCents={recipientEligible ? minimumCents : undefined}
+              problem={amountError}
+            />
             <QuickAmountPicker
               amountCents={amountCents}
-              onSelect={(amount) => setAmountText(amount.toLocaleString("es-MX"))}
+              onSelect={(amount) => setAmountText(String(amount))}
             />
             <GlassField
               icon="chatbubble-outline"
@@ -355,9 +367,9 @@ export default function SendScreen() {
             >
               {recipientLookup && !recipientLookup.isSelf
                 ? recipientLookup.canReceive
-                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta, sin comisiones.`
-                  : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi, sin comisiones."
-                : "Pagos directos por CoDi, sin comisiones."}
+                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta.`
+                  : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi."
+                : "Pagos directos por CoDi."}
             </Text>
           </View>
         </View>

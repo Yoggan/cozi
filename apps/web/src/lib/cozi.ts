@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import type { buyerOrderLabels } from "../../../shared/business-orders";
 
 const pesos = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 const dates = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
@@ -11,18 +12,6 @@ export function dateTime(timestamp: number) {
   return dates.format(timestamp);
 }
 
-export function centsFromInput(input: string) {
-  const value = input.trim().replace(",", ".");
-
-  if (!/^\d+(\.\d{0,2})?$/.test(value)) {
-    return null;
-  }
-
-  const cents = Math.round(Number(value) * 100);
-
-  return Number.isSafeInteger(cents) ? cents : null;
-}
-
 export function errorMessage(error: unknown, fallback: string) {
   if (error instanceof ConvexError && typeof error.data === "string") {
     return error.data;
@@ -31,20 +20,11 @@ export function errorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-export const orderLabels = {
-  draft: "Por pagar",
-  awaiting_payment: "Pendiente de pago",
-  paid: "Pagado",
-  fulfilled: "Entregado",
-  cancelled: "Cancelado",
-  expired: "Vencido",
-};
-
-export function paid(status: keyof typeof orderLabels) {
+export function paid(status: keyof typeof buyerOrderLabels) {
   return status === "paid" || status === "fulfilled";
 }
 
-export function payable(status: keyof typeof orderLabels) {
+export function payable(status: keyof typeof buyerOrderLabels) {
   return status === "draft" || status === "awaiting_payment";
 }
 

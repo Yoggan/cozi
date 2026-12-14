@@ -11,20 +11,36 @@ export function sendMinimumCents(senderAuthId: string, recipientId: Id<"users">)
     : MIN_P2P_AMOUNT_CENTS;
 }
 
-export function validateP2pAmount(
+function minimumLabel(minimumCents: number): string {
+  return minimumCents === 1 ? "$0.01" : "$10";
+}
+
+export function p2pAmountRange(minimumCents = MIN_P2P_AMOUNT_CENTS): string {
+  return `Entre ${minimumLabel(minimumCents)} y $20,000 MXN`;
+}
+
+/** The limit an amount breaks, in Spanish, or null when it is allowed. */
+export function p2pAmountProblem(
   amountCents: number,
   minimumCents = MIN_P2P_AMOUNT_CENTS,
-): number {
-  const normalized = Math.round(amountCents);
-
-  if (!Number.isInteger(normalized) || normalized < minimumCents) {
-    const minimum = minimumCents === 1 ? "$0.01" : "$10";
-
-    throw new ConvexError(`El monto mínimo es de ${minimum} MXN`);
+): string | null {
+  if (!Number.isInteger(amountCents) || amountCents < minimumCents) {
+    return `El monto mínimo es de ${minimumLabel(minimumCents)} MXN`;
   }
 
-  if (normalized > MAX_P2P_AMOUNT_CENTS) {
-    throw new ConvexError("El monto máximo es de $20,000 MXN");
+  if (amountCents > MAX_P2P_AMOUNT_CENTS) {
+    return "El monto máximo es de $20,000 MXN";
+  }
+
+  return null;
+}
+
+export function validateP2pAmount(amountCents: number, minimumCents?: number): number {
+  const normalized = Math.round(amountCents);
+  const problem = p2pAmountProblem(normalized, minimumCents);
+
+  if (problem) {
+    throw new ConvexError(problem);
   }
 
   return normalized;

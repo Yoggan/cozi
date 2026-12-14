@@ -40,6 +40,7 @@ import type * as lib_inventory from "../lib/inventory.js";
 import type * as lib_merchantQr from "../lib/merchantQr.js";
 import type * as lib_messageModeration from "../lib/messageModeration.js";
 import type * as lib_messageUnread from "../lib/messageUnread.js";
+import type * as lib_orderAmount from "../lib/orderAmount.js";
 import type * as lib_orderParties from "../lib/orderParties.js";
 import type * as lib_p2pAmount from "../lib/p2pAmount.js";
 import type * as lib_passwordRecovery from "../lib/passwordRecovery.js";
@@ -123,6 +124,7 @@ declare const fullApi: ApiFromModules<{
   "lib/merchantQr": typeof lib_merchantQr;
   "lib/messageModeration": typeof lib_messageModeration;
   "lib/messageUnread": typeof lib_messageUnread;
+  "lib/orderAmount": typeof lib_orderAmount;
   "lib/orderParties": typeof lib_orderParties;
   "lib/p2pAmount": typeof lib_p2pAmount;
   "lib/passwordRecovery": typeof lib_passwordRecovery;

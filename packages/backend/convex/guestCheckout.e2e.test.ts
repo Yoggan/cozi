@@ -498,7 +498,6 @@ describe("guest checkout for an unassigned Request", () => {
 
     expect(waiting?.state).toBe("open");
     expect(waiting?.confirmedCents).toBe(0);
-    expect(waiting?.attempt).toMatchObject({ confirming: false });
     expect(waiting?.attempt?.qrString).toContain("stub");
 
     // Nothing private reaches the guest: no phone, provider ids or payment ids.
@@ -540,8 +539,12 @@ describe("guest checkout for an unassigned Request", () => {
 
     const view = await t.query(api.guestCheckout.getCheckout, { displayNow: Date.now(), publicId });
 
-    expect(view).toMatchObject({ state: "open", confirmedCents: 0 });
-    expect(view?.attempt?.confirming).toBe(true);
+    expect(view).toMatchObject({
+      state: "open",
+      confirmedCents: 0,
+      attempt: null,
+      unresolved: true,
+    });
   });
 
   test("a lapsed local timer and an empty Pey lookup never release the old QR", async () => {
@@ -988,7 +991,8 @@ describe("guest checkout for an unassigned Request", () => {
     ).toMatchObject({
       state: "open",
       confirmedCents: 0,
-      attempt: { confirming: false },
+      unresolved: false,
+      attempt: { qrString: expect.any(String) },
     });
   });
 

@@ -5,7 +5,9 @@ import { Tabs } from "expo-router/js-tabs";
 import { Text, useThemeColor } from "heroui-native";
 import { View } from "react-native";
 import type { ColorValue } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { messagesTabLabel } from "../../../shared/conversation";
 import { GlassTabBar } from "@/components/glass-tab-bar";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
@@ -14,12 +16,15 @@ function MessagesTabIcon({
   color,
   size,
   focused,
+  unreadCount,
 }: {
+  unreadCount: number;
   color: ColorValue;
   size: number;
   focused: boolean;
 }) {
-  const unreadCount = useQuery(api.messages.unreadTotal) ?? 0;
+  const badge = useThemeColor("accent");
+  const badgeText = useThemeColor("accent-foreground");
 
   return (
     <View>
@@ -30,16 +35,23 @@ function MessagesTabIcon({
             position: "absolute",
             top: -5,
             right: -9,
-            minWidth: 15,
-            height: 15,
-            borderRadius: 8,
+            minWidth: 18,
+            minHeight: 18,
+            borderRadius: 9,
             paddingHorizontal: 3,
-            backgroundColor: "#EF4444",
+            backgroundColor: badge,
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          <Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "700" }}>
+          <Text
+            style={{
+              color: badgeText,
+              fontSize: 11,
+              fontWeight: "700",
+              fontVariant: ["tabular-nums"],
+            }}
+          >
             {unreadCount > 9 ? "9+" : unreadCount}
           </Text>
         </View>
@@ -50,17 +62,17 @@ function MessagesTabIcon({
 
 function AppTabs() {
   const profile = useProfile();
+  const unreadCount = useQuery(api.messages.unreadTotal) ?? 0;
   const isBusiness = profile.accountType === "business";
   const { isImmersive, baseColor } = useAppTheme();
   const background = useThemeColor("background");
+  const { top } = useSafeAreaInsets();
+  const backgroundColor = isImmersive ? baseColor : background;
+  // The standalone orders and catalog routes get this inset from the stack header.
+  const businessScene = { paddingTop: top, backgroundColor };
 
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: isImmersive ? baseColor : background,
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor }}>
       <Tabs tabBar={(props) => <GlassTabBar {...props} />} screenOptions={{ headerShown: false }}>
         <Tabs.Screen
           name="index"
@@ -82,6 +94,7 @@ function AppTabs() {
           name="orders"
           options={{
             href: isBusiness ? undefined : null,
+            sceneStyle: businessScene,
             title: "Pedidos",
             tabBarIcon: ({ color, size, focused }) => (
               <Icon name={focused ? "receipt" : "receipt-outline"} size={size} color={color} />
@@ -92,6 +105,7 @@ function AppTabs() {
           name="catalog"
           options={{
             href: isBusiness ? undefined : null,
+            sceneStyle: businessScene,
             title: "Catálogo",
             tabBarIcon: ({ color, size, focused }) => (
               <Icon name={focused ? "pricetags" : "pricetags-outline"} size={size} color={color} />
@@ -112,8 +126,14 @@ function AppTabs() {
           name="messages"
           options={{
             title: "Mensajes",
+            tabBarAccessibilityLabel: messagesTabLabel(unreadCount),
             tabBarIcon: ({ color, size, focused }) => (
-              <MessagesTabIcon color={color} size={size} focused={focused} />
+              <MessagesTabIcon
+                unreadCount={unreadCount}
+                color={color}
+                size={size}
+                focused={focused}
+              />
             ),
           }}
         />

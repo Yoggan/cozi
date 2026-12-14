@@ -1,9 +1,10 @@
 import { api } from "@cozi/backend/convex/_generated/api";
 import { buttonVariants } from "@cozi/ui/components/button";
-import { Link, useLocation, useRouteContext } from "@tanstack/react-router";
+import { Link, useLocation, useMatches, useRouteContext } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import { ChatCircleTextIcon, ReceiptIcon, StorefrontIcon, WalletIcon } from "@phosphor-icons/react";
 
+import { messagesTabLabel } from "../../../shared/conversation";
 import UserMenu from "@/components/user-menu";
 import { needsOnboarding } from "@/lib/profile";
 
@@ -22,12 +23,19 @@ const businessNav = [
 export default function Header() {
   const { token } = useRouteContext({ from: "__root__" });
   const isLanding = useLocation({ select: (location) => location.pathname === "/" });
+
+  // These pages carry their own way to sign in.
+  const hasOwnSignIn = useMatches({
+    select: (matches) =>
+      matches.some(({ routeId }) => routeId === "/_auth" || routeId === "/forgot-password"),
+  });
+
   const { isAuthenticated, isLoading } = useConvexAuth();
   const profile = useQuery(api.users.getMe, isAuthenticated ? {} : "skip");
   const ready = profile && !needsOnboarding(profile);
   const unread = useQuery(api.messages.unreadTotal, ready ? {} : "skip") ?? 0;
   const nav = profile?.accountType === "business" ? businessNav : personalNav;
-  const showSignIn = !isAuthenticated && (!isLoading || !token);
+  const showSignIn = !isAuthenticated && (!isLoading || !token) && !hasOwnSignIn;
   const borderlessLanding = isLanding && !isAuthenticated;
 
   return (
@@ -49,7 +57,8 @@ export default function Header() {
         <Link
           to={isAuthenticated ? "/dashboard" : "/"}
           aria-label="Cozi, inicio"
-          className="w-fit shrink-0 text-[2rem] leading-none font-extrabold tracking-[-0.09em]"
+          // The 44px target is signed-in polish; public pages keep their original header.
+          className={`${isAuthenticated ? "flex min-h-11 items-center " : ""}w-fit shrink-0 text-[2rem] leading-none font-extrabold tracking-[-0.09em]`}
         >
           cozi
         </Link>
@@ -64,13 +73,13 @@ export default function Header() {
               <Link
                 to={to}
                 key={to}
-                className="relative flex flex-col items-center justify-center gap-0.5 rounded-full px-4 text-[11px] font-semibold tracking-[0.015em] transition-colors sm:min-h-10 sm:flex-row sm:gap-2 sm:text-sm sm:tracking-normal"
-                activeOptions={{ exact: to !== "/business" }}
+                aria-label={to === "/messages" ? messagesTabLabel(unread) : undefined}
+                className="relative flex flex-col items-center justify-center gap-0.5 rounded-full px-1 text-xs sm:px-4 font-semibold tracking-[0.015em] transition-colors sm:min-h-11 sm:flex-row sm:gap-2 sm:text-sm sm:tracking-normal"
+                activeOptions={{ exact: to === "/dashboard" }}
                 activeProps={{
                   className: "bg-foreground/7 text-foreground dark:bg-foreground/10",
                 }}
-                // 60% in light too: the guide's 50% fails 4.5:1 for the visible labels.
-                inactiveProps={{ className: "text-foreground/60 hover:text-foreground" }}
+                inactiveProps={{ className: "text-foreground/65 hover:text-foreground" }}
               >
                 {({ isActive }) => (
                   <>
@@ -81,15 +90,15 @@ export default function Header() {
                         className="size-5"
                       />
                       {to === "/messages" && unread > 0 && (
-                        <span className="absolute -top-1.5 -right-2.5 grid min-w-4 place-items-center rounded-full bg-highlight px-1 text-[10px] leading-4 font-bold text-highlight-foreground tabular-nums">
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1.5 -right-2.5 grid min-w-4 place-items-center rounded-full bg-highlight px-1 text-[10px] leading-4 font-bold text-highlight-foreground tabular-nums"
+                        >
                           {unread > 9 ? "9+" : unread}
                         </span>
                       )}
                     </span>
                     {label}
-                    {to === "/messages" && unread > 0 && (
-                      <span className="sr-only">, {unread} sin leer</span>
-                    )}
                   </>
                 )}
               </Link>
