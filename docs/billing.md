@@ -37,17 +37,24 @@ Estados: `pending → paid | overdue → paid`, y `void` para anular una factura
 
 ## Configuración del deployment
 
-| Variable                           | Requerida   | Qué es                                                                                    |
-| ---------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
-| `COZI_BILLING_ENABLED`             | Para cobrar | `true` enciende el cobro mensual. Sin él (o con cualquier otro valor) todo queda dormido. |
-| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | Para cobrar | `id` de la cuenta CLABE de Cozi en Pey (la que devuelve `POST /bank-account`).            |
+| Variable                           | Requerida           | Qué es                                                                                                                                                |
+| ---------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COZI_BILLING_ENABLED`             | Para cobrar         | `true` enciende el cobro mensual. Sin él (o con cualquier otro valor) todo queda dormido.                                                             |
+| `COZI_BILLING_PEY_BANK_ACCOUNT_ID` | Para cobrar         | `id` de la cuenta CLABE de Cozi en Pey (la que devuelve `POST /bank-account`).                                                                        |
+| `CLABE_FINGERPRINT_SECRET`         | Para vincular CLABE | Secreto del HMAC con el que se guarda la huella de una CLABE. Ya está configurado en dev y prod. Sin él, en modo live nadie puede vincular una CLABE. |
 
-Sin esa variable, o si Pey reporta la cuenta como no activa, el cobro **no se genera para nadie**: la factura queda pendiente, se registra el motivo en `lastChargeError` y el error se escribe en los logs del deployment.
+Sin `COZI_BILLING_PEY_BANK_ACCOUNT_ID`, o si Pey reporta la cuenta como no activa, el cobro mensual **no se genera para nadie**: la factura queda pendiente, se registra el motivo en `lastChargeError` y el error se escribe en los logs del deployment.
 
 ```bash
 pnpm --filter @cozi/backend exec convex env set COZI_BILLING_ENABLED true
 pnpm --filter @cozi/backend exec convex env set COZI_BILLING_PEY_BANK_ACCOUNT_ID ba_live_...
 ```
+
+### Cuenta compartida con el microcobro de CLABE
+
+La misma `COZI_BILLING_PEY_BANK_ACCOUNT_ID` es, **si está configurada**, el destino del microcobro de **$0.01** con el que Cozi comprueba que una CLABE nueva es de quien la vincula. Si la variable no está, ese microcobro se manda sin `bankAccountId` y Pey lo deposita en la cuenta CoDi por defecto de la API key (la de Cozi); el microcobro **no falla** por esta variable. Esto no cambia el cobro a negocios: una factura mensual sin cuenta configurada sigue sin generarse.
+
+El microcobro usa `CLABE_FINGERPRINT_SECRET` para guardar solo la huella HMAC de la CLABE (nunca la CLABE completa) y compara la CLABE real del pagador que llega en el webhook. Ver [pey/README.md](./pey/README.md#clabe-ownership-check-microcobro-de-001).
 
 ## Lo que todavía no existe
 

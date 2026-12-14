@@ -110,11 +110,12 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
       handle: "lookup_unlinked",
     });
 
-    for (const { client } of [viewer, eligible]) {
-      await linkReceivingClabe(client, {
-        clabe: "012180015826225713",
-        holderName: "Ramón Orraca Lascurain",
-      });
+    // Each user needs their own CLABE: one account can't belong to two people.
+    for (const [{ client }, clabe] of [
+      [viewer, "012180015826225713"],
+      [eligible, "014180015826225719"],
+    ] as const) {
+      await linkReceivingClabe(client, { clabe, holderName: "Ramón Orraca Lascurain" });
     }
 
     const lookup = (handle: string) => viewer.client.query(api.users.findByHandle, { handle });

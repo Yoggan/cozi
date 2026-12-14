@@ -2,7 +2,7 @@
 
 How to send money from one Cozi account to another on a real phone and confirm both sides settle.
 
-> **This moves real money.** The dev Convex deployment the nightly APK points at (`useful-dogfish-610`) has a live `PEY_API_KEY` and no `PEY_MODE`, so it runs in live mode against production Pey. Pey has no sandbox. To test without money, use the [mock-mode tests](#no-money-alternative-mock-mode-tests).
+> **This moves real money.** The nightly APK points at production Convex. Pey has no sandbox. To test without money, use the [mock-mode tests](#no-money-alternative-mock-mode-tests).
 
 ## 1. Set up two accounts
 

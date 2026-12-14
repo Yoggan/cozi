@@ -2,9 +2,8 @@ import { mobile } from "@e2e-dev/mobile";
 import type { E2EConfig } from "e2e";
 
 /**
- * Los tests corren contra el deployment de desarrollo `useful-dogfish-610`.
- * La app instalada en el dispositivo tiene que apuntar ahí: se construye con
- * los `EXPO_PUBLIC_CONVEX_*` de `apps/native/.env`.
+ * Usa un APK de pruebas con los EXPO_PUBLIC_CONVEX_* del backend local
+ * de pnpm dev:wt (PEY_MODE=mock). El deployment compartido usa SMS reales.
  *
  * El paquete de Android es el mismo que declara `apps/native/app.config.ts`.
  */

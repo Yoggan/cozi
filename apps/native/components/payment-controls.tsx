@@ -221,7 +221,7 @@ export function HeroAmount({
         <TextInput
           accessibilityLabel="Monto en pesos"
           value={value}
-          onChangeText={onChangeText}
+          onChangeText={(next) => onChangeText(next.replaceAll(/[^\d.,\u2212-]/g, ""))}
           placeholder="0.00"
           placeholderTextColor={theme.placeholder}
           keyboardType="decimal-pad"

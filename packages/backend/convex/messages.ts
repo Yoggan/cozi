@@ -10,7 +10,7 @@ import {
   claimConversation,
   conversationKey,
   findCanonicalThread,
-  isPersonal,
+  conversationMuted,
   pairDirections,
   personalPairKey,
   readConversation,
@@ -99,7 +99,7 @@ async function requireParticipant(ctx: MutationCtx, threadId: Id<"messageThreads
   }
 
   await claimConversation(ctx, thread);
-  const threads = await readConversation(ctx, thread);
+  const { threads } = await readConversation(ctx, thread);
 
   return {
     thread: threads[0],
@@ -154,7 +154,7 @@ async function readOrderContext(
   thread: Doc<"messageThreads">,
   viewerId: Id<"users">,
 ) {
-  if (!thread.orderId) {
+  if (thread.businessId || !thread.orderId) {
     return null;
   }
 
@@ -247,13 +247,16 @@ async function readMessages(ctx: QueryCtx, threads: Array<Thread>, limit: number
 }
 
 // Chat shows actual payments between these participants, including split shares.
-async function readPersonalOrders(ctx: QueryCtx, thread: Thread, viewerId: Id<"users">) {
+async function readConversationOrders(ctx: QueryCtx, thread: Thread, viewerId: Id<"users">) {
   const rows = await Promise.all(
-    pairDirections(thread.ownerId, thread.customerId).map(([seller, buyer]) =>
+    (thread.businessId
+      ? [[thread.ownerId, thread.customerId] as const]
+      : pairDirections(thread.ownerId, thread.customerId)
+    ).map(([seller, buyer]) =>
       ctx.db
         .query("orders")
         .withIndex("by_personal_pair", (q) =>
-          q.eq("businessId", undefined).eq("sellerId", seller).eq("buyerId", buyer),
+          q.eq("businessId", thread.businessId).eq("sellerId", seller).eq("buyerId", buyer),
         )
         .order("desc")
         .take(MAX_MESSAGES),
@@ -324,37 +327,14 @@ export const getOrCreateOrderThread = mutation({
 
     const existing = await readThreadForOrder(ctx, order);
 
-    if (existing) {
-      return { threadId: existing._id };
-    }
-
-    await requireMessagingAvailable(ctx, order.buyerId, order.sellerId);
-
-    const now = Date.now();
-
-    // Nothing to merge when the whole pair was scanned and no personal thread turned up.
-    const isNewPair =
-      !order.businessId && (await readPairPage(ctx, order.sellerId, order.buyerId)).next === null;
-
-    const threadId = await ctx.db.insert("messageThreads", {
-      orderId: order._id,
-      consolidation: isNewPair ? "complete" : undefined,
-      personalPairKey: order.businessId
-        ? undefined
-        : personalPairKey(order.sellerId, order.buyerId),
-      customerId: order.buyerId,
-      ownerId: order.sellerId,
-      channel: "app",
-      lastMessageAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    if (!order.businessId && !isNewPair) {
-      await schedulePairMerge(ctx, threadId);
-    }
-
-    return { threadId };
+    return await openConversation(
+      ctx,
+      existing,
+      order.sellerId,
+      order.buyerId,
+      order.businessId,
+      order._id,
+    );
   },
 });
 
@@ -373,48 +353,72 @@ export const getOrCreateBusinessThread = mutation({
       throw new ConvexError("No puedes iniciar una conversación con tu propio negocio");
     }
 
-    const existing = await ctx.db
-      .query("messageThreads")
-      .withIndex("by_business_customer", (q) =>
-        q.eq("businessId", business._id).eq("customerId", viewer._id),
-      )
-      .unique();
+    const existing = await findCanonicalThread(ctx, business.ownerId, viewer._id, business._id);
 
-    if (existing) {
-      return { threadId: existing._id };
-    }
-
-    await requireMessagingAvailable(ctx, viewer._id, business.ownerId);
-
-    const now = Date.now();
-
-    const threadId = await ctx.db.insert("messageThreads", {
-      businessId: business._id,
-      customerId: viewer._id,
-      ownerId: business.ownerId,
-      channel: "app",
-      lastMessageAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    return { threadId };
+    return await openConversation(ctx, existing, business.ownerId, viewer._id, business._id);
   },
 });
 
+async function openConversation(
+  ctx: MutationCtx,
+  existing: Thread | null,
+  ownerId: Id<"users">,
+  customerId: Id<"users">,
+  businessId?: Id<"businesses">,
+  orderId?: Id<"orders">,
+) {
+  if (existing) {
+    return { threadId: (await claimConversation(ctx, existing))._id };
+  }
+
+  await requireMessagingAvailable(ctx, customerId, ownerId);
+
+  const now = Date.now();
+  // If the legacy lookup could have missed older rows, schedule a full scan.
+  const needsScan = (await readPairPage(ctx, ownerId, customerId)).next !== null;
+
+  const threadId = await ctx.db.insert("messageThreads", {
+    ownerId,
+    customerId,
+    businessId,
+    orderId,
+    consolidation: needsScan ? undefined : "complete",
+    personalPairKey: businessId ? undefined : personalPairKey(ownerId, customerId),
+    channel: "app",
+    lastMessageAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  if (needsScan) {
+    await schedulePairMerge(ctx, threadId);
+  }
+
+  return { threadId };
+}
+
 async function readThreadForOrder(ctx: QueryCtx | MutationCtx, order: Doc<"orders">) {
-  if (!order.businessId && order.buyerId) {
-    const canonical = await findCanonicalThread(ctx, order.sellerId, order.buyerId);
+  if (order.buyerId) {
+    const canonical = await findCanonicalThread(
+      ctx,
+      order.sellerId,
+      order.buyerId,
+      order.businessId,
+    );
 
     if (canonical) {
       return canonical;
     }
   }
 
-  return await ctx.db
+  const legacy = await ctx.db
     .query("messageThreads")
     .withIndex("by_order", (q) => q.eq("orderId", order._id))
-    .unique();
+    .first();
+
+  return legacy && legacy.ownerId === order.sellerId && legacy.customerId === order.buyerId
+    ? legacy
+    : null;
 }
 
 async function readRecentThreads(ctx: QueryCtx, viewerId: Id<"users">, limit: number) {
@@ -464,7 +468,7 @@ async function readRecentThreads(ctx: QueryCtx, viewerId: Id<"users">, limit: nu
 
       visited.add(key);
 
-      const threads = await readConversation(
+      const { threads } = await readConversation(
         ctx,
         thread,
         Math.max(1, Math.min(CONVERSATION_LIMIT, budget)),
@@ -539,7 +543,7 @@ export const openLegacyThread = mutation({
     const id = ctx.db.normalizeId("messageThreads", args.threadId);
     const thread = id ? await ctx.db.get(id) : null;
 
-    if (thread && getViewerRole(thread, viewer._id) && (await isPersonal(ctx, thread))) {
+    if (thread && getViewerRole(thread, viewer._id)) {
       const canonical = await claimConversation(ctx, thread);
 
       if (!canonical.consolidation) {
@@ -563,18 +567,16 @@ export const getThread = query({
 
     const counterpartId = getCounterpartId(thread, viewer._id);
 
-    const threads = await readConversation(ctx, thread);
+    const { threads } = await readConversation(ctx, thread);
     const canonical = threads[0];
 
     if (!canonical) {
       return null;
     }
 
-    const personal = await isPersonal(ctx, canonical);
-
     const [unreadCount] = await countUnread(ctx, [threads], viewer._id);
 
-    const [summary, rows, moderation, personalOrders] = await Promise.all([
+    const [summary, rows, moderation, orders] = await Promise.all([
       buildThreadSummary(ctx, threads, viewer._id, unreadCount),
       readMessages(ctx, threads, MAX_MESSAGES),
       readModerationState(
@@ -583,12 +585,10 @@ export const getThread = query({
         viewer._id,
         counterpartId,
       ),
-      personal ? readPersonalOrders(ctx, canonical, viewer._id) : Promise.resolve([]),
+      readConversationOrders(ctx, canonical, viewer._id),
     ]);
 
     const messages = rows.reverse().map((message) => toMessageView(message, viewer._id));
-
-    const orders = !personal && summary.order ? [summary.order] : personalOrders;
 
     const timeline = [
       ...messages.map((message) => ({ kind: "message" as const, ...message })),
@@ -601,9 +601,7 @@ export const getThread = query({
 
     return {
       ...summary,
-      isMuted:
-        (canonical.ownerId === viewer._id ? canonical.ownerMuted : canonical.customerMuted) ??
-        false,
+      isMuted: conversationMuted(threads, viewer._id),
       ...moderation,
       messages,
       timeline,
@@ -668,7 +666,9 @@ export const setMuted = mutation({
 
     await ctx.db.patch(
       thread._id,
-      thread.ownerId === viewerId ? { ownerMuted: muted } : { customerMuted: muted },
+      thread.ownerId === viewerId
+        ? { ownerMuted: muted, ownerMuteOverride: muted }
+        : { customerMuted: muted, customerMuteOverride: muted },
     );
   },
 });

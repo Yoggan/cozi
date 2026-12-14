@@ -541,8 +541,20 @@ async function seed(convex, site, web) {
   const password = "cozi-dev-1234";
 
   const users = [
-    { name: "Ana Prueba", handle: "ana_prueba", email: "ana@cozi.test" },
-    { name: "Beto Prueba", handle: "beto_prueba", email: "beto@cozi.test" },
+    {
+      name: "Ana Prueba",
+      handle: "ana_prueba",
+      email: "ana@cozi.test",
+      phone: "5511111111",
+      clabe: "012180015826225713",
+    },
+    {
+      name: "Beto Prueba",
+      handle: "beto_prueba",
+      email: "beto@cozi.test",
+      phone: "5522222222",
+      clabe: "012180015826225726",
+    },
   ];
 
   const run = (user, fn, fnArgs) =>
@@ -581,9 +593,16 @@ async function seed(convex, site, web) {
 
     if (!profile.onboardingCompleted) {
       if (!profile.hasReceivingAccount && !profile.hasPendingBankAccount) {
+        // Linking needs a fresh SMS check; PEY_MODE=mock accepts the fixed test code.
+        const { maskedPhone } = run(user, "securityPhone:status", {});
+        const purpose = maskedPhone ? "bankAccount" : "enroll";
+
+        run(user, "securityPhone:sendCode", { purpose, phone: user.phone });
+        run(user, "securityPhone:verifyCode", { purpose, phone: user.phone, code: "000000" });
         run(user, "pey/actions:linkBankAccount", {
           accountType: "clabe",
-          accountNumber: "012180015826225713",
+          // Each user gets their own CLABE: linking one CLABE from two profiles removes it from the first.
+          accountNumber: user.clabe,
           holderName: "Ramón Orraca Lascurain",
           setDefault: true,
         });

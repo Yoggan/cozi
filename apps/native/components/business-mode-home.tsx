@@ -10,6 +10,7 @@ import { AccountsAvatar } from "@/components/accounts-avatar";
 import { Container } from "@/components/container";
 import { FirstPaymentChecklist } from "@/components/first-payment-checklist";
 import { tabBarClearance } from "@/components/glass-tab-bar";
+import { SecurityAlertsBanner } from "@/components/security-alert-card";
 import { useAppTheme } from "@/contexts/app-theme-context";
 import { useProfile } from "@/contexts/profile-context";
 import { formatMxn } from "@/lib/money";
@@ -101,6 +102,8 @@ export function BusinessModeHome() {
         }}
       >
         <View className="gap-4">
+          <SecurityAlertsBanner />
+
           <View className="rounded-3xl p-5" style={glass}>
             <View className="flex-row items-center gap-3">
               <View

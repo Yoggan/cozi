@@ -44,7 +44,8 @@ pushing function changes to the local backend only. Each slot also has its own a
 so both web apps can stay signed in within the same browser profile.
 
 The first run creates two users who have finished onboarding: `ana@cozi.test` (`@ana_prueba`) and
-`beto@cozi.test` (`@beto_prueba`), both with password `cozi-dev-1234`. It also creates one request
+`beto@cozi.test` (`@beto_prueba`), both with password `cozi-dev-1234` and security phones `55 1111 1111` and `55 2222 2222`
+(the SMS code is always `000000` in mock mode). It also creates one request
 from Ana to Beto and one transfer from Beto to Ana, each with its chat thread. To add the same
 records again, run `pnpm dev:wt --seed`. To start from an empty database, stop the stack and
 delete `.dev-wt/`.

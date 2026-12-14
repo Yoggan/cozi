@@ -1,5 +1,6 @@
 import { Button } from "@cozi/ui/components/button";
 import { Input } from "@cozi/ui/components/input";
+import { useHydrated } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import type { ComponentProps, FormEvent, ReactNode } from "react";
 import { toast } from "sonner";
@@ -120,6 +121,7 @@ export function Form<Result>({
   fallback?: string;
   variant?: ComponentProps<typeof Button>["variant"];
 }) {
+  const hydrated = useHydrated();
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -147,7 +149,7 @@ export function Form<Result>({
   }
 
   return (
-    <form id={id} onSubmit={handleSubmit} className={className} aria-busy={busy}>
+    <form method="post" id={id} onSubmit={handleSubmit} className={className} aria-busy={busy}>
       <fieldset disabled={busy} className="stack min-w-0">
         {children}
         {error && (
@@ -155,7 +157,7 @@ export function Form<Result>({
             {error}
           </p>
         )}
-        <Button type="submit" disabled={submitDisabled} variant={variant}>
+        <Button type="submit" disabled={!hydrated || submitDisabled} variant={variant}>
           {busy ? "Espera un momento…" : submit}
         </Button>
       </fieldset>

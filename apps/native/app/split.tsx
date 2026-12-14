@@ -19,6 +19,7 @@ import {
 import { SharedBillSplit } from "@/components/shared-bill-split";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
+import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
@@ -68,6 +69,9 @@ export default function SplitScreen() {
     api.splits.getSharedForOrder,
     order ? { sourceOrderId: order.orderId, displayNow } : "skip",
   );
+
+  const bankAccounts = useQuery(api.users.listBankAccounts);
+  const ownershipPending = bankAccounts?.find(canCheckOwnership);
 
   const sharedSplit = shared?.split;
   const guestPaymentsAvailable = shared?.guestPaymentsAvailable === true;
@@ -304,7 +308,18 @@ export default function SplitScreen() {
             {!profile.hasReceivingAccount ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.replace("/profile")}
+                onPress={() => {
+                  if (ownershipPending) {
+                    router.push({
+                      pathname: "/bank-ownership",
+                      params: { id: ownershipPending._id },
+                    });
+
+                    return;
+                  }
+
+                  router.replace("/profile");
+                }}
                 style={({ pressed }) => ({
                   flexDirection: "row",
                   alignItems: "center",
@@ -321,10 +336,12 @@ export default function SplitScreen() {
                 <Icon name="alert-circle" size={20} color={theme.warningText} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
-                    Primero vincula tu cuenta
+                    {ownershipPending ? "Falta comprobar tu cuenta" : "Primero vincula tu cuenta"}
                   </Text>
                   <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
-                    Necesitas una CLABE verificada para cobrar tu parte.
+                    {ownershipPending
+                      ? "Paga $0.01 desde tu CLABE para comprobarla y cobrar tu parte."
+                      : "Necesitas una CLABE verificada para cobrar tu parte."}
                   </Text>
                 </View>
                 <Icon name="chevron-forward" size={16} color={theme.icon} />

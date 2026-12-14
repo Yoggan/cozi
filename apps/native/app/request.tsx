@@ -23,6 +23,7 @@ import {
 } from "@/components/payment-controls";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
 import { useProfile } from "@/contexts/profile-context";
+import { canCheckOwnership } from "@/lib/bank-account-state";
 import { getErrorMessage } from "@/lib/errors";
 import { formatMxn } from "@/lib/money";
 import { firstParam } from "@/lib/search-params";
@@ -39,6 +40,8 @@ export default function RequestScreen() {
   const createRequest = useMutation(api.p2p.createRequest);
   const contactData = useQuery(api.contacts.suggestions);
   const contacts = contactData ? [...contactData.saved, ...contactData.recent] : [];
+  const bankAccounts = useQuery(api.users.listBankAccounts);
+  const ownershipPending = bankAccounts?.find(canCheckOwnership);
 
   const [payer, setPayer] = useState(initialHandle?.replace(/^@/, "") ?? "");
   const [amountText, setAmountText] = useState("");
@@ -136,7 +139,18 @@ export default function RequestScreen() {
             {!profile.hasReceivingAccount ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.replace("/profile")}
+                onPress={() => {
+                  if (ownershipPending) {
+                    router.push({
+                      pathname: "/bank-ownership",
+                      params: { id: ownershipPending._id },
+                    });
+
+                    return;
+                  }
+
+                  router.replace("/profile");
+                }}
                 style={({ pressed }) => ({
                   flexDirection: "row",
                   alignItems: "center",
@@ -153,7 +167,7 @@ export default function RequestScreen() {
                 <Icon name="alert-circle" size={20} color={theme.warningText} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>
-                    Primero vincula tu cuenta
+                    {ownershipPending ? "Falta comprobar tu cuenta" : "Primero vincula tu cuenta"}
                   </Text>
                   <Text
                     style={{
@@ -163,7 +177,9 @@ export default function RequestScreen() {
                       lineHeight: 17,
                     }}
                   >
-                    Necesitas una CLABE verificada para recibir pagos.
+                    {ownershipPending
+                      ? "Paga $0.01 desde tu CLABE para comprobarla y recibir pagos."
+                      : "Necesitas una CLABE verificada para recibir pagos."}
                   </Text>
                 </View>
                 <Icon name="chevron-forward" size={16} color={theme.icon} />

@@ -1,3 +1,4 @@
+import { getReceivingBankAccount } from "./lib/bankAccounts";
 import { ConvexError, v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
@@ -15,7 +16,7 @@ import { phoneVerifier } from "./lib/requestSplit";
 import { availableAmounts, splitProgress } from "./lib/splitProgress";
 import { isOrderPaid } from "./lib/stateMachines";
 
-import { findActivePayment, findUnresolvedPayment, getReceivingBankAccount } from "./pey/queries";
+import { findActivePayment, findUnresolvedPayment } from "./pey/queries";
 
 /**
  * Only an unassigned personal Request is a guest checkout. Everything else (assigned to a
@@ -65,7 +66,7 @@ export const getCheckout = query({
     const status = effectiveOrderStatus(order.status, orderDeadline(order), now);
     const settled = isOrderPaid(status);
     // The requester's verified personal account; business accounts never receive a public link.
-    const bankAccount = settled ? null : await getReceivingBankAccount(ctx, order, null);
+    const bankAccount = settled ? null : await getReceivingBankAccount(ctx.db, order.sellerId);
     const live = guestCheckoutEnabled();
     const progress = order.splitRole === "parent" ? await splitProgress(ctx, order, now) : null;
 
@@ -165,7 +166,7 @@ export const getChargeContext = internalQuery({
       throw new ConvexError("Cambió el monto del cobro. Revisa el total antes de pagar.");
     }
 
-    const bankAccount = await getReceivingBankAccount(ctx, order, null);
+    const bankAccount = await getReceivingBankAccount(ctx.db, order.sellerId);
 
     if (!bankAccount) {
       throw new ConvexError("Este cobro aún no puede recibir pagos");

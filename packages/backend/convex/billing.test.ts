@@ -800,6 +800,11 @@ describe("Cozi negocios: cobro por lotes", () => {
       holderName: "Tomás Sin Celular",
     });
 
+    // Linking enrolls a security phone; this case is about an owner without one.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(owner.userId, { phone: undefined, phoneVerified: false });
+    });
+
     await seedPaidOrders(t, {
       businessId: business.businessId,
       ownerId: owner.userId,
