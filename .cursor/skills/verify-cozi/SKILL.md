@@ -40,7 +40,7 @@ This read-only check requires the slot's mock configuration, seed identities, cu
 node .cursor/skills/verify-cozi/verify.mjs drive
 ```
 
-Chromium opens a fresh context, signs in at `/dashboard` using the labels Correo electrónico and Contraseña and the Inicia sesión button, then exercises both money forms. Other journeys use the [map](features/README.md). Local fixture emails are `ana@cozi.test`, `beto@cozi.test` and `negocio@cozi.test`, all with mock password `cozi-dev-1234`.
+Chromium signs in at `/dashboard` using Correo electrónico, Contraseña and Inicia sesión. It drives all four [mapped journeys](features/README.md) in sequence, using separate browser contexts for Ana and Negocio. The browser waits for the auth session response before filling the form and checks the destination UI after route changes. Local fixture emails are `ana@cozi.test`, `beto@cozi.test` and `negocio@cozi.test`, all with mock password `cozi-dev-1234`.
 
 For the four Android journeys wait for the isolated dev client and confirm its serial against the launch output. The suite reuses a matching mock account or signs out to switch accounts. Close this thread's Device panel session before starting the runner. Keep other drivers disconnected from this emulator.
 
@@ -55,13 +55,13 @@ The default package is `com.anonymous.cozi`. Set `COZI_UX_PACKAGE` only for a de
 
 ## Evidence
 
-Store each run under `.dev-wt/verify-cozi/`. The browser helper prints its timestamped directory and captures the dashboard, invalid and corrected inputs for both forms and a successful `result.json` only after observing Convex queries and no outbound create-transfer or create-request mutation. Sign-in creates a local session. This proves a pre-submit journey only. Never submit real payments or bank information. Keep credentials, auth headers and raw socket payloads out of artifacts.
+Store each run under `.dev-wt/verify-cozi/`. The browser helper prints its timestamped directory and saves screenshots of entries and resulting states. It writes `result.json` after both contexts show Convex query traffic and the monitored calls for transfer, request, message, business order creation, bank linking, account selection and profile update are absent. An empty `writes` list applies only to those calls. Sign-in creates local sessions and reading a conversation can mark it read. This covers pre-submit behavior. Never submit real payments or bank information. Keep credentials, auth headers and raw socket payloads out of artifacts.
 
 Record the tested commit, path, input, result and exit status. Pair screenshots using the same mock state, theme and viewport on each revision. Save Android runner output and device screenshots of actions and results alongside browser proof. Drive the actual controls and verify durable changes by reopening the affected user-facing list and detail. Use only the existing mock payment boundary. Treat missing fixtures and incomplete journeys as failures.
 
 ## Cleanup
 
-The helper closes Chromium on success or failure. Stop only the launcher you started with Ctrl+C, including after a failed attempt. Clear session-only overrides you set. Reuse the slot's seed database for repeat checks. Never delete another run’s data or the evidence directory. Check that the recorded PNG files and result JSON survive shutdown with `Get-ChildItem .dev-wt/verify-cozi -Recurse`. Copy proof out before disposing of a worktree.
+The helper closes Chromium on success or failure. After a failed drive keep the healthy stack, run doctor again and use a new browser context. Stop only your launcher with Ctrl+C after the final attempt or before replacing a broken stack. Clear session-only overrides you set. Reuse the slot's seed database for repeat checks. Never delete another run’s data or the evidence directory. Check that the recorded PNG files and result JSON survive shutdown with `Get-ChildItem .dev-wt/verify-cozi -Recurse`. Copy proof out before disposing of a worktree.
 
 ## Helpers
 
