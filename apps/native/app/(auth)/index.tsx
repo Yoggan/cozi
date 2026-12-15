@@ -1,4 +1,3 @@
-import { Icon } from "@/components/icon";
 import { selectionAsync } from "expo-haptics";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
@@ -13,12 +12,15 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { SignIn } from "@/components/sign-in";
 import { SignUp } from "@/components/sign-up";
 import { ThemeBackdrop } from "@/components/theme-backdrop";
-import { getBackdropById } from "@/lib/themes";
+import { COZI_DARK_COLORS, getBackdropById } from "@/lib/themes";
+
+import { WORDMARK_DOTS, WORDMARK_STROKES, WORDMARK_VIEW_BOX } from "../../../shared/cozi-logo";
 
 type Mode = "signin" | "signup";
 
@@ -115,13 +117,25 @@ export default function AuthScreen() {
         showsHorizontalScrollIndicator={false}
       >
         <View style={styles.column}>
-          <Animated.View entering={ENTER} style={styles.badge}>
-            <Icon color="rgba(255,255,255,0.92)" name="shield-checkmark" size={13} />
-            <Text style={styles.badgeText}>CoDi® · Sin comisiones · MXN</Text>
-          </Animated.View>
-
-          <Animated.View entering={ENTER.delay(50)}>
-            <Text style={styles.wordmark}>cozi</Text>
+          <Animated.View entering={ENTER}>
+            <View
+              accessible
+              accessibilityLabel="Cozi"
+              accessibilityRole="image"
+              style={styles.logo}
+            >
+              <Svg width={90} height={40} viewBox={WORDMARK_VIEW_BOX} accessible={false}>
+                <Path
+                  d={WORDMARK_STROKES}
+                  fill="none"
+                  stroke={COZI_DARK_COLORS.primaryText}
+                  strokeWidth={26.88}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <Path d={WORDMARK_DOTS} fill={COZI_DARK_COLORS.primaryText} />
+              </Svg>
+            </View>
             <Text style={styles.tagline}>Tu dinero, a un @handle de distancia.</Text>
           </Animated.View>
 
@@ -171,31 +185,9 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     alignSelf: "center",
   },
-  badge: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.18)",
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
-  },
-  badgeText: {
-    color: "rgba(255,255,255,0.88)",
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 0.15,
-  },
-  wordmark: {
-    marginTop: 26,
-    color: "#FFFFFF",
-    fontSize: 48,
-    fontWeight: "700",
-    letterSpacing: -1.2,
-    lineHeight: 54,
+  logo: {
+    height: 54,
+    justifyContent: "center",
   },
   tagline: {
     marginTop: 6,

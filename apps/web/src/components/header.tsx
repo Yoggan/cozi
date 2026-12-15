@@ -4,6 +4,7 @@ import { Link, useLocation, useMatches, useRouteContext } from "@tanstack/react-
 import { useConvexAuth, useQuery } from "convex/react";
 import { ChatCircleTextIcon, ReceiptIcon, StorefrontIcon, WalletIcon } from "@phosphor-icons/react";
 
+import { WORDMARK_DOTS, WORDMARK_STROKES, WORDMARK_VIEW_BOX } from "../../../shared/cozi-logo";
 import { messagesTabLabel } from "../../../shared/conversation";
 import UserMenu from "@/components/user-menu";
 import { needsOnboarding } from "@/lib/profile";
@@ -25,9 +26,10 @@ export default function Header() {
   const isLanding = useLocation({ select: (location) => location.pathname === "/" });
 
   // These pages carry their own way to sign in.
-  const hasOwnSignIn = useMatches({
+  const signInRoute = useMatches({
     select: (matches) =>
-      matches.some(({ routeId }) => routeId === "/_auth" || routeId === "/forgot-password"),
+      matches.find(({ routeId }) => routeId === "/_auth" || routeId === "/forgot-password")
+        ?.routeId,
   });
 
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -35,7 +37,7 @@ export default function Header() {
   const ready = profile && !needsOnboarding(profile);
   const unread = useQuery(api.messages.unreadTotal, ready ? {} : "skip") ?? 0;
   const nav = profile?.accountType === "business" ? businessNav : personalNav;
-  const showSignIn = !isAuthenticated && (!isLoading || !token) && !hasOwnSignIn;
+  const showSignIn = !isAuthenticated && (!isLoading || !token) && !signInRoute;
   const borderlessLanding = isLanding && !isAuthenticated;
 
   return (
@@ -58,9 +60,23 @@ export default function Header() {
           to={isAuthenticated ? "/dashboard" : "/"}
           aria-label="Cozi, inicio"
           // The 44px target is signed-in polish; public pages keep their original header.
-          className={`${isAuthenticated ? "flex min-h-11 items-center " : ""}w-fit shrink-0 text-[2rem] leading-none font-extrabold tracking-[-0.09em]`}
+          className={`${isAuthenticated ? "min-h-11 " : ""}flex w-fit shrink-0 items-center text-[2rem] leading-none font-extrabold tracking-[-0.09em]`}
         >
-          cozi
+          {signInRoute === "/_auth" && !isAuthenticated ? (
+            <svg aria-hidden="true" width="60" height="27" viewBox={WORDMARK_VIEW_BOX}>
+              <path
+                d={WORDMARK_STROKES}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={26.88}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path d={WORDMARK_DOTS} fill="currentColor" />
+            </svg>
+          ) : (
+            "cozi"
+          )}
         </Link>
         {ready && (
           // Phones get the native bottom tab bar; wider screens keep it in the header.
