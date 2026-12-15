@@ -146,6 +146,8 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
     return () => window.clearInterval(timer);
   }, [refresh, waitingFor]);
 
+  const selectedMethod = method === "scan" && !order.canScan ? "qr" : method;
+
   if (order.settlementException) {
     return null;
   }
@@ -185,7 +187,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
           Este cobro venció. Renueva el cobro para seguir cobrando.
         </p>
       )}
-      {method === "scan" && image && order.canScan ? (
+      {selectedMethod === "scan" && image && order.canScan ? (
         <figure className="stack">
           <img
             src={image}
@@ -207,11 +209,15 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
         <Form
           className="stack"
           submit={
-            method === "scan" ? "Mostrar QR Cozi" : canRenew ? "Renovar cobro" : "Preparar pago"
+            selectedMethod === "scan"
+              ? "Mostrar QR Cozi"
+              : canRenew
+                ? "Renovar cobro"
+                : "Preparar pago"
           }
           fallback="No pudimos preparar el pago. Intenta de nuevo."
           onSubmit={async (data) => {
-            if (method === "scan") {
+            if (selectedMethod === "scan") {
               setToken(await prepare({ orderId: order.orderId }));
 
               return;
@@ -219,7 +225,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
 
             await createCodi({
               orderId: order.orderId,
-              method,
+              method: selectedMethod,
               supportsQrString: true,
               payerPhone: field(data, "phone") || undefined,
               expiresInMinutes: canRenew ? DEFAULT_EXPIRY_MINUTES : undefined,
@@ -230,7 +236,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
             Método de pago
             <select
               className="field-control"
-              value={method}
+              value={selectedMethod}
               onChange={(event) => {
                 const value = event.target.value;
                 setMethod(value === "scan" ? "scan" : value === "push" ? "push" : "qr");
@@ -241,7 +247,7 @@ export default function OrderPayment({ order, status }: { order: Order; status: 
               {order.canScan && <option value="scan">QR Cozi</option>}
             </select>
           </label>
-          {method === "push" && (
+          {selectedMethod === "push" && (
             <Field
               name="phone"
               type="tel"

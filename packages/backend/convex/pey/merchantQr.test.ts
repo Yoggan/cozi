@@ -289,3 +289,27 @@ test("tags live push charges with attemptId so bank-account refresh and codi.pn 
     vi.unstubAllEnvs();
   }
 });
+
+test("prepareMerchantQr rejects paused businesses and accounts that cannot receive", async () => {
+  const { t, owner, order } = await setup();
+
+  await t.run(async (ctx) => {
+    const stored = await ctx.db.get(order.orderId);
+    await ctx.db.patch(stored!.businessId!, { status: "paused" });
+  });
+
+  await expect(
+    owner.client.mutation(api.orders.prepareMerchantQr, { orderId: order.orderId }),
+  ).rejects.toThrow("El negocio no está aceptando pedidos");
+
+  await t.run(async (ctx) => {
+    const stored = await ctx.db.get(order.orderId);
+    await ctx.db.patch(stored!.businessId!, { status: "active" });
+    const account = (await ctx.db.query("bankAccounts").collect())[0]!;
+    await ctx.db.patch(account._id, { status: "pending" });
+  });
+
+  await expect(
+    owner.client.mutation(api.orders.prepareMerchantQr, { orderId: order.orderId }),
+  ).rejects.toThrow("Configura una cuenta bancaria verificada para recibir pagos");
+});

@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mockRefundWorkflowEnabled } from "../refundWorkflow/records";
+import { getReceivingBankAccount } from "./lib/bankAccounts";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
 import {
   canTransition,
@@ -131,9 +132,20 @@ export const prepareMerchantQr = mutation({
       order.splitRole ||
       order.settlementException ||
       !isOrderOpen(effectiveOrderStatus(order.status, orderDeadline(order), Date.now())) ||
+      (await findBlockingPayment(ctx.db, order)) ||
       (!order.scanToken && (await findExposedAttempt(ctx.db, orderId)))
     ) {
       throw new ConvexError("Este pedido no está disponible para QR Cozi.");
+    }
+
+    const business = await ctx.db.get(order.businessId);
+
+    if (!business || !isTakingOrders(business)) {
+      throw new ConvexError("El negocio no está aceptando pedidos");
+    }
+
+    if (!(await getReceivingBankAccount(ctx.db, business))) {
+      throw new ConvexError("Configura una cuenta bancaria verificada para recibir pagos");
     }
 
     if (order.scanToken) {
@@ -459,6 +471,7 @@ export const getByPublicId = query({
         isSeller &&
         order.businessId &&
         !order.paymentId &&
+        !unresolved &&
         (!latestPayment || order.scanToken) &&
         !order.splitRole &&
         !order.settlementException &&
