@@ -140,6 +140,7 @@ function RootNavigator() {
       <Stack.Protected guard={isAuthenticated}>
         <Stack.Screen name="(app)" />
         <Stack.Screen name="profile" options={{ headerShown: false }} />
+        <Stack.Screen name="scan" options={{ title: "Escanear QR Cozi" }} />
         <Stack.Screen name="edit-profile" options={{ headerShown: false }} />
         <Stack.Screen name="accounts" options={{ headerShown: false }} />
         <Stack.Screen name="add-account" options={{ headerShown: false }} />

@@ -4,7 +4,8 @@ import type { CodiPresentation } from "@cozi/backend/convex/lib/codiPresentation
 import { codiPresentationAt } from "@cozi/backend/convex/lib/codiPresentationDeadline";
 import { codiQrImage } from "@cozi/backend/convex/lib/codiQr";
 import { DEFAULT_EXPIRY_MINUTES } from "@cozi/backend/convex/lib/expiry";
-import { useAction } from "convex/react";
+import { useAction, useMutation } from "convex/react";
+import { merchantQr } from "@cozi/backend/convex/lib/merchantQr";
 import { Image } from "expo-image";
 import { Button, Input, Label, Spinner, Text, TextField, useToast } from "heroui-native";
 import qrcode from "qrcode-generator";
@@ -21,16 +22,21 @@ export function CodiPayment({
   orderId,
   state,
   isPayer = false,
+  canScan = false,
 }: {
   orderId: Id<"orders">;
   state: CodiPresentation;
   isPayer?: boolean;
+  canScan?: boolean;
 }) {
   const createCodiCharge = useAction(api.pey.actions.createCodiCharge);
   const refreshPayment = useAction(api.pey.actions.refreshPayment);
   const profile = useProfile();
   const { toast } = useToast();
-  const [method, setMethod] = useState<"qr" | "push">("qr");
+  const [method, setMethod] = useState<"qr" | "push" | "scan">("qr");
+  const prepare = useMutation(api.orders.prepareMerchantQr);
+  const [token, setToken] = useState<string>();
+  const image = useMemo(() => (token ? codiQrImage(merchantQr(token), qrcode) : null), [token]);
 
   // Perfil guarda E.164 (+52...); CoDi pide los 10 dígitos nacionales.
   const [phone, setPhone] = useState(() =>
@@ -169,7 +175,9 @@ export function CodiPayment({
           </>
         ) : activePayment.method === "codi_push" ? (
           <Text className="text-center text-sm text-muted">
-            Quien paga confirma la solicitud CoDi en su app bancaria.
+            {isPayer
+              ? "Abre la notificación de tu banco y autoriza el pago."
+              : "Espera a que quien paga confirme la solicitud en su banco."}
           </Text>
         ) : (
           <Text className="text-center text-sm text-muted">Estamos preparando el pago.</Text>
@@ -200,6 +208,7 @@ export function CodiPayment({
   }
 
   const { renew, previous } = state;
+  const selectedMethod = method === "scan" && (!canScan || renew) ? "qr" : method;
   const validPhone = /^\d{10}$/.test(phone);
 
   return (
@@ -212,59 +221,101 @@ export function CodiPayment({
       <View className="flex-row gap-2">
         <Button
           className="flex-1"
-          variant={method === "qr" ? "primary" : "secondary"}
+          variant={selectedMethod === "qr" ? "primary" : "secondary"}
           onPress={() => setMethod("qr")}
         >
           <Button.Label>Código QR</Button.Label>
         </Button>
         <Button
           className="flex-1"
-          variant={method === "push" ? "primary" : "secondary"}
+          variant={selectedMethod === "push" ? "primary" : "secondary"}
           onPress={() => setMethod("push")}
         >
           <Button.Label>Al celular</Button.Label>
         </Button>
-      </View>
-      <Text className="text-sm text-muted">
-        {method === "qr"
-          ? "Quien paga escanea el código desde su app bancaria."
-          : "Quien paga recibe una solicitud CoDi en su app bancaria y la confirma ahí."}
-      </Text>
-      {method === "push" ? (
-        <TextField>
-          <Label>Celular de quien paga</Label>
-          <Input
-            accessibilityLabel="Celular de quien paga"
-            value={phone}
-            onChangeText={(value) => setPhone(value.replaceAll(/\D/g, "").slice(0, 10))}
-            placeholder="10 dígitos"
-            keyboardType="phone-pad"
-            maxLength={10}
-          />
-        </TextField>
-      ) : null}
-      <Button
-        isDisabled={pending || (method === "push" && !validPhone)}
-        onPress={() =>
-          run(async () => {
-            await createCodiCharge({
-              orderId,
-              method,
-              supportsQrString: true,
-              payerPhone: method === "push" ? phone : undefined,
-              expiresInMinutes: renew ? DEFAULT_EXPIRY_MINUTES : undefined,
-            });
-          }, "No pudimos generar el cobro CoDi")
-        }
-      >
-        {pending ? (
-          <Spinner size="sm" color="default" />
-        ) : (
-          <Button.Label>
-            {renew ? "Renovar cobro" : method === "qr" ? "Mostrar QR" : "Enviar cobro CoDi"}
-          </Button.Label>
+        {canScan && !renew && (
+          <Button
+            className="flex-1"
+            variant={selectedMethod === "scan" ? "primary" : "secondary"}
+            onPress={() => setMethod("scan")}
+          >
+            <Button.Label>QR Cozi</Button.Label>
+          </Button>
         )}
-      </Button>
+      </View>
+      {selectedMethod === "scan" ? (
+        <View className="items-center gap-3">
+          <Text className="text-center text-sm text-muted">
+            Tu cliente abre Cozi, toca Escanear y confirma el pago en su banco.
+          </Text>
+          {image ? (
+            <Image
+              source={image}
+              accessibilityLabel="QR Cozi del pedido"
+              style={{ width: 240, height: 240 }}
+            />
+          ) : (
+            <Button
+              isDisabled={pending}
+              onPress={() =>
+                run(
+                  async () => setToken(await prepare({ orderId })),
+                  "No pudimos mostrar el QR Cozi.",
+                )
+              }
+            >
+              <Button.Label>Mostrar QR Cozi</Button.Label>
+            </Button>
+          )}
+        </View>
+      ) : (
+        <>
+          <Text className="text-sm text-muted">
+            {selectedMethod === "qr"
+              ? "Quien paga escanea el código desde su app bancaria."
+              : "Quien paga recibe una solicitud CoDi en su app bancaria y la confirma ahí."}
+          </Text>
+          {selectedMethod === "push" ? (
+            <TextField>
+              <Label>Celular de quien paga</Label>
+              <Input
+                accessibilityLabel="Celular de quien paga"
+                value={phone}
+                onChangeText={(value) => setPhone(value.replaceAll(/\D/g, "").slice(0, 10))}
+                placeholder="10 dígitos"
+                keyboardType="phone-pad"
+                maxLength={10}
+              />
+            </TextField>
+          ) : null}
+          <Button
+            isDisabled={pending || (selectedMethod === "push" && !validPhone)}
+            onPress={() =>
+              run(async () => {
+                await createCodiCharge({
+                  orderId,
+                  method: selectedMethod,
+                  supportsQrString: true,
+                  payerPhone: selectedMethod === "push" ? phone : undefined,
+                  expiresInMinutes: renew ? DEFAULT_EXPIRY_MINUTES : undefined,
+                });
+              }, "No pudimos generar el cobro CoDi")
+            }
+          >
+            {pending ? (
+              <Spinner size="sm" color="default" />
+            ) : (
+              <Button.Label>
+                {renew
+                  ? "Renovar cobro"
+                  : selectedMethod === "qr"
+                    ? "Mostrar QR"
+                    : "Enviar cobro CoDi"}
+              </Button.Label>
+            )}
+          </Button>
+        </>
+      )}
     </View>
   );
 }

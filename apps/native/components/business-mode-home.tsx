@@ -201,6 +201,19 @@ export function BusinessModeHome() {
 
           <Pressable
             accessibilityRole="button"
+            onPress={() => router.push("/scan")}
+            className="flex-row items-center gap-3 rounded-2xl p-4"
+            style={glass}
+          >
+            <Icon name="scan-outline" size={20} color={accent.hex} />
+            <Text className="flex-1 text-sm font-semibold text-foreground" style={textPrimary}>
+              Escanear
+            </Text>
+            <Icon name="chevron-forward" size={18} color={accent.hex} />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/business-closeout")}
             className="flex-row items-center gap-3 rounded-2xl p-4"
             style={glass}

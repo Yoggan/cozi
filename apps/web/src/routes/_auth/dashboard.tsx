@@ -13,6 +13,7 @@ import {
   CopyIcon,
   PlusIcon,
   ReceiptIcon,
+  ScanIcon,
   ShareNetworkIcon,
 } from "@phosphor-icons/react";
 
@@ -60,6 +61,7 @@ function Dashboard() {
             >
               <RoundAction to="/business/new-order" label="Nuevo pedido" Icon={PlusIcon} primary />
               <RoundAction to="/business/orders" label="Pedidos" Icon={ReceiptIcon} />
+              <RoundAction to="/scan" label="Escanear" Icon={ScanIcon} />
               <RoundAction to="/business/closeout" label="Corte" Icon={ChartBarIcon} />
             </HandleHero>
             <BusinessTotals businessId={business._id} />
@@ -81,6 +83,7 @@ function Dashboard() {
         <div className="space-y-4">
           <HandleHero eyebrow="Personal · MXN" handle={profile.handle}>
             <RoundAction to="/send" label="Enviar" Icon={ArrowUpRightIcon} primary />
+            <RoundAction to="/scan" label="Escanear" Icon={ScanIcon} />
             <RoundAction to="/request" label="Cobrar" Icon={ArrowDownLeftIcon} />
             <RoundAction to="/accounts" label="Cuenta" Icon={BankIcon} />
           </HandleHero>
@@ -193,7 +196,10 @@ function HandleHero({
           </Button>
         </div>
       )}
-      <nav aria-label="Acciones" className="flex justify-center gap-6 sm:gap-10">
+      <nav
+        aria-label="Acciones"
+        className="flex flex-wrap justify-evenly gap-2 sm:justify-center sm:gap-10"
+      >
         {children}
       </nav>
     </section>
@@ -208,6 +214,7 @@ function RoundAction({
 }: {
   to:
     | "/send"
+    | "/scan"
     | "/request"
     | "/accounts"
     | "/business/new-order"

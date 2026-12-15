@@ -75,11 +75,13 @@ export const QR_ALREADY_ISSUED_MESSAGE =
  * QR or push can no longer be paid: only a confirmed payment moves a public obligation.
  */
 export function holdsPublicAttemptOpen(
-  order: Parameters<typeof isPublicObligation>[0] | null,
+  order: (Parameters<typeof isPublicObligation>[0] & { scanPayment?: boolean }) | null,
   status: string,
 ): boolean {
   return Boolean(
-    order && isPublicObligation(order) && (status === "failed" || status === "expired"),
+    order &&
+    (order.scanPayment || isPublicObligation(order)) &&
+    (status === "failed" || status === "expired"),
   );
 }
 

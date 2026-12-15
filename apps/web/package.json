@@ -28,6 +28,7 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "convex-helpers": "0.1.135",
+    "jsqr": "1.4.0",
     "next-themes": "catalog:",
     "nitro": "3.0.261103-rc",
     "qrcode-generator": "^2.0.4",

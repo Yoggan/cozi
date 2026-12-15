@@ -169,6 +169,8 @@ export interface PeyPaymentUpdate {
 export interface PaymentProviderRefs {
   expiresAt?: number;
   method: PaymentMethod;
+  attemptId?: string;
+  peyBankAccountId?: string;
   peyReference?: string;
   peyPaymentId?: string;
   peyPaymentLinkId?: string;
@@ -186,7 +188,9 @@ export interface PeyClient {
   listBankAccountTransactions(
     id: string,
     options?: PaymentLookupOptions,
-  ): Promise<Array<PeyPaymentUpdate & { transactionId?: string }>>;
+  ): Promise<
+    Array<PeyPaymentUpdate & { transactionId?: string; externalMetadata?: Record<string, string> }>
+  >;
   getPaymentLink(id: string, options?: PaymentLookupOptions): Promise<PeyPaymentLinkResult>;
   getTransaction(id: string, signal?: AbortSignal): Promise<PeyTransactionResult>;
 }

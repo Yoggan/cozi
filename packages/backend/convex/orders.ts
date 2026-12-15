@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mockRefundWorkflowEnabled } from "../refundWorkflow/records";
+import { getReceivingBankAccount } from "./lib/bankAccounts";
 import { effectiveOrderStatus, orderDeadline } from "./lib/expiry";
 import {
   canTransition,
@@ -23,7 +24,7 @@ import { readOrderBusiness, resolveOrderCounterpart } from "./lib/orderParties";
 import { coziAuthUserId } from "./lib/refundIdentity";
 import { readOrderRefundWorkflow, readParticipantRefundDetails } from "./lib/refundWorkflow";
 import { closeUnpublishedPayment, returnDuplicatePayment } from "./pey/mutations";
-import { findActivePayment, findBlockingPayment } from "./pey/queries";
+import { findActivePayment, findBlockingPayment, findExposedAttempt } from "./pey/queries";
 import { legacyQrImageUrl } from "./pey/qrCompatibility";
 import schema, { orderChannelValidator, orderStatusValidator } from "./schema";
 import type { OrderStatus } from "./schema";
@@ -116,6 +117,47 @@ function cleanOptionalNote(note: string | undefined, maxLength = 140): string | 
 
   return trimmed;
 }
+
+/** A seller can show a Cozi QR without creating a payable bank charge. */
+export const prepareMerchantQr = mutation({
+  args: { orderId: v.id("orders") },
+  handler: async (ctx, { orderId }) => {
+    const { user } = await getViewer(ctx);
+    const order = await ctx.db.get(orderId);
+
+    if (
+      !order?.businessId ||
+      order.sellerId !== user._id ||
+      order.paymentId ||
+      order.splitRole ||
+      order.settlementException ||
+      !isOrderOpen(effectiveOrderStatus(order.status, orderDeadline(order), Date.now())) ||
+      (await findBlockingPayment(ctx.db, order)) ||
+      (!order.scanToken && (await findExposedAttempt(ctx.db, orderId)))
+    ) {
+      throw new ConvexError("Este pedido no está disponible para QR Cozi.");
+    }
+
+    const business = await ctx.db.get(order.businessId);
+
+    if (!business || !isTakingOrders(business)) {
+      throw new ConvexError("El negocio no está aceptando pedidos");
+    }
+
+    if (!(await getReceivingBankAccount(ctx.db, business))) {
+      throw new ConvexError("Configura una cuenta bancaria verificada para recibir pagos");
+    }
+
+    if (order.scanToken) {
+      return order.scanToken;
+    }
+
+    const token = makePublicId();
+    await ctx.db.patch(orderId, { scanToken: token });
+
+    return token;
+  },
+});
 
 /**
  * Crea una orden de negocio (ej. una comida en un restaurante).
@@ -425,6 +467,16 @@ export const getByPublicId = query({
       p2pKind: order.p2pKind ?? null,
       direction: isSeller ? ("in" as const) : ("out" as const),
       status,
+      canScan: Boolean(
+        isSeller &&
+        order.businessId &&
+        !order.paymentId &&
+        !unresolved &&
+        (!latestPayment || order.scanToken) &&
+        !order.splitRole &&
+        !order.settlementException &&
+        isOrderOpen(status),
+      ),
       canRenew: !order.settlementException && !unresolved && isOrderOpen(order.status),
       publicCheckout: order.publicCheckout === true,
       splitRole: order.splitRole ?? null,

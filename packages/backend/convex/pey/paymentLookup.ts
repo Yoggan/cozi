@@ -11,6 +11,14 @@ export function getPaymentLookup(refs: PaymentProviderRefs) {
     return { kind: "transaction", id: refs.peyTransactionId } as const;
   }
 
+  if (refs.method === "codi_push" && refs.peyBankAccountId && refs.attemptId) {
+    return {
+      kind: "bank_account_push",
+      id: refs.peyBankAccountId,
+      attemptId: refs.attemptId,
+    } as const;
+  }
+
   if (refs.peyCodiId) {
     return { kind: "codi", id: refs.peyCodiId } as const;
   }

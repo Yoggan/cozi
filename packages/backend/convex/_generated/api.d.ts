@@ -37,6 +37,7 @@ import type * as lib_handles from "../lib/handles.js";
 import type * as lib_historyPagination from "../lib/historyPagination.js";
 import type * as lib_identifiers from "../lib/identifiers.js";
 import type * as lib_inventory from "../lib/inventory.js";
+import type * as lib_merchantQr from "../lib/merchantQr.js";
 import type * as lib_messageModeration from "../lib/messageModeration.js";
 import type * as lib_messageUnread from "../lib/messageUnread.js";
 import type * as lib_orderAmount from "../lib/orderAmount.js";
@@ -120,6 +121,7 @@ declare const fullApi: ApiFromModules<{
   "lib/historyPagination": typeof lib_historyPagination;
   "lib/identifiers": typeof lib_identifiers;
   "lib/inventory": typeof lib_inventory;
+  "lib/merchantQr": typeof lib_merchantQr;
   "lib/messageModeration": typeof lib_messageModeration;
   "lib/messageUnread": typeof lib_messageUnread;
   "lib/orderAmount": typeof lib_orderAmount;

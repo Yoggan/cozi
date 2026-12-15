@@ -427,6 +427,7 @@ export default function OrderScreen() {
               orderId={businessOrder.orderId}
               state={businessCodi}
               isPayer={!isBusinessSeller}
+              canScan={businessOrder.canScan}
             />
           </View>
         ) : null}
