@@ -12,6 +12,7 @@ import { copyIcon, copyLightIcon, shareIcon, shareLightIcon } from "@/lib/svg-xm
 import { useCoziGlassPalette } from "@/lib/cozi-glass-palette";
 import { COZI_LIGHT_COLORS } from "@/lib/themes";
 
+import { LOGO_ARC, LOGO_DOT } from "../../shared/cozi-logo";
 import { profileCodeHint } from "../../shared/transfer-guidance";
 
 const FONTS = { PlusJakartaSansMedium: mediumFont, PlusJakartaSansSemiBold: semiboldFont };
@@ -23,13 +24,6 @@ const QR_VERSION = 6;
 // Diameter, in modules, of the round area cleared for the logo (~13% of the code).
 // Decoding starts failing near 17% cleared, so keep headroom for real cameras.
 const LOGO_DIAMETER = 17;
-
-// symbol/A from the Figma brand file (tile 301 export), in its 300px viewBox.
-const LOGO_ARC =
-  "M198.888 109.008C190.472 98.9607 179.169 91.7469 166.511 88.3463C153.854 84.9458 140.457 85.5232 128.139 90.0003C115.822 94.4773 105.18 102.637 97.6607 113.371C90.1409 124.105 86.1072 136.894 86.1072 150C86.1072 163.106 90.1409 175.895 97.6607 186.629C105.18 197.363 115.822 205.523 128.139 210C140.457 214.477 153.854 215.054 166.511 211.654C179.169 208.253 190.472 201.039 198.888 190.992";
-
-const LOGO_DOT =
-  "M150 170.16C161.134 170.16 170.16 161.134 170.16 150C170.16 138.866 161.134 129.84 150 129.84C138.866 129.84 129.84 138.866 129.84 150C129.84 161.134 138.866 170.16 150 170.16Z";
 
 // The glyph's arc is a circle centered at (150, 150) with an outer diameter of ~155 (stroke included).
 const GLYPH_CENTER = 150;
