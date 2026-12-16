@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
+import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import React from "react";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
@@ -21,7 +22,13 @@ export async function renderSection(node: ReactNode) {
 
   await router.load();
 
-  return renderToString(<RouterProvider router={router} />);
+  return renderToString(
+    <MotionConfig reducedMotion="user">
+      <LazyMotion features={domAnimation}>
+        <RouterProvider router={router} />
+      </LazyMotion>
+    </MotionConfig>,
+  );
 }
 
 export const RAW_HEX = /#[0-9a-f]{3,8}\b/i;

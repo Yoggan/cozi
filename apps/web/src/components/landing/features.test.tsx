@@ -29,6 +29,15 @@ await describe("Features", async () => {
     assert.equal(count(/<li[\s>]/g), 3);
   });
 
+  await it("shows the QR, split and contacts visuals", () => {
+    assert.match(html, /Cobro para @cafe\.musgo/);
+    assert.match(html, /\$64\.00/);
+    assert.match(html, /@ana\.lu/);
+    assert.match(html, /@jorgezazueta/);
+    assert.match(html, /Pendiente/);
+    assert.match(html, /@dani\.p/);
+  });
+
   await it("uses only tokens, tú copy and no error colours", () => {
     assert.doesNotMatch(html, RAW_HEX);
     assert.doesNotMatch(html, /\busted\b|su cuenta/i);

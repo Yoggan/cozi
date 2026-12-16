@@ -1,5 +1,11 @@
-import { buttonVariants } from "@cozi/ui/components/button";
 import { CaretDownIcon } from "@phosphor-icons/react";
+import { useHydrated } from "@tanstack/react-router";
+import { m, useReducedMotion } from "motion/react";
+import { useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
+
+import { Fireflies } from "./fireflies";
+import { EASE, Reveal } from "./reveal";
 
 const QUESTIONS = [
   {
@@ -28,46 +34,93 @@ const QUESTIONS = [
   },
 ];
 
+function FaqItem({ question, answer, delay }: { question: string; answer: string; delay: number }) {
+  const reduced = useReducedMotion() ?? false;
+  const hydrated = useHydrated();
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const managed = hydrated && !reduced;
+
+  function handleToggle(event: ReactMouseEvent<HTMLElement>) {
+    if (!managed) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (!open) {
+      setExpanded(true);
+      setOpen(true);
+    } else {
+      setOpen(false);
+    }
+  }
+
+  return (
+    <Reveal delay={delay}>
+      <details open={managed ? expanded : undefined}>
+        <summary onClick={handleToggle}>
+          {question}
+          <CaretDownIcon aria-hidden="true" size={20} />
+        </summary>
+        <m.div
+          className="faq-body"
+          initial={false}
+          animate={managed ? { height: open ? "auto" : 0, opacity: open ? 1 : 0 } : undefined}
+          transition={{ duration: 0.38, ease: EASE }}
+          onAnimationComplete={() => {
+            if (managed && !open) {
+              setExpanded(false);
+            }
+          }}
+        >
+          <p>{answer}</p>
+        </m.div>
+      </details>
+    </Reveal>
+  );
+}
+
 export function Faq({ waitlistOpen }: { waitlistOpen: boolean }) {
   return (
-    <section id="preguntas" aria-labelledby="preguntas-title" className="py-16 sm:py-24">
-      <div className="mx-auto w-full max-w-5xl px-4 sm:px-8">
-        <h2 id="preguntas-title" className="text-3xl font-bold tracking-tight sm:text-4xl">
-          Preguntas frecuentes.
-        </h2>
-        <div className="mt-12 grid gap-4">
-          {QUESTIONS.map((item) => (
-            <details key={item.question} className="group rounded-3xl border bg-card p-6">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-full text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                {item.question}
-                <CaretDownIcon
-                  aria-hidden="true"
-                  className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
-                />
-              </summary>
-              <p className="mt-4 text-base text-muted-foreground sm:text-lg">{item.answer}</p>
-            </details>
-          ))}
-        </div>
-
-        {waitlistOpen && (
-          <div
-            aria-labelledby="cierre-title"
-            role="region"
-            className="mt-16 rounded-[2rem] bg-brand px-6 py-16 text-center text-brand-foreground sm:mt-24 sm:px-12"
-          >
-            <h2 id="cierre-title" className="text-3xl font-bold tracking-tight sm:text-4xl">
-              Únete a la lista de espera.
-            </h2>
-            <p className="mt-4 text-base opacity-80 sm:text-lg">
-              Recibe una invitación para usar Cozi en iOS y Android.
-            </p>
-            <a href="#lista" className={buttonVariants({ size: "lg", className: "mt-8" })}>
-              Unirme a la lista
-            </a>
+    <>
+      <section id="preguntas" aria-labelledby="preguntas-title" className="block">
+        <div className="wrap">
+          <Reveal>
+            <p className="eyebrow">Preguntas</p>
+          </Reveal>
+          <Reveal delay={0.09}>
+            <h2 id="preguntas-title">Preguntas frecuentes.</h2>
+          </Reveal>
+          <div className="faq">
+            {QUESTIONS.map((item, index) => (
+              <FaqItem
+                key={item.question}
+                question={item.question}
+                answer={item.answer}
+                delay={index * 0.06}
+              />
+            ))}
           </div>
-        )}
-      </div>
-    </section>
+        </div>
+      </section>
+
+      {waitlistOpen && (
+        <section aria-labelledby="cierre-title" className="block">
+          <div className="wrap">
+            <Reveal>
+              <div aria-labelledby="cierre-title" role="region" className="closing">
+                <Fireflies className="ff" />
+                <h2 id="cierre-title">Únete a la lista de espera.</h2>
+                <p>Recibe una invitación para usar Cozi en iOS y Android.</p>
+                <a href="#lista" className="btn btn-primary">
+                  Unirme a la lista
+                </a>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+      )}
+    </>
   );
 }

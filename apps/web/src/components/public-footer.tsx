@@ -2,48 +2,37 @@ import { Link } from "@tanstack/react-router";
 
 export function PublicFooter() {
   return (
-    <footer className="border-t border-border bg-background">
-      <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-8 sm:py-14">
-        <div className="grid gap-8 md:grid-cols-2 md:items-start">
-          <div className="space-y-2.5">
-            <Link
-              to="/"
-              aria-label="Cozi, inicio"
-              className="inline-block text-[1.75rem] leading-none font-extrabold tracking-[-0.09em] text-foreground"
-            >
-              cozi
-            </Link>
-            <p className="max-w-xs text-[0.875rem] leading-relaxed text-muted-foreground">
-              Pagos entre personas y negocios locales por CoDi en México, directo a tu banco y sin
-              comisiones.
-            </p>
-          </div>
-
-          <nav aria-label="Información y acceso" className="grid gap-2.5 text-[0.875rem]">
-            <Link
-              to="/privacidad"
-              className="w-fit font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Aviso de privacidad
-            </Link>
-            <Link
-              to="/terminos"
-              className="w-fit font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Términos y condiciones
-            </Link>
-            <Link
-              to="/dashboard"
-              className="w-fit font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Inicia sesión
-            </Link>
-          </nav>
-        </div>
-
-        <div className="mt-10 border-t border-border pt-6 text-[0.875rem] text-muted-foreground">
-          © 2026 Cozi. México.
-        </div>
+    <footer className="border-t border-border bg-background text-muted-foreground">
+      <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center gap-x-6 gap-y-4 px-4 py-8 pb-12 text-[0.9375rem] md:px-8">
+        <Link
+          to="/"
+          aria-label="Cozi, inicio"
+          className="inline-flex items-center gap-2 rounded-lg text-2xl leading-none font-extrabold tracking-[-0.04em] text-foreground"
+        >
+          <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M24.5 9.2A11 11 0 1 0 24.5 22.8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+            <circle cx="16.5" cy="16" r="4.2" fill="currentColor" />
+          </svg>
+          cozi
+        </Link>
+        <span>© 2026 Cozi</span>
+        <nav aria-label="Legal" className="ml-auto flex flex-wrap gap-6">
+          <Link to="/terminos" className="rounded-lg transition-colors hover:text-foreground">
+            Términos
+          </Link>
+          <Link to="/privacidad" className="rounded-lg transition-colors hover:text-foreground">
+            Privacidad
+          </Link>
+          <Link to="/dashboard" className="rounded-lg transition-colors hover:text-foreground">
+            Inicia sesión
+          </Link>
+        </nav>
       </div>
     </footer>
   );

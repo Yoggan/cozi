@@ -34,8 +34,9 @@ await describe("Steps (cómo funciona)", async () => {
       ["Elige tu @", "Agrega tu CLABE una sola vez.", "Manda y cobra."],
     );
     items.forEach((li, i) => {
-      assert.ok(text(li).startsWith(`0${i + 1} —`), `step ${i + 1} numbering`);
+      assert.ok(text(li).startsWith(`0${i + 1}`), `step ${i + 1} numbering`);
     });
+    assert.match(html, /steps-rail/);
   });
 
   await it("uses tokens only and tú copy", () => {
