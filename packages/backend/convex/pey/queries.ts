@@ -4,7 +4,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, query } from "../_generated/server";
 import type { DatabaseReader, QueryCtx } from "../_generated/server";
-import { getReceivingBankAccount } from "../lib/bankAccounts";
+import { getReceivingBankAccount, isTestSendDestination } from "../lib/bankAccounts";
 import { effectiveOrderStatus, orderDeadline } from "../lib/expiry";
 import { isPublicObligation } from "../lib/guestCheckout";
 import { normalizeMxPhone } from "../lib/requestSplit";
@@ -387,6 +387,10 @@ export const getOrderForCharge = internalQuery({
             ? "El negocio aún no puede recibir pagos"
             : "Esa persona aún no puede recibir pagos",
       );
+    }
+
+    if (order.p2pKind === "send" && (await isTestSendDestination(bankAccount))) {
+      throw new ConvexError("La cuenta de destino es de prueba. Inicia un nuevo envío.");
     }
 
     return { order, business, bankAccount };

@@ -27,13 +27,39 @@ export default function ActivityList({ direction }: { direction: Direction }) {
     { initialNumItems: PAGE_SIZE },
   );
 
+  const tests = usePaginatedQuery(api.p2p.listTestTransfers, direction === "all" ? {} : "skip", {
+    initialNumItems: 10,
+  });
+
+  const showTests = direction === "all" && tests.results.length > 0;
+
   if (status === "LoadingFirstPage") {
     return <Loading />;
   }
 
   return (
     <>
-      {results.length > 0 || status === "Exhausted" ? (
+      {showTests ? (
+        <section className="grid gap-3 rounded-2xl border p-4">
+          <h2 className="font-semibold">Pruebas</h2>
+          {tests.results.map((row) => (
+            <div key={row.id} className="flex items-center justify-between gap-3">
+              <div>
+                {row.incoming ? "De" : "Para"} @{row.handle}
+                <p className="text-sm text-muted-foreground">{dateTime(row.createdAt)}</p>
+              </div>
+              <strong className="tabular-nums">{money(row.amountCents)}</strong>
+            </div>
+          ))}
+          {tests.status === "CanLoadMore" ? (
+            <Button variant="secondary" onClick={() => tests.loadMore(10)}>
+              Ver más pruebas
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+      {showTests && results.length === 0 && status === "Exhausted" ? null : results.length > 0 ||
+        status === "Exhausted" ? (
         <ActivityRows
           items={results}
           emptyMessage={

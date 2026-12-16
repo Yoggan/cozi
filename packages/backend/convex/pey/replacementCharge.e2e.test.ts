@@ -37,7 +37,7 @@ async function setupP2p(t: BackendTest): Promise<PrivateOrder> {
   });
 
   await linkReceivingClabe(receiver.client, {
-    clabe: "012180015826225713",
+    clabe: "014180015826225719",
     holderName: "Jorge Castro",
   });
 
@@ -45,6 +45,10 @@ async function setupP2p(t: BackendTest): Promise<PrivateOrder> {
     recipientHandle: "@jorge_c",
     amountCents: 25_000,
   });
+
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
 
   return { client: sender.client, orderId: transfer.orderId, publicId: transfer.publicId };
 }

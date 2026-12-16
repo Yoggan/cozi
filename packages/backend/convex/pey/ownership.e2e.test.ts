@@ -11,7 +11,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { clabeFingerprint } from "../lib/clabeOwnership";
 
-const CLABE = "012180015826225713";
+const CLABE = "014180015826225719";
 const OTHER_CLABE = "002180000000000001";
 const FINGERPRINT_SECRET = "test_fingerprint_secret";
 
@@ -250,6 +250,10 @@ test("una CLABE nueva queda pendiente, no recibe, y el webhook desde la CLABE co
     recipientHandle: "@ana_owner",
     amountCents: 10_000,
   });
+
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
 
   await expect(
     beto.client.action(api.pey.actions.createCodiCharge, {
@@ -555,7 +559,7 @@ test("gana quien comprueba: el otro perfil pierde la cuenta y sus cobros sin pub
     expect.arrayContaining([
       expect.objectContaining({
         kind: "account_removed",
-        masked: "•••• 5713",
+        masked: "•••• 5719",
         handled: false,
         actionLabel: "No lo reconozco",
         removedReason: "claimed_elsewhere",
@@ -604,7 +608,7 @@ test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela p
     userId: beto.userId,
     peyBankAccountId: "ba_beto_confirmed",
     accountType: "clabe",
-    accountNumberMasked: "•••• 5713",
+    accountNumberMasked: "•••• 5719",
     holderName: "Beto Ruiz",
     status: "verified",
     clabeFingerprint: fingerprint,
@@ -624,6 +628,10 @@ test("«No fui yo» solo quita la cuenta de quien lo reporta y soporte congela p
     recipientHandle: "@beto_freeze",
     amountCents: 10_000,
   });
+
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
 
   const charge = await ana.client.action(api.pey.actions.createCodiCharge, {
     orderId: transfer.orderId,
@@ -821,6 +829,10 @@ test("«No lo reconozco» solo bloquea la cuenta de quien lo reporta; soporte co
     amountCents: 9000,
   });
 
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
+
   const charge = await ana.client.action(api.pey.actions.createCodiCharge, {
     orderId: transfer.orderId,
     method: "qr",
@@ -900,7 +912,7 @@ test("una cuenta heredada sin microcobro sigue recibiendo", async () => {
     userId: ana.userId,
     peyBankAccountId: "mock_legacy_clabe",
     accountType: "clabe",
-    accountNumberMasked: "•••• 5713",
+    accountNumberMasked: "•••• 5719",
     holderName: "Ana Pérez",
     status: "verified",
     setDefault: true,
@@ -918,6 +930,10 @@ test("una cuenta heredada sin microcobro sigue recibiendo", async () => {
     recipientHandle: "@ana_legacy",
     amountCents: 10_000,
   });
+
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
 
   const charge = await beto.client.action(api.pey.actions.createCodiCharge, {
     orderId: transfer.orderId,
@@ -1013,7 +1029,7 @@ test("el backfill guarda la huella de una cuenta heredada y es idempotente", asy
     userId: ana.userId,
     peyBankAccountId: "ba_legacy_backfill",
     accountType: "clabe",
-    accountNumberMasked: "•••• 5713",
+    accountNumberMasked: "•••• 5719",
     holderName: "Ana Pérez",
     status: "verified",
     setDefault: true,

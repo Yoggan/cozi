@@ -37,7 +37,7 @@ async function setupSend(t: BackendTest, amountCents = 25_000) {
   });
 
   await linkReceivingClabe(receiver.client, {
-    clabe: "012180015826225713",
+    clabe: "014180015826225719",
     holderName: "Jorge Castro",
   });
 
@@ -45,6 +45,10 @@ async function setupSend(t: BackendTest, amountCents = 25_000) {
     recipientHandle: "@jorge_c",
     amountCents,
   });
+
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
 
   return { sender, receiver, ...transfer };
 }

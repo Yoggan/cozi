@@ -1,3 +1,4 @@
+import { getReceivingBankAccount, isTestSendDestination } from "./lib/bankAccounts";
 import { codiPresentation } from "./lib/codiPresentation";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
@@ -91,6 +92,38 @@ async function resolveUserHandle(ctx: QueryCtx | MutationCtx, rawHandle: string)
   return { user, handle: handleDocument.handle, handleId: handleDocument._id };
 }
 
+export const listTestTransfers = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const { user } = await getViewer(ctx);
+    const transfers = stream(ctx.db, schema).query("testTransfers");
+
+    const result = await mergedStream(
+      [
+        transfers.withIndex("by_sender", (q) => q.eq("senderId", user._id)).order("desc"),
+        transfers.withIndex("by_recipient", (q) => q.eq("recipientId", user._id)).order("desc"),
+      ],
+      ["_creationTime"],
+    ).paginate(normalizeHistoryPaginationOpts(paginationOpts));
+
+    return {
+      ...result,
+      page: result.page.map((row) => {
+        const incoming = row.recipientId === user._id;
+
+        return {
+          id: row._id,
+          createdAt: row._creationTime,
+          incoming,
+          handle: incoming ? row.senderHandle : row.recipientHandle,
+          amountCents: row.amountCents,
+          note: row.note,
+        };
+      }),
+    };
+  },
+});
+
 /** Enviar dinero a un @handle. El pagador inicia la orden. */
 export const createTransfer = mutation({
   args: {
@@ -115,6 +148,21 @@ export const createTransfer = mutation({
     const amountCents = validateP2pAmount(args.amountCents, minimumCents);
     const note = cleanNote(args.note);
     const now = Date.now();
+    const account = await getReceivingBankAccount(ctx.db, recipient.user._id);
+
+    if (await isTestSendDestination(account)) {
+      await ctx.db.insert("testTransfers", {
+        senderId: viewer.user._id,
+        recipientId: recipient.user._id,
+        senderHandle: viewer.handle,
+        recipientHandle: recipient.handle,
+        amountCents,
+        note,
+      });
+
+      return { simulated: true as const, amountCents };
+    }
+
     const publicId = makePublicId();
 
     const orderId = await ctx.db.insert("orders", {
@@ -159,7 +207,7 @@ export const createTransfer = mutation({
       await ctx.db.patch(savedContact._id, { lastUsedAt: now, updatedAt: now });
     }
 
-    return { orderId, publicId, amountCents };
+    return { simulated: false as const, orderId, publicId, amountCents };
   },
 });
 

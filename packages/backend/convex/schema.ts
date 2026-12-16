@@ -298,6 +298,17 @@ export default defineSchema({
    * Cuenta receptora en Pey. Nunca guardamos CLABE/tarjeta completa:
    * Pey es la fuente de verdad y aquí solo queda la referencia y la máscara.
    */
+  testTransfers: defineTable({
+    senderId: v.id("users"),
+    recipientId: v.id("users"),
+    senderHandle: v.string(),
+    recipientHandle: v.string(),
+    amountCents: v.number(),
+    note: v.optional(v.string()),
+  })
+    .index("by_sender", ["senderId"])
+    .index("by_recipient", ["recipientId"]),
+
   bankAccounts: defineTable({
     userId: v.id("users"),
     businessId: v.optional(v.id("businesses")),

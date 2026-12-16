@@ -4,6 +4,8 @@ import { Icon } from "@/components/icon";
 import type { IconName } from "@/components/icon";
 import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import Animated, { FadeInDown } from "react-native-reanimated";
+import { formatMxn } from "@/lib/money";
 import { StatusBar } from "expo-status-bar";
 import { useToast } from "heroui-native";
 import { useEffect, useState } from "react";
@@ -135,6 +137,7 @@ export default function SendScreen() {
   const [recipient, setRecipient] = useState(initialHandle?.replace(/^@/, "") ?? "");
   const [amountText, setAmountText] = useState("");
   const [note, setNote] = useState("");
+  const [completed, setCompleted] = useState<{ amountCents: number; handle: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSavingContact, setIsSavingContact] = useState(false);
   const [handleFocused, setHandleFocused] = useState(false);
@@ -209,6 +212,12 @@ export default function SendScreen() {
         note: note.trim() || undefined,
       });
 
+      if (order.simulated) {
+        setCompleted({ amountCents: order.amountCents, handle: cleanRecipient });
+
+        return;
+      }
+
       router.replace({
         pathname: "/order/[publicId]",
         params: { publicId: order.publicId },
@@ -221,6 +230,46 @@ export default function SendScreen() {
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  if (completed) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: theme.background,
+          padding: 24,
+          paddingBottom: insets.bottom + 24,
+        }}
+      >
+        <Animated.View
+          entering={FadeInDown.duration(300)}
+          style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }}
+        >
+          <Icon name="checkmark-circle" size={64} color={theme.successText} />
+          <Text
+            accessibilityRole="header"
+            style={{ color: theme.text, fontSize: 24, fontWeight: "600" }}
+          >
+            Listo
+          </Text>
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={{ color: theme.text, fontSize: 42, fontWeight: "700" }}
+          >
+            {formatMxn(completed.amountCents)}
+          </Text>
+          <Text style={{ color: theme.textMuted, fontSize: 18 }}>Para @{completed.handle}</Text>
+        </Animated.View>
+        <PrimaryPillButton
+          isDisabled={false}
+          isSubmitting={false}
+          label="Volver al inicio"
+          onPress={() => router.replace("/(app)")}
+        />
+      </View>
+    );
   }
 
   return (
@@ -367,7 +416,7 @@ export default function SendScreen() {
             >
               {recipientLookup && !recipientLookup.isSelf
                 ? recipientLookup.canReceive
-                  ? `Pago CoDi a nombre de @${cleanRecipient}. El dinero llega directo a su cuenta.`
+                  ? `Revisa el monto y confirma que quieres enviar a @${cleanRecipient}.`
                   : "Cuando active su cuenta receptora podrás enviarle dinero por CoDi."
                 : "Pagos directos por CoDi."}
             </Text>
