@@ -1217,6 +1217,10 @@ test("un numRef de un cobro normal no se confunde con el de una comprobación", 
     amountCents: 5000,
   });
 
+  if (transfer.simulated) {
+    throw new Error("Expected a real order");
+  }
+
   const charge = await beto.client.action(api.pey.actions.createCodiCharge, {
     orderId: transfer.orderId,
     method: "qr",

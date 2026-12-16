@@ -35,6 +35,10 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
       note: "Boleto de cine",
     });
 
+    if (transfer.simulated) {
+      throw new Error("Expected a real order");
+    }
+
     const initialState = await sender.client.query(api.messages.getOrderThreadState, {
       orderPublicId: transfer.publicId,
     });
@@ -156,10 +160,18 @@ describe("E2E: in-app messaging attached to orders and businesses", () => {
       amountCents: 2000,
     });
 
+    if (outbound.simulated) {
+      throw new Error("Expected a real order");
+    }
+
     const inbound = await bob.client.mutation(api.p2p.createTransfer, {
       recipientHandle: "pair_alice",
       amountCents: 3000,
     });
+
+    if (inbound.simulated) {
+      throw new Error("Expected a real order");
+    }
 
     const [first, second] = await Promise.all([
       alice.client.mutation(api.messages.getOrCreateOrderThread, {

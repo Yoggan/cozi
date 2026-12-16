@@ -1,3 +1,6 @@
+import { api } from "@cozi/backend/convex/_generated/api";
+import { usePaginatedQuery } from "convex-helpers/react";
+import { formatMxn } from "@/lib/money";
 import { FilterPill } from "@/components/filter-pill";
 import { tabBarClearance } from "@/components/glass-tab-bar";
 import { Icon } from "@/components/icon";
@@ -139,6 +142,13 @@ export default function ActivityScreen() {
   const hasActiveQuery = filter !== "all" || activeSearch !== "";
   const { results, status, requestMore, scanPaused } = useActivityPages(queryArgs, offline);
 
+  const tests = usePaginatedQuery(
+    api.p2p.listTestTransfers,
+    hasActiveQuery || searchOpen ? "skip" : {},
+    { initialNumItems: 10 },
+  );
+
+  const showTests = !hasActiveQuery && !searchOpen && tests.results.length > 0;
   const loading = status === "LoadingFirstPage";
   const exhausted = status === "Exhausted";
   const isEmpty = exhausted && results.length === 0 && !hasActiveQuery && !searchOpen;
@@ -289,7 +299,30 @@ export default function ActivityScreen() {
         </View>
       ) : null}
 
-      {isEmpty ? (
+      {showTests ? (
+        <View style={[palette.glassStyle, { padding: 16, gap: 12, marginBottom: 16 }]}>
+          <Text style={[semibold, { color: palette.text }]}>Pruebas</Text>
+          {tests.results.map((row) => (
+            <View key={row.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: palette.text }}>
+                  {row.incoming ? "De" : "Para"} @{row.handle}
+                </Text>
+                <Text style={{ color: palette.muted }}>
+                  {new Date(row.createdAt).toLocaleString("es-MX")}
+                </Text>
+              </View>
+              <Text style={[semibold, { color: palette.text }]}>{formatMxn(row.amountCents)}</Text>
+            </View>
+          ))}
+          {tests.status === "CanLoadMore" ? (
+            <Button variant="secondary" onPress={() => tests.loadMore(10)}>
+              <Button.Label>Ver más pruebas</Button.Label>
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
+      {isEmpty && !showTests ? (
         <View className="flex-1 items-center justify-center py-6">
           <ActivityEmptyState onSend={() => router.push("/send")} />
         </View>

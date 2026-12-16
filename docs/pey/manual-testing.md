@@ -2,7 +2,7 @@
 
 How to send money from one Cozi account to another on a real phone and confirm both sides settle.
 
-> **This moves real money.** The nightly APK points at production Convex. Pey has no sandbox. To test without money, use the [mock-mode tests](#no-money-alternative-mock-mode-tests).
+> **Regular transfers move real money.** The nightly APK points at production Convex. Pey has no sandbox. To test without money, use the [mock-mode tests](#no-money-alternative-mock-mode-tests).
 
 ## 1. Set up two accounts
 
@@ -14,16 +14,20 @@ How to send money from one Cozi account to another on a real phone and confirm b
 
 On B, open **Profile → Cuentas para recibir → Agregar**, choose **CLABE**, and enter the CLABE and **Nombre del titular**. Pick one:
 
-| CLABE                                                                | Activation                         | Where the money goes           |
-| :------------------------------------------------------------------- | :--------------------------------- | :----------------------------- |
-| A real CLABE you own                                                 | Up to 5 business days with Banxico | Really arrives in that account |
-| Pey test CLABE `012180015826225713`, holder `Ramón Orraca Lascurain` | Instant                            | To Pey, **not refunded**       |
+| CLABE                                                                | Activation                         | Where the money goes                 |
+| :------------------------------------------------------------------- | :--------------------------------- | :----------------------------------- |
+| A real CLABE you own                                                 | Up to 5 business days with Banxico | Really arrives in that account       |
+| Pey test CLABE `012180015826225713`, holder `Ramón Orraca Lascurain` | Instant                            | Simulated in updated **Enviar** only |
 
 Only a `verified` account can receive. Until B has one, A's charge fails with "Esa persona aún no puede recibir pagos". Track activation from the account row (`bank-account-status` screen).
 
 ## 3. Send and pay
 
-Sends normally have a **$10 MXN minimum**. To test a **$0.01 MXN** send, set `COZI_ONE_CENT_TEST_PAIR` in the target Convex deployment to `<payer authUserId>:<recipient users document ID>`. Use a mobile build with support for the configured minimum. Only that sender and recipient pair gets the lower minimum. Remove the setting when you finish. Payments to Pey's test CLABE are non-refundable.
+With the updated backend and app, **Enviar** to the active, verified Pey test CLABE above ends at **Listo**. Check **Actividad → Pruebas** on both accounts. There is no order, bank request, receipt, refund or change to financial totals. If the account lacks its fingerprint, complete the CLABE fingerprint backfill first. Never approve a bank prompt for this test.
+
+For a real transfer to your own CLABE, follow these steps.
+
+Sends normally have a **$10 MXN minimum**. To test a **$0.01 MXN** send, set `COZI_ONE_CENT_TEST_PAIR` in the target Convex deployment to `<payer authUserId>:<recipient users document ID>`. Use a mobile build with support for the configured minimum. Only that sender and recipient pair gets the lower minimum. Remove the setting when you finish. Other flows and older deployments can still send real, non-refundable money to Pey.
 
 1. On A, tap **Enviar** on Inicio, enter `@B` and the test amount, and confirm. The app opens the order, which expires 30 minutes after the first charge.
 2. Pay with one of these:

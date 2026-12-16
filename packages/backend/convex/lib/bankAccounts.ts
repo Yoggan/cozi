@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values";
+import { clabeFingerprint } from "./clabeOwnership";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { codiQrImage } from "./codiQr";
@@ -78,6 +80,27 @@ async function routing(db: DatabaseReader, scope: Scope) {
     accounts,
     active: pickActiveAccount(accounts, personal ? undefined : scope.defaultBankAccountId),
   };
+}
+
+// Public instant-activation fixture documented by Pey. Never route by suffix alone.
+const PEY_TEST_CLABE = "012180015826225713";
+
+export async function isTestSendDestination(account: Doc<"bankAccounts"> | null) {
+  if (!account || account.accountType !== "clabe") {
+    return false;
+  }
+
+  if (!account.accountNumberMasked.endsWith(PEY_TEST_CLABE.slice(-4))) {
+    return false;
+  }
+
+  if (!account.clabeFingerprint) {
+    throw new ConvexError(
+      "No pudimos verificar la cuenta de destino. Actualiza la cuenta antes de enviar.",
+    );
+  }
+
+  return account.clabeFingerprint === (await clabeFingerprint(PEY_TEST_CLABE));
 }
 
 export async function getReceivingBankAccount(db: DatabaseReader, scope: Scope) {

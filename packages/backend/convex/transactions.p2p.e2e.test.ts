@@ -6,9 +6,78 @@ import {
   linkReceivingClabe,
   sendSignedPeyWebhook,
 } from "../test-utils/harness";
+import { clabeFingerprint } from "./lib/clabeOwnership";
 import { api, internal } from "./_generated/api";
 
 describe("E2E: P2P transfers, requests, and bank account activation webhooks", () => {
+  test("test sends stay private to both parties and never issue a payable order", async () => {
+    const t = createTestBackend();
+
+    const user = (handle: string) =>
+      createUser(t, { subject: handle, name: handle, email: handle + "@example.com", handle });
+
+    const sender = await user("test_sender");
+    const receiver = await user("test_receiver");
+    const stranger = await user("test_stranger");
+    const send = { recipientHandle: receiver.handle, amountCents: 2300 };
+    const old = await sender.client.mutation(api.p2p.createTransfer, send);
+
+    if (old.simulated) {
+      throw new Error("Expected a real order");
+    }
+
+    await linkReceivingClabe(receiver.client, {
+      clabe: "012180015826225713",
+      holderName: "Ramón Orraca Lascurain",
+    });
+    await expect(
+      sender.client.action(api.pey.actions.createCodiCharge, {
+        method: "qr",
+        orderId: old.orderId,
+      }),
+    ).rejects.toThrow("destino es de prueba");
+    const result = await sender.client.mutation(api.p2p.createTransfer, send);
+    expect(result).toEqual({ simulated: true, amountCents: 2300 });
+    const args = { paginationOpts: { cursor: null, numItems: 10 } };
+
+    for (const [viewer, incoming, handle] of [
+      [sender, false, receiver.handle],
+      [receiver, true, sender.handle],
+    ] as const) {
+      const history = await viewer.client.query(api.p2p.listTestTransfers, args);
+      expect(history.page).toMatchObject([{ incoming, handle, amountCents: 2300 }]);
+    }
+
+    expect((await stranger.client.query(api.p2p.listTestTransfers, args)).page).toEqual([]);
+    await expect(t.query(api.p2p.listTestTransfers, args)).rejects.toThrow("Inicia sesión");
+    await t.run(async (ctx) => {
+      expect(await ctx.db.query("orders").collect()).toHaveLength(1);
+      expect(await ctx.db.query("payments").collect()).toHaveLength(0);
+      const account = await ctx.db.query("bankAccounts").unique();
+
+      if (!account) {
+        throw new Error("Missing account");
+      }
+
+      await ctx.db.patch(account._id, { clabeFingerprint: undefined });
+    });
+    await expect(sender.client.mutation(api.p2p.createTransfer, send)).rejects.toThrow(
+      "verificar la cuenta",
+    );
+    await t.run(async (ctx) => {
+      const account = await ctx.db.query("bankAccounts").unique();
+
+      if (!account) {
+        throw new Error("Missing account");
+      }
+
+      await ctx.db.patch(account._id, {
+        clabeFingerprint: await clabeFingerprint("014180015826225713"),
+      });
+    });
+    expect((await sender.client.mutation(api.p2p.createTransfer, send)).simulated).toBe(false);
+  });
+
   test("one-cent sends require the test opt-in and settle for exactly one cent", async () => {
     const t = createTestBackend();
 
@@ -27,7 +96,7 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     });
 
     await linkReceivingClabe(receiver.client, {
-      clabe: "012180015826225713",
+      clabe: "014180015826225719",
       holderName: "Ramón Orraca Lascurain",
     });
 
@@ -54,6 +123,11 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
       ).rejects.toThrow("$0.01 MXN");
 
       const transfer = await sender.client.mutation(api.p2p.createTransfer, send);
+
+      if (transfer.simulated) {
+        throw new Error("Expected a real order");
+      }
+
       await sender.client.action(api.pey.actions.createCodiCharge, {
         method: "qr",
         orderId: transfer.orderId,
@@ -191,7 +265,7 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
       userId: receiver.userId,
       peyBankAccountId: "ba_live_pending_123",
       accountType: "clabe",
-      accountNumberMasked: "•••• 5713",
+      accountNumberMasked: "•••• 5719",
       holderName: "Jorge Castro",
       institution: "BBVA",
       status: "pending",
@@ -204,6 +278,10 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
       amountCents: 25_000,
       note: "Boleto de cine",
     });
+
+    if (transfer.simulated) {
+      throw new Error("Expected a real order");
+    }
 
     // Mientras la cuenta está PENDING, no se puede iniciar el cobro.
     await expect(
@@ -281,7 +359,7 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
     });
 
     await linkReceivingClabe(receiver.client, {
-      clabe: "012180015826225713",
+      clabe: "014180015826225719",
       holderName: "Jorge Castro",
     });
 
@@ -290,6 +368,10 @@ describe("E2E: P2P transfers, requests, and bank account activation webhooks", (
       amountCents: 25_000,
       note: "Boleto de cine",
     });
+
+    if (transfer.simulated) {
+      throw new Error("Expected a real order");
+    }
 
     const legacyId = await t.run(async (ctx) => {
       const now = Date.now();

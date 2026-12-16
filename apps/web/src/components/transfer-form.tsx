@@ -3,6 +3,7 @@ import { DEFAULT_EXPIRY_MINUTES, expiryOptions } from "@cozi/backend/convex/lib/
 import { HANDLE_PATTERN, normalizeHandle } from "@cozi/backend/convex/lib/identifiers";
 import { MIN_P2P_AMOUNT_CENTS, p2pAmountProblem } from "@cozi/backend/convex/lib/p2pAmount";
 import { Button, buttonVariants } from "@cozi/ui/components/button";
+import { CheckCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
@@ -76,6 +77,7 @@ export default function TransferForm({
     bankAccounts?.some((bank) => bankAccountState(bank).canCheck),
   );
 
+  const [completed, setCompleted] = useState<{ amountCents: number; handle: string } | null>(null);
   const navigate = useNavigate();
   const createTransfer = useMutation(api.p2p.createTransfer);
   const createRequest = useMutation(api.p2p.createRequest);
@@ -130,6 +132,25 @@ export default function TransferForm({
       : `${recipient.displayName} aún no puede recibir pagos.`;
   }
 
+  if (completed) {
+    return (
+      <main id="contenido" className="page-narrow">
+        <div
+          role="status"
+          className="flex flex-col items-center gap-3 py-16 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-300"
+        >
+          <CheckCircleIcon size={64} weight="fill" className="text-primary" />
+          <h1 className="page-title">Listo</h1>
+          <strong className="text-4xl tabular-nums">{money(completed.amountCents)}</strong>
+          <p className="text-muted-foreground">Para @{completed.handle}</p>
+        </div>
+        <Link className={buttonVariants()} to="/dashboard">
+          Volver al inicio
+        </Link>
+      </main>
+    );
+  }
+
   return (
     <Page
       title={request ? "Cobrar" : "Enviar"}
@@ -166,6 +187,12 @@ export default function TransferForm({
                   expiresInMinutes: Number(field(data, "expires")),
                 })
               : await createTransfer({ recipientHandle: cleanHandle, amountCents, note });
+
+            if (order.publicId === undefined) {
+              setCompleted({ amountCents: order.amountCents, handle: cleanHandle });
+
+              return;
+            }
 
             await navigate({
               to: "/order/$publicId",

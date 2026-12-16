@@ -113,6 +113,10 @@ describe("E2E: Business receiving accounts and catalog", () => {
         amountCents: 25_000,
       });
 
+      if (transfer.simulated) {
+        throw new Error("Expected a real order");
+      }
+
       await stranger.client.action(api.pey.actions.createCodiCharge, {
         orderId: transfer.orderId,
         method: "qr",
