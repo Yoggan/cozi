@@ -1,4 +1,21 @@
 @import "@cozi/ui/globals.css";
+@import "./landing.css";
+
+:root {
+  --forest: #0e1b0d;
+  --bosque: #0a2a20;
+  --tertiary: #9ba89f;
+  --forest-card: #1c2e1ab8;
+  --hairline: #ffffff1a;
+  --accent-soft: #22c55e2e;
+  --nav-frost: #081008b8;
+}
+
+@theme inline {
+  --color-forest: var(--forest);
+  --color-bosque: var(--bosque);
+  --color-tertiary: var(--tertiary);
+}
 
 /* Room for the phone bottom tab bar (66 high + 10 above the safe area + breathing room). */
 @media (width < 40rem) {

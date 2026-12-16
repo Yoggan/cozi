@@ -50,7 +50,7 @@ await describe("Audiences", async () => {
   await it("uses tokens only, hides decorative icons and speaks with tú", () => {
     assert.doesNotMatch(html, RAW_HEX);
     assert.equal(count(html, /<svg\b/g), count(html, /<span aria-hidden="true"[^>]*><svg/g));
-    assert.match(html, /bg-brand/);
+    assert.match(html, /class="[^"]*\baud\b/);
     assert.doesNotMatch(html, /\busted\b|su cuenta/i);
     // aria-invalid:*-destructive on the shared input/button is the error state, not idle red.
     assert.doesNotMatch(html, /text-red|[\s"]text-destructive/);

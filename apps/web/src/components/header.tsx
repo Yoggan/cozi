@@ -2,7 +2,9 @@ import { api } from "@cozi/backend/convex/_generated/api";
 import { buttonVariants } from "@cozi/ui/components/button";
 import { Link, useLocation, useMatches, useRouteContext } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
+import { useMotionValueEvent, useScroll } from "motion/react";
 import { ChatCircleTextIcon, ReceiptIcon, StorefrontIcon, WalletIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 
 import { WORDMARK_DOTS, WORDMARK_STROKES, WORDMARK_VIEW_BOX } from "../../../shared/cozi-logo";
 import { messagesTabLabel } from "../../../shared/conversation";
@@ -39,23 +41,77 @@ export default function Header() {
   const nav = profile?.accountType === "business" ? businessNav : personalNav;
   const showSignIn = !isAuthenticated && (!isLoading || !token) && !signInRoute;
   const borderlessLanding = isLanding && !isAuthenticated;
+  const [landingSolid, setLandingSolid] = useState(true);
+  const { scrollY } = useScroll();
+
+  useMotionValueEvent(scrollY, "change", (latest) => {
+    if (borderlessLanding) {
+      setLandingSolid(latest > 16);
+    }
+  });
+
+  useEffect(() => {
+    if (!borderlessLanding) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      setLandingSolid(window.scrollY > 16);
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [borderlessLanding]);
+
+  if (borderlessLanding) {
+    return (
+      <header className="landing-nav">
+        <div
+          aria-hidden="true"
+          className={`landing-nav-frost absolute inset-0 -z-10 transition-opacity duration-500 motion-reduce:transition-none ${
+            landingSolid ? "opacity-100" : "opacity-0"
+          }`}
+        />
+        <div className="landing-nav-in mx-auto w-full max-w-[1200px]">
+          <Link to="/" aria-label="Cozi, inicio" className="landing-logo">
+            <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+              <path
+                d="M24.5 9.2A11 11 0 1 0 24.5 22.8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="4.2"
+                strokeLinecap="round"
+              />
+              <circle cx="16.5" cy="16" r="4.2" fill="currentColor" />
+            </svg>
+            cozi
+          </Link>
+          <nav className="landing-nav-links" aria-label="Principal">
+            <a className="landing-nav-link" href="#como-funciona">
+              Cómo funciona
+            </a>
+            <a className="landing-nav-link" href="#negocios">
+              Negocios
+            </a>
+            <a className="landing-nav-link" href="#preguntas">
+              Preguntas
+            </a>
+            {showSignIn && (
+              <Link to="/dashboard" className="landing-nav-signin">
+                Inicia sesión
+              </Link>
+            )}
+            <a className="landing-nav-cta" href="#lista">
+              Unirme a la lista
+            </a>
+          </nav>
+        </div>
+      </header>
+    );
+  }
 
   return (
-    <header
-      className={
-        borderlessLanding
-          ? "bg-background"
-          : // Blur only from sm: backdrop-filter would trap the fixed phone tab bar inside the header.
-            "sticky top-0 z-30 border-b border-border bg-background sm:bg-background/85 sm:backdrop-blur-md"
-      }
-    >
-      <div
-        className={
-          borderlessLanding
-            ? "mx-auto flex min-h-17 max-w-6xl items-center justify-between gap-2 px-4 sm:px-8"
-            : "mx-auto grid min-h-17 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:px-8"
-        }
-      >
+    <header className="sticky top-0 z-30 border-b border-border bg-background sm:bg-background/85 sm:backdrop-blur-md">
+      <div className="mx-auto grid min-h-17 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:px-8">
         <Link
           to={isAuthenticated ? "/dashboard" : "/"}
           aria-label="Cozi, inicio"
